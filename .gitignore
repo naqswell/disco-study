@@ -1,0 +1,34 @@
+# Build output
+bin/
+obj/
+out/
+dist/
+
+# IDE / OS
+.vs/
+.idea/
+*.user
+.DS_Store
+
+# Local configuration (API keys, machine paths)
+*.local.json
+.env
+local/
+
+# Never commit anything derived from the game or from generated data:
+# interop assemblies, extracted dialogue, generated packs, LLM caches, saves.
+interop/
+BepInEx/
+*.transl
+*.ink.json
+data/extracted/
+data/cache/
+packs/*.sqlite
+packs/*.db
+*.apkg
+
+# Python
+__pycache__/
+*.pyc
+.venv/
+venv/

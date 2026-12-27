@@ -1,0 +1,20 @@
+<Project>
+  <!-- Shared build settings. Resolves the local Disco Elysium install without committing a machine path:
+       -p:GameDir=... , DISCO_ELYSIUM_DIR, or Directory.Build.local.props (gitignored), else Steam defaults. -->
+  <PropertyGroup>
+    <RepoRoot>$(MSBuildThisFileDirectory)</RepoRoot>
+    <IsMac>$([MSBuild]::IsOSPlatform('OSX'))</IsMac>
+    <IsWindows>$([MSBuild]::IsOSPlatform('Windows'))</IsWindows>
+  </PropertyGroup>
+
+  <Import Project="$(RepoRoot)Directory.Build.local.props" Condition="Exists('$(RepoRoot)Directory.Build.local.props')" />
+
+  <PropertyGroup>
+    <GameDir Condition="'$(GameDir)' == '' and '$(DISCO_ELYSIUM_DIR)' != ''">$(DISCO_ELYSIUM_DIR)</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' and '$(IsMac)' == 'true' and Exists('$(HOME)/Library/Application Support/Steam/steamapps/common/Disco Elysium/disco.app')">$(HOME)/Library/Application Support/Steam/steamapps/common/Disco Elysium</GameDir>
+    <GameDir Condition="'$(GameDir)' == '' and '$(IsWindows)' == 'true' and Exists('C:\Program Files (x86)\Steam\steamapps\common\Disco Elysium')">C:\Program Files (x86)\Steam\steamapps\common\Disco Elysium</GameDir>
+    <BepInExDir>$(GameDir)/BepInEx</BepInExDir>
+    <InteropDir>$(BepInExDir)/interop</InteropDir>
+    <BepInExCoreDir>$(BepInExDir)/core</BepInExCoreDir>
+  </PropertyGroup>
+</Project>

@@ -1,0 +1,41 @@
+# Decisions
+
+Agreed decisions for the project (from planning rounds).
+
+1. **Cross-platform native plugin** — one BepInEx 6 IL2CPP C# plugin built for
+   Windows x64 (stock BepInEx 6 IL2CPP) and macOS arm64 (vendored MIT patched
+   BepInEx loader from NonVisualCalculus). No CrossOver/Wine.
+2. **In-game study panel** — plugin draws a Unity overlay: hotkey opens panel,
+   current line shown as tappable words, word click opens a card (definition,
+   meaning in context, plain-English rephrase, translation), Esc closes.
+3. **Capture via Harmony on the game's text path** — I2 Localization lookup
+   (`LocalizationManager.GetTranslation` / `GetLocalizedTerm`) plus Dialogue
+   System state for speaker and entry id. No OCR.
+4. **Offline-first lookup, LLM on demand** — WordNet definitions + Wiktionary
+   EN->XX packs answer instantly; LLM produces contextual meaning, rephrase,
+   translation; cached in SQLite per line+word. Cloud key in config by default,
+   Ollama as a switch.
+5. **Save looked-up words + Anki export** — local SQLite with line context;
+   CSV/.apkg on demand; AnkiConnect optional; explicit Save key by default.
+6. **"Easy English" pack** — parallel project; rewrite pack loaded as a
+   substitute language, toggled with the game's Q key.
+7. **One repo, three build targets** — shared C# plugin source compiled per
+   platform + Python toolbox on the dev machine; macOS installer bundles the
+   patched loader; Windows installer is a plain plugins copy.
+8. **Vertical slice first** — probe plugin on both platforms, then study panel
+   MVP.
+9. **Target language is a setting, never hard-coded** — default from the game's
+   secondary language, overridable; prompts built from language and script;
+   UI strings externalised.
+10. **Installable language packs** — `pack-builder` turns Wiktionary/Kaikki
+    extracts (CC BY-SA 4.0) into compact SQLite packs; languages without a pack
+    use the LLM fallback.
+11. **Public repo hygiene** — code MIT, packs CC BY-SA 4.0 with attribution,
+    docs CC BY 4.0. Never commit game text, extracted dialogue, generated Easy
+    English packs, LLM caches, saves, interop assemblies, game assets.
+12. **Easy English is a per-user generator** — repo ships generator, prompts and
+    a synthetic sample only.
+13. **Core/Plugin split for CI** — `DiscoStudy.Core` has no game references and
+    is tested in GitHub Actions; `DiscoStudy.Plugin` is compiled locally per
+    platform; `tools/` has its own CI job; releases ship zips per platform.
+14. **Public roadmap order** — see `docs/roadmap.md`.

@@ -1,0 +1,42 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!-- BepInEx 6 (IL2CPP) plugin. Compiled locally against the loader and interop assemblies that
+       BepInEx generates from the user's own game install (never committed, never built in CI). -->
+  <PropertyGroup>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>10.0</LangVersion>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>disable</ImplicitUsings>
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <AssemblyName>DiscoStudy.Plugin</AssemblyName>
+    <RootNamespace>DiscoStudy.Plugin</RootNamespace>
+    <Version>0.1.0</Version>
+    <NoWarn>$(NoWarn);CS0436</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\DiscoStudy.Core\DiscoStudy.Core.csproj" />
+  </ItemGroup>
+
+  <ItemGroup Condition="Exists('$(InteropDir)')">
+    <Reference Include="$(BepInExCoreDir)/*.dll" Exclude="$(BepInExCoreDir)/dobby.dll;$(BepInExCoreDir)/libdobby.dylib">
+      <Private>false</Private>
+    </Reference>
+    <Reference Include="$(InteropDir)/*.dll">
+      <Private>false</Private>
+    </Reference>
+  </ItemGroup>
+
+  <!-- Debug builds deploy straight into the game's plugins folder. Close the game first. -->
+  <Target Name="DeployToGame" AfterTargets="Build"
+          Condition="'$(Configuration)' == 'Debug' and '$(GameDir)' != '' and Exists('$(InteropDir)')">
+    <PropertyGroup>
+      <PluginDeployDir>$(BepInExDir)/plugins/DiscoStudy</PluginDeployDir>
+    </PropertyGroup>
+    <MakeDir Directories="$(PluginDeployDir)" />
+    <Copy SourceFiles="$(TargetDir)$(AssemblyName).dll;$(TargetDir)DiscoStudy.Core.dll"
+          DestinationFolder="$(PluginDeployDir)" ContinueOnError="true" Retries="0" />
+    <Message Importance="high" Text="DiscoStudy deployed -> $(PluginDeployDir)" />
+  </Target>
+
+</Project>
