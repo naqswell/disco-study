@@ -225,16 +225,30 @@ game shows dialogue line
   stores the measured content height; `ApplyCardBounds` (called from `RebuildTranscript`) caps
   the visible card at `panelHeight - ViewportTopOffset - bottomOffset - CardLogGap -
   CardMinLogViewport (72)`, so the log never collapses and the card never covers the replies or
-  the HUD. A clipped card scrolls inside its viewport (`ScrollCardBy`: wheel over the card,
-  Up/Down/PageUp/PageDown/Home/End when the pointer is over the card), and a `▾ more` cue at the
-  card's bottom-right (click = scroll down one step) shows while more content is below. Dragged
-  phrases: the heading wraps at 22 bold, and the word-level DICTIONARY / SYNONYMS block is
-  skipped for multi-word cards. Card text measuring (`MeasureWidth`/`WrapLines`) includes the
-  font style in the width cache key.
+  the HUD. Layout: a card that fits above the log (keeping >= `CardMinLogViewport` 72) sits above
+  the visible log; a taller card takes the whole space above the replies block (the log hides
+  while the card is open) so normal answers need no scrolling; only a card taller than that is
+  clipped and scrolls inside its viewport (`ScrollCardBy`: wheel anywhere over the panel while
+  the card is clipped, or over the log when the card fits with log; Up/Down/PgUp/PgDn/Home/End).
+  While clipped the card shows a 30-unit bottom fade, a slim scrollbar on the backdrop's right
+  edge, and a `▾ more` cue at the bottom-right (click = scroll down one step). The scroll position
+  is reset only when a different card opens (`_renderedCardLookup`), not on rebuilds of the same
+  card (translation/AI answer, earlier-line tag). Card action chips are hit-tested only inside
+  the card viewport. Dragged phrases: the heading wraps at 22 bold, and the word-level DICTIONARY /
+  SYNONYMS block is skipped for multi-word cards. Card text measuring (`MeasureWidth`/`WrapLines`)
+  includes the font style in the width cache key. Jump pill lives on the panel bottom-right just
+  above the replies block. Backdrop `#0A0B0D`-ish (0.040,0.045,0.055) @ 0.62, `CardLogGap` 26,
+  divider drawn above the card root.
 - Phrase card by drag: chips carry their token span in the line text. Pressing on a word and
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
   phrase). Releasing on the same word is a normal click; dragging off the words cancels.
+- Prompt sizes: v3 prompts ask for compact answers (word: word_meaning <= 25 words, one-sentence
+  rephrase and translation; sentence: gist <= 30 words, 2-4 short verbatim chunks, one-line
+  tone/grammar/notice, <= 2-sentence translation) and the client sends `max_tokens` (400 word /
+  560 sentence). Both cache keys include the normalized learner level and `StudyPrompts.Version`.
+  Offline cards show only the keyless `Translate to <language>` chip (hidden while a translation
+  is loading; a second tap while loading is ignored) and a short note instead of `Explain grammar`.
 - Translation and grammar chips: `StudyIntent.TranslateTapped` / `ExplainGrammarTapped` (the
   card's `Translate to <language>` / `Explain grammar` action chips, or the `T` key). Translation
   uses `ITranslator` (`FreeWebTranslator`: keyless Google Translate web endpoint with

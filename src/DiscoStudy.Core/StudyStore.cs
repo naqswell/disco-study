@@ -591,27 +591,29 @@ namespace DiscoStudy.Core
                 context.Publish(new StudyLabel($"WordNet: {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\""));
             }
 
-            // 2. LLM card, cached per (language, model, line, word).
+            // 2. LLM card, cached per (language, model, level, prompt version, line, word).
             var settings = _dependencies.Settings;
             var cache = _dependencies.Cache;
             var explainer = _dependencies.Explainer;
-            if (cache == null || explainer == null)
-            {
-                context.Send(new StudyAction.CardShown(
-                    lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotInitialised()),
-                    anchorSeq));
-                return;
-            }
-
-            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, word, settings.LearnerLevel, StudyPrompts.Version);
-            if (cache.TryGet(key, out var cached))
+            var key = ExplanationCache.BuildKey(
+                settings.TargetLanguage, settings.Model, line.Key, word,
+                StudyPrompts.NormalizeLevel(settings.LearnerLevel), StudyPrompts.Version);
+            if (cache != null && cache.TryGet(key, out var cached))
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
                     new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Cached(cached)),
                     anchorSeq));
                 context.Publish(new StudyLabel(ShownLog(cached, fromCache: true, settings.TargetLanguage)));
+                return;
+            }
+
+            if (cache == null || explainer == null)
+            {
+                context.Send(new StudyAction.CardShown(
+                    lookupId,
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotInitialised()),
+                    anchorSeq));
                 return;
             }
 
@@ -659,16 +661,9 @@ namespace DiscoStudy.Core
             var settings = _dependencies.Settings;
             var cache = _dependencies.SentenceCache;
             var explainer = _dependencies.Explainer;
-            if (explainer == null)
-            {
-                context.Send(new StudyAction.CardShown(
-                    lookupId,
-                    StudyCard.CreateSentence(line, sentence, index, sentences.Count, LlmStatus.NotInitialised),
-                    intent.AnchorSeq));
-                return;
-            }
-
-            var key = SentenceCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, index, sentence, settings.LearnerLevel, StudyPrompts.Version);
+            var key = SentenceCache.BuildKey(
+                settings.TargetLanguage, settings.Model, line.Key, index, sentence,
+                StudyPrompts.NormalizeLevel(settings.LearnerLevel), StudyPrompts.Version);
             if (cache != null && cache.TryGet(key, out var cached))
             {
                 context.Send(new StudyAction.CardShown(
@@ -677,6 +672,15 @@ namespace DiscoStudy.Core
                     intent.AnchorSeq));
                 context.Publish(new StudyLabel(
                     $"Sentence card shown (cache=True, language={settings.TargetLanguage}): gist=\"{StudyFormat.Clip(cached.Gist, 60)}\""));
+                return;
+            }
+
+            if (explainer == null)
+            {
+                context.Send(new StudyAction.CardShown(
+                    lookupId,
+                    StudyCard.CreateSentence(line, sentence, index, sentences.Count, LlmStatus.NotInitialised),
+                    intent.AnchorSeq));
                 return;
             }
 
@@ -699,9 +703,9 @@ namespace DiscoStudy.Core
         private void ExecuteTranslate(IStoreContext<StudyState, StudyAction, StudyLabel> context)
         {
             var card = context.State.Card;
-            if (card == null)
+            if (card == null || card.TranslationStatus == LlmStatus.Loading)
             {
-                return;
+                return; // one translation request at a time (a second click while loading is ignored)
             }
 
             var lookupId = context.State.LookupId;

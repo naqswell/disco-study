@@ -65,9 +65,10 @@ namespace DiscoStudy.Core
             var content = await CompleteAsync(
                 StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel),
                 StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word),
+                400,
                 cancellationToken).ConfigureAwait(false);
             var explanation = LlmExplanation.FromModelContent(content);
-            if (explanation.IsEmpty && string.IsNullOrEmpty(explanation.Translation))
+            if (explanation.IsEmpty)
             {
                 throw new LlmException("LLM returned an empty answer.");
             }
@@ -80,6 +81,7 @@ namespace DiscoStudy.Core
             var content = await CompleteAsync(
                 StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel),
                 StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence),
+                560,
                 cancellationToken).ConfigureAwait(false);
             var explanation = SentenceExplanation.FromModelContent(content);
             if (explanation.IsEmpty)
@@ -90,7 +92,7 @@ namespace DiscoStudy.Core
             return explanation;
         }
 
-        private async Task<string> CompleteAsync(string systemPrompt, string userPrompt, CancellationToken cancellationToken)
+        private async Task<string> CompleteAsync(string systemPrompt, string userPrompt, int maxTokens, CancellationToken cancellationToken)
         {
             if (!_settings.IsConfigured)
             {
@@ -102,6 +104,7 @@ namespace DiscoStudy.Core
             {
                 model = _settings.Model,
                 temperature = 0.2,
+                max_tokens = maxTokens,
                 messages = new[]
                 {
                     new { role = "system", content = systemPrompt },
@@ -117,6 +120,10 @@ namespace DiscoStudy.Core
             try
             {
                 response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException e) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (TaskCanceledException e)
             {

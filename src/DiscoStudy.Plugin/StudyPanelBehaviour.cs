@@ -51,19 +51,10 @@ namespace DiscoStudy.Plugin
         private const int ReplyFontSize = 23;
         private const float ReplyLineHeight = 30f;
 
-        // Card block (bottom-anchored, shown when a word is selected).
-        private const float CardDividerBottom = 344f;
-        private const float CardWordBottom = 330f;
-        private const float WordNetBottom = 206f;
-        private const float WordNetHeight = 116f;
-        private const float LlmBottom = 30f;
-        private const float LlmHeight = 168f;
-        private const float WordNetTopBottom = 320f;
-        private const float WordNetMaxHeight = 150f;
-        private const float WordNetLlmGap = 8f;
-        private const float StatusBottom = 8f;
-        private const float CardLogGap = 16f;
+        // Card block (shown when a word or sentence is selected; position is computed in layout).
+        private const float CardLogGap = 26f;
         private const float CardMinLogViewport = 72f;
+        private const float CardFadeHeight = 30f;
 
         private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
@@ -77,9 +68,9 @@ namespace DiscoStudy.Plugin
         private const float HudStripTop = 105f;
         private const float HudIconCenterRight = 739f;
         private const float HudIconCenterBottom = 66.5f;
-        private const float HudIconSize = 44f;
+        private const float HudIconSize = 60f;
         private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
-        private static readonly Color HudIconHoverColor = new Color(0.84f, 0.80f, 0.73f, 1f);
+        private static readonly Color HudIconHoverColor = new Color(0.78f, 0.74f, 0.67f, 1f);
 
         // Colours sampled from the game's own log panel: near-black #0E0E0E, white #F5F4F1 for
         // the current line and reply numerals, #94341A for reply text.
@@ -162,6 +153,12 @@ namespace DiscoStudy.Plugin
         private RectTransform? _cardViewportRect;
         private RectTransform? _cardContent;
         private GameObject? _cardMoreGo;
+        private RectTransform? _cardMoreRect;
+        private Image? _cardFade;
+        private GameObject? _cardTrackGo;
+        private RectTransform? _cardTrackRect;
+        private RectTransform? _cardThumbRect;
+        private int _renderedCardLookup = -1;
         private float _cardContentHeight;
         private float _cardScroll;
         private readonly List<GameObject> _cardObjects = new List<GameObject>();
@@ -599,7 +596,7 @@ namespace DiscoStudy.Plugin
             var backdrop = backdropGo.AddComponent<Image>();
             backdrop.sprite = RoundedSprite();
             backdrop.type = Image.Type.Sliced;
-            backdrop.color = new Color(0.039f, 0.043f, 0.051f, 0.80f);
+            backdrop.color = new Color(0.040f, 0.045f, 0.055f, 0.62f);
             backdrop.raycastTarget = false;
             var backdropRect = backdrop.rectTransform;
             backdropRect.SetParent(_cardRoot, false);
@@ -661,8 +658,63 @@ namespace DiscoStudy.Plugin
             moreTextRect.offsetMax = new Vector2(0f, 0f);
             moreGo.SetActive(false);
             _cardMoreGo = moreGo;
+            _cardMoreRect = moreRect;
+
+            // Bottom fade: clipped card text fades into the backdrop instead of being cut mid-letter.
+            var fadeGo = new GameObject("CardFade");
+            var fade = fadeGo.AddComponent<Image>();
+            fade.sprite = BuildFadeSprite();
+            fade.type = Image.Type.Simple;
+            fade.color = new Color(0.040f, 0.045f, 0.055f, 0.97f);
+            fade.raycastTarget = false;
+            var fadeRect = fade.rectTransform;
+            fadeRect.SetParent(_cardRoot, false);
+            fadeRect.anchorMin = new Vector2(0f, 1f);
+            fadeRect.anchorMax = new Vector2(1f, 1f);
+            fadeRect.pivot = new Vector2(0.5f, 1f);
+            fadeRect.sizeDelta = new Vector2(16f, CardFadeHeight);
+            fadeRect.anchoredPosition = new Vector2(0f, -CardFadeHeight);
+            fadeGo.SetActive(false);
+            _cardFade = fade;
+
+            // Slim card scrollbar at the backdrop's right edge, shown only when the card scrolls.
+            var cardTrackGo = new GameObject("CardTrack");
+            var cardTrack = cardTrackGo.AddComponent<Image>();
+            cardTrack.sprite = RoundedSprite();
+            cardTrack.type = Image.Type.Sliced;
+            cardTrack.color = new Color(0.35f, 0.36f, 0.37f, 0.55f);
+            cardTrack.raycastTarget = false;
+            var cardTrackRect = cardTrack.rectTransform;
+            cardTrackRect.SetParent(_cardRoot, false);
+            cardTrackRect.anchorMin = new Vector2(1f, 1f);
+            cardTrackRect.anchorMax = new Vector2(1f, 1f);
+            cardTrackRect.pivot = new Vector2(0.5f, 1f);
+            cardTrackRect.anchoredPosition = new Vector2(7f, -4f);
+            cardTrackRect.sizeDelta = new Vector2(2.5f, 1f);
+            cardTrackGo.SetActive(false);
+            _cardTrackGo = cardTrackGo;
+            _cardTrackRect = cardTrackRect;
+
+            var cardThumbGo = new GameObject("CardThumb");
+            var cardThumb = cardThumbGo.AddComponent<Image>();
+            cardThumb.sprite = RoundedSprite();
+            cardThumb.type = Image.Type.Sliced;
+            cardThumb.color = new Color(0.94f, 0.93f, 0.91f, 0.92f);
+            cardThumb.raycastTarget = false;
+            var cardThumbRect = cardThumb.rectTransform;
+            cardThumbRect.SetParent(_cardRoot, false);
+            cardThumbRect.anchorMin = new Vector2(1f, 1f);
+            cardThumbRect.anchorMax = new Vector2(1f, 1f);
+            cardThumbRect.pivot = new Vector2(0.5f, 1f);
+            cardThumbRect.anchoredPosition = new Vector2(7f, -4f);
+            cardThumbRect.sizeDelta = new Vector2(5f, 24f);
+            cardThumbGo.SetActive(false);
+            _cardThumbRect = cardThumbRect;
 
             cardRootGo.SetActive(false);
+
+            // The divider is created before the card root; draw it above the card backdrop.
+            dividerRect.SetAsLastSibling();
 
             BuildJumpPill(_viewportRect);
 
@@ -684,8 +736,8 @@ namespace DiscoStudy.Plugin
             border.color = new Color(0.91f, 0.77f, 0.42f, 0.85f);
             border.raycastTarget = true;
             var rect = border.rectTransform;
-            rect.SetParent(viewport, false);
-            TopLeft(rect, ContentWidth - 150f, 0f, 150f, 30f);
+            rect.SetParent(_panelRect != null ? (Transform)_panelRect : viewport, false);
+            TopLeft(rect, PanelWidth - Pad - 150f, 0f, 150f, 30f);
             _pillGo = go;
             _pillRect = rect;
 
@@ -1324,10 +1376,13 @@ namespace DiscoStudy.Plugin
                 _cardHeight = 0f;
                 _cardContentHeight = 0f;
                 _cardScroll = 0f;
+                _renderedCardLookup = -1;
                 if (_cardMoreGo != null)
                 {
                     _cardMoreGo.SetActive(false);
                 }
+
+                UpdateCardAffordances();
 
                 _viewportTop = ViewportTopOffset;
                 _renderedCard = null;
@@ -1350,6 +1405,13 @@ namespace DiscoStudy.Plugin
 
             if (!ReferenceEquals(_renderedCard, card) || _renderedCardEarlier != earlier)
             {
+                // A new card opens at the top; a rebuild of the same card keeps the reader's scroll.
+                if (state.LookupId != _renderedCardLookup)
+                {
+                    _renderedCardLookup = state.LookupId;
+                    _cardScroll = 0f;
+                }
+
                 _renderedCard = card;
                 _renderedCardEarlier = earlier;
                 RebuildCard(card, earlier, Dependencies!);
@@ -1368,27 +1430,27 @@ namespace DiscoStudy.Plugin
             }
         }
 
-        /// <summary>Stores the measured content height of a freshly built card and resets its scroll.</summary>
+        /// <summary>
+        /// Stores the measured content height of a freshly built card. The scroll position is kept
+        /// across rebuilds of the same card (a new line flipping the earlier-line tag, a translation
+        /// or AI answer arriving) and reset only when a different card opens (RenderCard).
+        /// </summary>
         private void SetCardContentHeight(float height)
         {
             _cardContentHeight = Mathf.Max(1f, height);
-            _cardScroll = 0f;
             if (_cardContent != null)
             {
                 _cardContent.sizeDelta = new Vector2(ContentWidth, _cardContentHeight);
-                _cardContent.anchoredPosition = Vector2.zero;
             }
         }
 
         /// <summary>
-        /// Bounds the card to the space above the replies, always leaving at least
-        /// <see cref="CardMinLogViewport"/> for the log. A taller card is clipped by its masked
-        /// viewport and scrolls inside it.
+        /// Bounds the card to maxHeight. A card taller than that is clipped by its masked viewport
+        /// and scrolls inside it; the scrollbar, bottom fade and "more" cue appear only then.
         /// </summary>
-        private void ApplyCardBounds(float panelHeight, float bottomOffset)
+        private void ApplyCardBounds(float maxHeight)
         {
-            var maxHeight = Mathf.Max(120f, panelHeight - ViewportTopOffset - bottomOffset - CardLogGap - CardMinLogViewport);
-            _cardHeight = Mathf.Min(_cardContentHeight, maxHeight);
+            _cardHeight = Mathf.Min(_cardContentHeight, Mathf.Max(120f, maxHeight));
             var maxScroll = Mathf.Max(0f, _cardContentHeight - _cardHeight);
             _cardScroll = Mathf.Clamp(_cardScroll, 0f, maxScroll);
             if (_cardRoot != null)
@@ -1407,22 +1469,57 @@ namespace DiscoStudy.Plugin
                 _cardContent.anchoredPosition = new Vector2(0f, _cardScroll);
             }
 
-            UpdateCardScrollCue();
+            UpdateCardAffordances();
         }
 
-        /// <summary>Shows the "more" cue while the card has clipped content below the visible part.</summary>
-        private void UpdateCardScrollCue()
+        /// <summary>
+        /// Shows the scroll affordances while the card is clipped: the bottom fade, the "more" cue
+        /// (while content remains below) and the slim scrollbar on the right edge.
+        /// </summary>
+        private void UpdateCardAffordances()
         {
-            if (_cardMoreGo == null)
+            var maxScroll = Mathf.Max(0f, _cardContentHeight - _cardHeight);
+            var clipped = _cardVisible && maxScroll > 0.5f;
+
+            if (_cardFade != null)
             {
-                return;
+                if (_cardFade.gameObject.activeSelf != clipped)
+                {
+                    _cardFade.gameObject.SetActive(clipped);
+                }
+
+                if (clipped)
+                {
+                    _cardFade.rectTransform.anchoredPosition = new Vector2(0f, -(_cardHeight - CardFadeHeight));
+                }
             }
 
-            var maxScroll = Mathf.Max(0f, _cardContentHeight - _cardHeight);
-            var show = _cardVisible && maxScroll > 0.5f && _cardScroll < maxScroll - 1f;
-            if (_cardMoreGo.activeSelf != show)
+            if (_cardMoreGo != null)
             {
-                _cardMoreGo.SetActive(show);
+                var showMore = clipped && _cardScroll < maxScroll - 1f;
+                if (_cardMoreGo.activeSelf != showMore)
+                {
+                    _cardMoreGo.SetActive(showMore);
+                }
+            }
+
+            if (_cardTrackGo != null && _cardTrackRect != null && _cardThumbRect != null)
+            {
+                if (_cardTrackGo.activeSelf != clipped)
+                {
+                    _cardTrackGo.SetActive(clipped);
+                    _cardThumbRect.gameObject.SetActive(clipped);
+                }
+
+                if (clipped)
+                {
+                    var trackHeight = Mathf.Max(1f, _cardHeight - 8f);
+                    var thumbHeight = Mathf.Clamp(trackHeight * (_cardHeight / Mathf.Max(1f, _cardContentHeight)), 22f, trackHeight);
+                    var progress = maxScroll > 0f ? Mathf.Clamp01(_cardScroll / maxScroll) : 0f;
+                    _cardTrackRect.sizeDelta = new Vector2(2.5f, trackHeight);
+                    _cardThumbRect.sizeDelta = new Vector2(5f, thumbHeight);
+                    _cardThumbRect.anchoredPosition = new Vector2(7f, -4f - (progress * (trackHeight - thumbHeight)));
+                }
             }
         }
 
@@ -1452,7 +1549,7 @@ namespace DiscoStudy.Plugin
                 _cardContent.anchoredPosition = new Vector2(0f, _cardScroll);
             }
 
-            UpdateCardScrollCue();
+            UpdateCardAffordances();
         }
 
         /// <summary>Places the card block so its bottom edge is at cardBottomAbovePanelBottom.</summary>
@@ -1866,12 +1963,15 @@ namespace DiscoStudy.Plugin
 
                 default:
                 {
-                    var w1 = CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                    CardActionChip("Explain grammar", 14, w1 + 8f, y, () => _store?.Dispatch(StudyIntent.ExplainGrammarTapped.Instance));
-                    y += 36f;
+                    if (card.TranslationStatus != LlmStatus.Loading)
+                    {
+                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                        y += 36f;
+                    }
+
                     var hint = card.SentenceStatus == LlmStatus.NotInitialised
                         ? "AI client is not initialised."
-                        : "Add Llm.ApiKey in " + dependencies.ConfigFilePath + " to unlock the sentence breakdown: gist, clauses, grammar and translation.";
+                        : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
                     DrawTranslationAndHint(card, language, hint, ref y);
                     break;
                 }
@@ -1995,13 +2095,17 @@ namespace DiscoStudy.Plugin
 
                 default:
                 {
-                    // Offline: present the two actions as muted chips plus a hint how to enable them.
-                    var w1 = CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                    CardActionChip("Explain grammar", 14, w1 + 8f, y, () => _store?.Dispatch(StudyIntent.ExplainGrammarTapped.Instance));
-                    y += 36f;
+                    // Offline: only the keyless translation is a real action (hidden while loading);
+                    // the AI explanation needs a key, so show a short note instead of a dead chip.
+                    if (card.TranslationStatus != LlmStatus.Loading)
+                    {
+                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                        y += 36f;
+                    }
+
                     var hint = card.Llm.Status == LlmStatus.NotInitialised
                         ? "AI client is not initialised."
-                        : "Add Llm.ApiKey in " + dependencies.ConfigFilePath + " to unlock AI explanation: meaning in context, plain-English rephrase and grammar help.";
+                        : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
                     DrawTranslationAndHint(card, language, hint, ref y);
                     break;
                 }
@@ -2309,7 +2413,7 @@ namespace DiscoStudy.Plugin
             var x = 0f;
 
             // Speaker prefix ("KIM KITSURAGI — ") is one unbreakable piece at the start of the line.
-            var prefixWidth = MeasureWidth(EntryPrefix(entry), size);
+            var prefixWidth = MeasureWidth(EntryPrefix(entry), size, _serifFont ? FontStyle.Normal : FontStyle.Bold);
             if (prefixWidth > ContentWidth)
             {
                 lines += (int)(prefixWidth / (ContentWidth - ContinuationIndent));
@@ -2400,20 +2504,22 @@ namespace DiscoStudy.Plugin
             var available = panelHeight - ViewportTopOffset - bottomOffset;
             if (_cardVisible)
             {
-                ApplyCardBounds(panelHeight, bottomOffset);
-                float cardBottom;
-                if (total + CardLogGap + _cardHeight <= available)
+                // Short card: it sits above the log and the log stays visible below it. Tall card:
+                // it gets the whole space above the replies (the log hides while the card is open)
+                // so most answers fit without any scrolling; only a card taller than that scrolls.
+                var fitsWithLog = total + CardLogGap + _cardContentHeight <= available;
+                if (fitsWithLog)
                 {
+                    ApplyCardBounds(_cardContentHeight);
                     _viewportTop = ViewportTopOffset;
-                    cardBottom = bottomOffset + total + CardLogGap;
+                    PositionCard(bottomOffset + total + CardLogGap);
                 }
                 else
                 {
-                    _viewportTop = ViewportTopOffset + _cardHeight + CardLogGap;
-                    cardBottom = panelHeight - (ViewportTopOffset + _cardHeight);
+                    ApplyCardBounds(available - CardLogGap);
+                    _viewportTop = panelHeight - bottomOffset; // log viewport height 0: hidden
+                    PositionCard(bottomOffset + CardLogGap);
                 }
-
-                PositionCard(cardBottom);
             }
             else
             {
@@ -2422,6 +2528,31 @@ namespace DiscoStudy.Plugin
 
             ApplyBottomLayout();
             var viewportHeight = _viewportRect!.rect.height;
+
+            // Pill: rounded chip at the bottom-right just above the replies block (out of the way
+            // of the oldest visible line the reader is looking at).
+            if (_pillRect != null)
+            {
+                TopLeft(_pillRect, PanelWidth - Pad - 2f - _pillWidth, panelHeight - bottomOffset - 38f, _pillWidth, 30f);
+            }
+
+            if (viewportHeight < 24f)
+            {
+                // The card covers the log area: nothing of the transcript is visible right now.
+                _maxScroll = 0f;
+                ClearTranscriptObjects();
+                if (_placeholderText != null)
+                {
+                    _placeholderText.gameObject.SetActive(false);
+                }
+
+                if (_scrollTrackGo != null && _scrollTrackGo.activeSelf)
+                {
+                    _scrollTrackGo.SetActive(false);
+                }
+
+                return;
+            }
 
             if (count == 0)
             {
@@ -2443,14 +2574,6 @@ namespace DiscoStudy.Plugin
             var bottomAligned = total < viewportHeight;
             var contentOffset = bottomAligned ? -(viewportHeight - total) : _scrollPos;
             _contentRect.anchoredPosition = new Vector2(0f, contentOffset);
-
-            // Pill: rounded chip right-aligned just above the log block, never over the newest line.
-            if (_pillRect != null)
-            {
-                var pillTop = bottomAligned ? Mathf.Max(4f, viewportHeight - total - 36f) : 4f;
-                pillTop = Mathf.Min(pillTop, Mathf.Max(4f, viewportHeight - 34f));
-                TopLeft(_pillRect, ContentWidth - _pillWidth, pillTop, _pillWidth, 30f);
-            }
 
             var viewTop = _scrollPos;
             var viewBottom = _scrollPos + viewportHeight;
@@ -2589,7 +2712,7 @@ namespace DiscoStudy.Plugin
                 if (pillOver != _pillHovered)
                 {
                     _pillHovered = pillOver;
-                    _pillText!.color = pillOver ? HighlightColor : TextColor;
+                    _pillText!.color = pillOver ? HighlightColor : GoldColor;
                 }
 
                 if (pillOver && Input.GetMouseButtonDown(0))
@@ -2600,8 +2723,8 @@ namespace DiscoStudy.Plugin
             }
 
             // "more" cue on a clipped card: click scrolls the card down one step.
-            if (_cardMoreGo != null && _cardMoreGo.activeSelf && _cardMoreGo.GetComponent<RectTransform>() is RectTransform moreRect &&
-                RectTransformUtility.RectangleContainsScreenPoint(moreRect, mouse, null))
+            if (_cardMoreGo != null && _cardMoreGo.activeSelf && _cardMoreRect != null &&
+                RectTransformUtility.RectangleContainsScreenPoint(_cardMoreRect, mouse, null))
             {
                 if (Input.GetMouseButtonDown(0))
                 {
@@ -2720,8 +2843,12 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            // Wheel over the card scrolls the card (when clipped); over the log it scrolls the log.
+            // Wheel: over a clipped card it scrolls the card wherever the pointer is over the card;
+            // over the log viewport it scrolls the log; anywhere else on the panel while the card
+            // is clipped it still scrolls the card (no need to aim at the card itself).
             var overCard = _cardVisible && _cardViewportRect != null && RectTransformUtility.RectangleContainsScreenPoint(_cardViewportRect, mouse, null);
+            var overPanel = _panelRect != null && RectTransformUtility.RectangleContainsScreenPoint(_panelRect, mouse, null);
+            var cardScrollable = _cardVisible && _cardContentHeight > _cardHeight + 0.5f;
             var wheel = Input.mouseScrollDelta.y;
             if (Mathf.Abs(wheel) > 0.01f)
             {
@@ -2733,13 +2860,15 @@ namespace DiscoStudy.Plugin
                 {
                     ScrollBy(-wheel * 3f * HistoryLineHeight);
                 }
+                else if (overPanel && cardScrollable)
+                {
+                    ScrollCardBy(-wheel * 60f);
+                }
             }
 
             // Scroll keys only while the pointer is over the panel or a card is open.
-            var overPanel = _panelRect != null && RectTransformUtility.RectangleContainsScreenPoint(_panelRect, mouse, null);
             if (overPanel || state.Card != null)
             {
-                var cardScrollable = overCard && _cardVisible && _cardContentHeight > _cardHeight + 0.5f;
                 var cardPage = Mathf.Max(60f, _cardHeight - 50f);
                 var page = Mathf.Max(60f, (_viewportRect != null ? _viewportRect.rect.height : 300f) - 70f);
                 if (Input.GetKeyDown(KeyCode.UpArrow))
@@ -2783,9 +2912,18 @@ namespace DiscoStudy.Plugin
         /// <summary>Hover + click for the card's action chips (Translate / Explain grammar).</summary>
         private bool UpdateCardButtons(Vector2 mouse)
         {
-            if (!_cardVisible || _cardButtons.Count == 0)
+            if (!_cardVisible || _cardButtons.Count == 0 || _dragList >= 0)
             {
-                _cardButtonHover = -1;
+                SetCardButtonHover(-1);
+                return false;
+            }
+
+            // Chips live inside the masked/scrolled card viewport: a chip scrolled out of the
+            // visible card must neither highlight nor swallow clicks meant for the panel below.
+            var overCard = _cardViewportRect != null && RectTransformUtility.RectangleContainsScreenPoint(_cardViewportRect, mouse, null);
+            if (!overCard)
+            {
+                SetCardButtonHover(-1);
                 return false;
             }
 
@@ -2799,14 +2937,7 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            if (over != _cardButtonHover)
-            {
-                _cardButtonHover = over;
-                for (var i = 0; i < _cardButtons.Count; i++)
-                {
-                    _cardButtons[i].Background.color = i == over ? _cardButtons[i].Hover : _cardButtons[i].Normal;
-                }
-            }
+            SetCardButtonHover(over);
 
             if (over >= 0 && Input.GetMouseButtonDown(0))
             {
@@ -2815,6 +2946,20 @@ namespace DiscoStudy.Plugin
             }
 
             return false;
+        }
+
+        private void SetCardButtonHover(int over)
+        {
+            if (over == _cardButtonHover)
+            {
+                return;
+            }
+
+            _cardButtonHover = over;
+            for (var i = 0; i < _cardButtons.Count; i++)
+            {
+                _cardButtons[i].Background.color = i == over ? _cardButtons[i].Hover : _cardButtons[i].Normal;
+            }
         }
 
         /// <summary>S key: sentence card for the focused card's line, else the newest line (cycles sentences).</summary>
@@ -2939,6 +3084,31 @@ namespace DiscoStudy.Plugin
 
         // ------------------------------------------------------------------ HUD entry point
 
+        /// <summary>Vertical alpha ramp (transparent at the top, opaque at the bottom) for the card fade.</summary>
+        private static Sprite BuildFadeSprite()
+        {
+            const int w = 4;
+            const int h = 64;
+            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[w * h];
+            for (var y = 0; y < h; y++)
+            {
+                // Texture row 0 is the bottom: opaque there, fading to transparent at the top.
+                var t = 1f - (float)y / (h - 1);
+                var alpha = (byte)Mathf.RoundToInt(Mathf.Clamp01(t * t) * 255f);
+                for (var x = 0; x < w; x++)
+                {
+                    pixels[y * w + x] = new Color32(255, 255, 255, alpha);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            return Sprite.Create(texture, new Rect(0f, 0f, w, h), new Vector2(0f, 0f), 1f, 0, SpriteMeshType.FullRect);
+        }
+
         /// <summary>
         /// Strip piece that extends the game's dark HUD strip to the left so the study button sits
         /// in the same strip as the game's own icons: near-black translucent fill, a slightly
@@ -2961,7 +3131,7 @@ namespace DiscoStudy.Plugin
             for (var x = 0; x < w; x++)
             {
                 var t = (float)x / (w - 1);
-                topEdge[x] = 133.2f + 1.4f * t + ((float)rng.NextDouble() - 0.5f) * 0.9f;
+                topEdge[x] = 134.1f + 0.4f * t + ((float)rng.NextDouble() - 0.5f) * 0.7f;
             }
 
             // A couple of small wear nicks on the top edge.
@@ -3002,10 +3172,11 @@ namespace DiscoStudy.Plugin
                         continue;
                     }
 
-                    // Base fill sampled from the game's strip (18, 18, 20).
-                    var r = 18f;
-                    var g = 18f;
-                    var b = 20f;
+                    // Base fill a touch darker than the game's 18,18,20 so the translucent
+                    // composite lands on ~18 over the snowy world.
+                    var r = 16f;
+                    var g = 16f;
+                    var b = 18f;
 
                     // Subtle cloudy variation.
                     var n = cloud[y * w + x] * 0.55f + cloud[((y / 3) * w + (x / 3)) % cloud.Length] * 0.45f;
@@ -3017,7 +3188,7 @@ namespace DiscoStudy.Plugin
                     var fromTop = top - y;
                     if (fromTop < 3.5f)
                     {
-                        var k = (1f - fromTop / 3.5f) * 7f;
+                        var k = (1f - fromTop / 3.5f) * 4f;
                         r += k;
                         g += k;
                         b += k;
@@ -3025,7 +3196,7 @@ namespace DiscoStudy.Plugin
 
                     if (y < 6)
                     {
-                        var k = (1f - y / 6f) * 8f;
+                        var k = (1f - y / 6f) * 4f;
                         r += k;
                         g += k;
                         b += k;
@@ -3050,7 +3221,10 @@ namespace DiscoStudy.Plugin
                         }
                     }
 
-                    var alpha = (byte)Mathf.RoundToInt(251f * coverage);
+                    // Fade the last 10 units at the right edge so the piece melts into the game's
+                    // strip (which continues underneath from 715 units to the right).
+                    var fade = Mathf.Clamp01((w - 1 - x) / 16f);
+                    var alpha = (byte)Mathf.RoundToInt(249f * coverage * fade);
                     pixels[y * w + x] = new Color32(
                         (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0f, 255f),
                         (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0f, 255f),
@@ -3073,7 +3247,7 @@ namespace DiscoStudy.Plugin
         {
             const int size = 144;
             const float scale = size / 100f; // design space is 0..100
-            const float halfWidth = 2.45f;   // stroke half-width in texture px (~2.5 px on screen)
+            const float halfWidth = 1.8f;    // stroke half-width in texture px (~1.5 units on screen)
 
             var segments = new List<Vector4>();
             var leftTop = new[] { new Vector2(11f, 31f), new Vector2(28f, 25f), new Vector2(48.5f, 23f) };
@@ -3226,9 +3400,9 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
-            _hudIcon.color = _hudHovered
-                ? HudIconHoverColor
-                : (panelOpen ? GoldColor : HudIconColor);
+            _hudIcon.color = panelOpen
+                ? (_hudHovered ? HighlightColor : GoldColor)
+                : (_hudHovered ? HudIconHoverColor : HudIconColor);
             _hudUnderline.enabled = panelOpen;
             _hudUnderline.color = _hudHovered ? HighlightColor : GoldColor;
         }

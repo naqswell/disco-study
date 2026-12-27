@@ -114,18 +114,30 @@ namespace DiscoStudy.Core
             }
 
             var source = LanguageCode(sourceLanguage);
-            if (source == "en" && (targetLanguage ?? string.Empty).Trim().Equals("English", StringComparison.OrdinalIgnoreCase))
+            var target = LanguageCode(targetLanguage);
+            if (source == target || target == "en")
             {
                 return text; // English -> English: nothing to do
             }
 
-            var url = _endpoint + "?client=dict-chrome-ex&sl=" + Uri.EscapeDataString(source) + "&tl=" + Uri.EscapeDataString(LanguageCode(targetLanguage)) +
+            var url = _endpoint + "?client=dict-chrome-ex&sl=" + Uri.EscapeDataString(source) + "&tl=" + Uri.EscapeDataString(target) +
                       "&dt=t&q=" + Uri.EscapeDataString(text!);
 
             string body;
             try
             {
-                body = await _http.GetStringAsync(url).ConfigureAwait(false);
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new LlmException($"Translator returned HTTP {(int)response.StatusCode}.");
+                }
+
+                body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException e) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
             }
             catch (TaskCanceledException e)
             {

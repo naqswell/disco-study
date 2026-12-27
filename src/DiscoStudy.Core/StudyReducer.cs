@@ -117,7 +117,7 @@ namespace DiscoStudy.Core
                             shown.LookupId,
                             state.Transcript,
                             follow: false,
-                            cardHeld: true,
+                            cardHeld: state.Follow,
                             state.Unseen,
                             shown.AnchorSeq ?? state.CardAnchorSeq)
                         : state;

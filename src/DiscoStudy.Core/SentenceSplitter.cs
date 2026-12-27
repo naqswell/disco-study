@@ -117,12 +117,23 @@ namespace DiscoStudy.Core
             return last == '?' || last == '!' || last == '.' || last == '"' || last == '\u201d';
         }
 
-        private static readonly HashSet<string> Abbreviations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        /// <summary>Titles and address forms that never end a sentence.</summary>
+        private static readonly HashSet<string> StrongAbbreviations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {
-            "mr", "mrs", "ms", "dr", "st", "prof", "jr", "sr", "vs", "etc", "eg", "ie", "mt", "ft",
-            "ave", "blvd", "rd", "inc", "ltd", "co", "gov", "gen", "col", "capt", "lt", "sgt", "rev",
-            "hon", "pres", "approx", "dept", "est", "fig", "misc", "vol", "no", "jan", "feb", "mar",
-            "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+            "mr", "mrs", "ms", "dr", "st", "prof", "jr", "sr", "vs", "mt", "ft",
+            "ave", "blvd", "rd", "gov", "gen", "col", "capt", "lt", "sgt", "rev",
+            "hon", "pres", "approx", "dept",
+        };
+
+        /// <summary>
+        /// Words that are usually abbreviations but can also be a real sentence end ("No. I won't.",
+        /// "It was late May. The ...", "... etc. Then ..."): they only join when what follows looks
+        /// like the rest of the same phrase (a digit or a lowercase word: "No. 5", "Jan. 5", "etc. and").
+        /// </summary>
+        private static readonly HashSet<string> WeakAbbreviations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "etc", "eg", "ie", "inc", "ltd", "co", "est", "fig", "misc", "vol", "no",
+            "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
         };
 
         /// <summary>True when the period at <paramref name="dot"/> ends an abbreviation or an initial.</summary>
@@ -141,7 +152,30 @@ namespace DiscoStudy.Core
             }
 
             var word = line.Substring(k + 1, length);
-            return word.Length == 1 || Abbreviations.Contains(word);
+            if (word.Length == 1 || StrongAbbreviations.Contains(word))
+            {
+                return true;
+            }
+
+            if (!WeakAbbreviations.Contains(word))
+            {
+                return false;
+            }
+
+            // Weak abbreviation: join only before a digit or a lowercase continuation.
+            var n = dot + 1;
+            while (n < line.Length && char.IsWhiteSpace(line[n]))
+            {
+                n++;
+            }
+
+            if (n >= line.Length)
+            {
+                return true;
+            }
+
+            var next = line[n];
+            return char.IsDigit(next) || char.IsLower(next);
         }
 
         private static bool IsSentenceStart(char c)

@@ -67,6 +67,17 @@ namespace DiscoStudy.Core
                 Add(word.Replace('-', ' '));
             }
 
+            // A few frequent irregular -s/-es forms whose regular stem collides with a real word
+            // (does -> doe, goes -> goe): resolve them before the morphology guesses.
+            if (word == "does")
+            {
+                Add("do");
+            }
+            else if (word == "goes")
+            {
+                Add("go");
+            }
+
             // Possessive: detective's -> detective.
             var stem = word;
             if (word.EndsWith("'s", StringComparison.Ordinal) && word.Length > 3)

@@ -71,7 +71,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Calls_the_gtx_endpoint_and_returns_the_translation()
+        public async Task Calls_the_web_endpoint_and_returns_the_translation()
         {
             var handler = new StubHandler("[[[\"Что вы хотите знать?\",\"What do you want to know?\",null]],null,\"en\"]");
             using var translator = new FreeWebTranslator(new HttpClient(handler));
