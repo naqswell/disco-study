@@ -146,8 +146,8 @@ game shows dialogue line
   dialogue log: each entry reads inline as `SPEAKER — "line"` (bold caps speaker prefix), past
   entries are dim grey, the newest entry is bright and larger (30/42 vs 26/36), the player's
   replies are the numbered orange list under the log, and a thin scroll-track + thumb sits on
-  the log's right edge. There is no title or section labels (only a small clickable `H — hide`
-  hint top-right). The lookup card opens as a compact block under the replies. Chips inside
+  the log's right edge. There is no title, no section labels and no on-panel hints or status lines
+  (hiding is `H` / the HUD book button). The lookup card opens as a compact block under the replies. Chips inside
   every entry stay tappable (gold when active). Panel background: a procedural painted texture
   generated in code (mottled dark clouds, diagonal brush streaks, vignette, faint dust/snow
   flecks, translucency in alpha) with decorative left-edge tick marks and a rotated vertical
@@ -200,8 +200,7 @@ game shows dialogue line
   16x16 pixel-art open-book icon (Texture2D -> Sprite, no game assets), anchored bottom-right just
   left of the game's HUD icon bar (`HudButtonRight/HudButtonBottom`). It is always active (also
   while the panel is hidden), hover-highlights, and toggles the panel (Open/Close) on click; the
-  gold underline shows whether the panel is open. The header hint text ("H / Backspace — hide")
-  is clickable too and hides the panel. The chat-history research doc suggests a top-left tile
+  gold underline shows whether the panel is open. The chat-history research doc suggests a top-left tile
   instead for 16:9/16:10 safety; revisit when the split dock lands.
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in

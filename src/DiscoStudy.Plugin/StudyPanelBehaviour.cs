@@ -34,7 +34,7 @@ namespace DiscoStudy.Plugin
         private const float ReplyContentWidth = ContentWidth - ReplyIndent;
 
         // Transcript viewport: from just under the top edge down to the replies block (dynamic).
-        private const float ViewportTopOffset = 46f;
+        private const float ViewportTopOffset = 16f;
         private const int HistoryFontSize = 22;
         private const float HistoryLineHeight = 28f;
         private const int CurrentFontSize = 26;
@@ -131,7 +131,6 @@ namespace DiscoStudy.Plugin
         private RectTransform? _panelRect;
         private Font? _font;
         private bool _serifFont;
-        private Text? _hintText;
         private RectTransform? _viewportRect;
         private RectTransform? _contentRect;
         private Text? _measureText;
@@ -148,7 +147,6 @@ namespace DiscoStudy.Plugin
         private Sprite? _roundedSprite;
         private StudyCard? _renderedCard;
         private bool _renderedCardEarlier;
-        private Text? _statusText;
         private GameObject? _pillGo;
         private RectTransform? _pillRect;
         private Text? _pillText;
@@ -164,7 +162,6 @@ namespace DiscoStudy.Plugin
         private bool _built;
         private int _hovered = -1;
         private int _tHovered = -1;
-        private bool _hintHovered;
         private bool _pillHovered;
         private int _pollCounter;
         private IReadOnlyList<DialogueLine>? _renderedOptions;
@@ -419,17 +416,6 @@ namespace DiscoStudy.Plugin
             edgeRect.anchoredPosition = new Vector2(0f, 0f);
             edgeRect.sizeDelta = new Vector2(1f, 0f);
 
-            // Small unobtrusive hide hint, top-right (no title, like the game's log).
-            _hintText = CreateText(panel, "Hint", 14, DimColor, FontStyle.Normal, TextAnchor.UpperRight);
-            _hintText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var hintRect = _hintText.rectTransform;
-            hintRect.anchorMin = new Vector2(1f, 1f);
-            hintRect.anchorMax = new Vector2(1f, 1f);
-            hintRect.pivot = new Vector2(1f, 1f);
-            hintRect.anchoredPosition = new Vector2(-Pad, -14f);
-            hintRect.sizeDelta = new Vector2(140f, 22f);
-            _hintText.text = ToggleKey + " — hide";
-
             // Transcript viewport: flexible height from ViewportTopOffset down to ViewportBottomOffset.
             var viewportGo = new GameObject("Viewport");
             var viewportImage = viewportGo.AddComponent<Image>();
@@ -518,17 +504,6 @@ namespace DiscoStudy.Plugin
             _cardRoot.anchoredPosition = new Vector2(Pad, 0f);
             _cardRoot.sizeDelta = new Vector2(ContentWidth, 1f);
             cardRootGo.SetActive(false);
-
-            _statusText = CreateText(panel, "Status", 14, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
-            _statusText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            var statusRect = _statusText.rectTransform;
-            statusRect.SetParent(panel, false);
-            statusRect.anchorMin = new Vector2(0f, 0f);
-            statusRect.anchorMax = new Vector2(0f, 0f);
-            statusRect.pivot = new Vector2(0f, 0f);
-            statusRect.anchoredPosition = new Vector2(Pad, StatusBottom);
-            statusRect.sizeDelta = new Vector2(ContentWidth - 10f, 22f);
-            _statusText.text = string.Empty;
 
             BuildJumpPill(_viewportRect);
 
@@ -1167,7 +1142,6 @@ namespace DiscoStudy.Plugin
 
             if (!cardOpen)
             {
-                _statusText!.text = string.Empty;
                 _cardHeight = 0f;
                 _viewportTop = ViewportTopOffset;
                 _renderedCard = null;
@@ -1176,7 +1150,6 @@ namespace DiscoStudy.Plugin
 
             var card = state.Card!;
             var earlier = IsCardFromEarlierLine(state);
-            _statusText!.text = StudyFormat.Status(card.Llm);
 
             if (!ReferenceEquals(_renderedCard, card) || _renderedCardEarlier != earlier)
             {
@@ -2025,23 +1998,6 @@ namespace DiscoStudy.Plugin
         {
             var state = _store!.State;
             var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
-
-            // Hide hint ("H — hide") is clickable.
-            if (_hintText != null)
-            {
-                var hintOver = RectTransformUtility.RectangleContainsScreenPoint(_hintText.rectTransform, mouse, null);
-                if (hintOver != _hintHovered)
-                {
-                    _hintHovered = hintOver;
-                    _hintText.color = hintOver ? HighlightColor : DimColor;
-                }
-
-                if (hintOver && Input.GetMouseButtonDown(0))
-                {
-                    _store.Dispatch(StudyIntent.Close.Instance);
-                    return;
-                }
-            }
 
             // Jump pill.
             if (_pillGo != null && _pillGo.activeSelf && _pillRect != null)
