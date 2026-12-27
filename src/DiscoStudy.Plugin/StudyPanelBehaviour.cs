@@ -684,13 +684,12 @@ namespace DiscoStudy.Plugin
             var track = trackGo.AddComponent<Image>();
             track.color = ScrollTrackColor;
             track.raycastTarget = false;
+            // The scrollbar lives in the panel's right margin, outside the masked viewport, so the
+            // thumb never sits on top of the transcript text (the viewport clips its children, so
+            // the track is parented to the panel and positioned in UpdateScrollbar).
             _scrollTrackRect = track.rectTransform;
-            _scrollTrackRect.SetParent(_viewportRect, false);
-            _scrollTrackRect.anchorMin = new Vector2(0f, 0f);
-            _scrollTrackRect.anchorMax = new Vector2(0f, 1f);
-            _scrollTrackRect.pivot = new Vector2(0f, 0.5f);
-            _scrollTrackRect.anchoredPosition = new Vector2(ContentWidth - 1f, -26f);
-            _scrollTrackRect.sizeDelta = new Vector2(1f, -52f);
+            _scrollTrackRect.SetParent(panel, false);
+            TopLeft(_scrollTrackRect, Pad + ContentWidth + 10f, ViewportTopOffset + 26f, 2f, 1f);
             _scrollTrackGo = trackGo;
 
             var thumbGo = new GameObject("ScrollThumb");
@@ -2735,7 +2734,7 @@ namespace DiscoStudy.Plugin
 
         private void UpdateScrollbar(float viewportHeight)
         {
-            if (_scrollTrackGo == null || _scrollThumbRect == null)
+            if (_scrollTrackGo == null || _scrollThumbRect == null || _scrollTrackRect == null)
             {
                 return;
             }
@@ -2752,6 +2751,7 @@ namespace DiscoStudy.Plugin
             }
 
             var trackHeight = Mathf.Max(1f, viewportHeight - 52f);
+            TopLeft(_scrollTrackRect, Pad + ContentWidth + 10f, _viewportTop + 26f, 2f, trackHeight);
             var thumbHeight = Mathf.Clamp(trackHeight * (viewportHeight / (viewportHeight + _maxScroll)), 18f, trackHeight);
             var progress = _maxScroll > 0f ? Mathf.Clamp01(_scrollPos / _maxScroll) : 1f;
             _scrollThumbRect.sizeDelta = new Vector2(5f, thumbHeight);
