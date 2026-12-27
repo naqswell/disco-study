@@ -8,6 +8,7 @@ Four parallel research/design passes were done in December 2026:
 | [`ui-design.md`](ui-design.md) | Panel layout, interaction, visual spec, accessibility, implementation plan |
 | [`sentence-paragraph-lookup.md`](sentence-paragraph-lookup.md) | Sentence, phrase and paragraph lookup: what the card shows, selection, "paragraph" definition, prompts, suppression rules |
 | [`../mvi.md`](../mvi.md) | The MVI store the plugin's study logic now runs on (Store / State / Intent / Action / Reducer / Side effect / Label) |
+| [`chat-history-panel.md`](chat-history-panel.md) | Chat-style transcript with scrollback and history, card survival on new lines, HUD button entry point |
 
 Each document wins on its own subject. Where they overlap, this page records the
 resolved choice.
