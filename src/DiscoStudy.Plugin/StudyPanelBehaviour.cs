@@ -55,6 +55,7 @@ namespace DiscoStudy.Plugin
         private const float CardLogGap = 26f;
         private const float CardMinLogViewport = 72f;
         private const float CardFadeHeight = 30f;
+        private const float CardFullPanelBelow = 240f;
 
         private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
@@ -62,12 +63,15 @@ namespace DiscoStudy.Plugin
         // HUD book button: mimics the game's bottom-right HUD strip. The strip piece extends the
         // game's strip to the left (measured: strip top ~105 units, bottom ~23 units above screen
         // bottom, left edge ~715 units from the right, icon slot pitch ~111 units).
+        // The HUD constants are relative to the GameView rect (the game's rendered viewport, which
+        // excludes the letterbox bars), so they hold on every aspect ratio: the game's strip sits
+        // flush on the view's bottom edge and the HUD strips scale with the view width.
         private const float HudStripLeft = 800f;
         private const float HudStripRight = 700f;
-        private const float HudStripBottom = 23f;
-        private const float HudStripTop = 105f;
+        private const float HudStripBottom = 0f;
+        private const float HudStripTop = 82f;
         private const float HudIconCenterRight = 739f;
-        private const float HudIconCenterBottom = 66.5f;
+        private const float HudIconCenterBottom = 43.5f;
         private const float HudIconSize = 60f;
         private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
         private static readonly Color HudIconHoverColor = new Color(0.78f, 0.74f, 0.67f, 1f);
@@ -155,6 +159,13 @@ namespace DiscoStudy.Plugin
         private GameObject? _cardMoreGo;
         private RectTransform? _cardMoreRect;
         private Image? _cardFade;
+        private RectTransform? _cardCloseRect;
+        private Image? _cardCloseBg;
+        private RectTransform? _sentenceBtnRect;
+        private Image? _sentenceBtnBg;
+        private Text? _sentenceBtnText;
+        private bool _sentenceBtnHover;
+        private string _sentenceBtnLabel = string.Empty;
         private GameObject? _cardTrackGo;
         private RectTransform? _cardTrackRect;
         private RectTransform? _cardThumbRect;
@@ -178,6 +189,12 @@ namespace DiscoStudy.Plugin
         private Image? _hudUnderline;
         private bool _hudHovered;
         private bool _hudButtonVisible = true;
+        private bool _cardCoversReplies;
+        private RectTransform? _viewRect;
+        private int _vpX = -1;
+        private int _vpY = -1;
+        private int _vpW = -1;
+        private int _vpH = -1;
 
         private bool _built;
         private int _hovered = -1;
@@ -254,6 +271,7 @@ namespace DiscoStudy.Plugin
                     SyncCapture();
                     UpdateAutoVisibility();
                     UpdateHudVisibility();
+                    UpdateGameViewport();
                 }
 
                 if (!_built)
@@ -336,6 +354,96 @@ namespace DiscoStudy.Plugin
                     Plugin.Logger.LogError("Study panel update failed: " + e);
                 }
             }
+        }
+
+        /// <summary>
+        /// Keeps the View rect equal to the game's rendered viewport (the HUD canvas pixelRect, or
+        /// the main camera's pixelRect). Equal to the full screen unless the game letterboxes the
+        /// picture for the current aspect ratio (4:3 and other unsupported ratios).
+        /// </summary>
+        private void UpdateGameViewport()
+        {
+            if (_viewRect == null || _canvas == null)
+            {
+                return;
+            }
+
+            var myCanvas = _canvas.GetComponent<Canvas>();
+            var scale = myCanvas != null ? myCanvas.scaleFactor : 1f;
+            if (scale <= 0.0001f)
+            {
+                return;
+            }
+
+            var x = 0f;
+            var y = 0f;
+            var w = (float)Screen.width;
+            var h = (float)Screen.height;
+            var src = "screen";
+            try
+            {
+                // The game letterboxes the picture on unsupported aspect ratios (4:3 and taller):
+                // the world camera then has a pixelRect smaller than the window. Prefer that rect.
+                var cam = Camera.main;
+                if (cam != null)
+                {
+                    var cr = cam.pixelRect;
+                    if (cr.width > 1f && cr.height > 1f)
+                    {
+                        x = cr.x;
+                        y = cr.y;
+                        w = cr.width;
+                        h = cr.height;
+                        src = "maincam " + cam.name;
+                    }
+                }
+
+                var menu = HudMenuController.Current;
+                Canvas? gameCanvas = null;
+                if (menu != null)
+                {
+                    var go = menu.gameObject;
+                    if (go != null)
+                    {
+                        gameCanvas = go.GetComponentInParent<Canvas>();
+                    }
+                }
+
+                if (src == "screen" && gameCanvas != null)
+                {
+                    var pr = gameCanvas.pixelRect;
+                    if (pr.width > 1f && pr.height > 1f)
+                    {
+                        x = pr.x;
+                        y = pr.y;
+                        w = pr.width;
+                        h = pr.height;
+                        src = "canvas";
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                src = "error " + e.GetType().Name;
+            }
+
+            var ix = Mathf.RoundToInt(x);
+            var iy = Mathf.RoundToInt(y);
+            var iw = Mathf.RoundToInt(w);
+            var ih = Mathf.RoundToInt(h);
+            if (ix == _vpX && iy == _vpY && iw == _vpW && ih == _vpH)
+            {
+                return;
+            }
+
+            _vpX = ix;
+            _vpY = iy;
+            _vpW = iw;
+            _vpH = ih;
+            _viewRect.anchoredPosition = new Vector2(ix / scale, iy / scale);
+            _viewRect.sizeDelta = new Vector2(iw / scale, ih / scale);
+            _transcriptDirty = true;
+            Plugin.Logger.LogInfo($"Game viewport: {iw}x{ih} at ({ix},{iy}) scale={scale:F3} on {Screen.width}x{Screen.height} [{src}]");
         }
 
         /// <summary>
@@ -453,9 +561,29 @@ namespace DiscoStudy.Plugin
             canvas.sortingOrder = 32000;
             var scaler = canvasGo.AddComponent<CanvasScaler>();
             scaler.uiScaleMode = CanvasScaler.ScaleMode.ScaleWithScreenSize;
-            scaler.referenceResolution = new Vector2(1920f, 1080f);
-            scaler.matchWidthOrHeight = 0.5f;
+            // Match the game's own HUD canvas, which scales with the screen WIDTH (reference
+            // 1920x1200, match 0: scale = pixelWidth / 1920) regardless of aspect ratio. Our
+            // reference width 1785.6 = 1920 / 1.0754 keeps the current on-screen sizes at the
+            // measured 2940x1912 display and scales every panel / HUD constant by the same ratio
+            // as the game's HUD on other resolutions and aspect ratios (16:9, 16:10, 21:9, 4:3).
+            scaler.referenceResolution = new Vector2(1785.6f, 1080f);
+            scaler.matchWidthOrHeight = 0f;
             canvasGo.AddComponent<GraphicRaycaster>();
+
+            // "GameView": the rectangle the game actually renders into. Normally the whole screen,
+            // but on aspect ratios the game does not support it letterboxes the 3D view (e.g. 4:3
+            // gets black bars top/bottom); the game's own HUD canvas reports that viewport as its
+            // pixelRect. All our UI is anchored inside this rect, so it follows the letterboxed
+            // view instead of drawing into the black bars. UpdateGameViewport keeps it in sync.
+            var viewGo = new GameObject("GameView");
+            var viewRect = viewGo.AddComponent<RectTransform>();
+            viewRect.SetParent(canvasGo.transform, false);
+            viewRect.anchorMin = new Vector2(0f, 0f);
+            viewRect.anchorMax = new Vector2(0f, 0f);
+            viewRect.pivot = new Vector2(0f, 0f);
+            viewRect.anchoredPosition = Vector2.zero;
+            viewRect.sizeDelta = new Vector2(1785.6f, 1080f);
+            _viewRect = viewRect;
 
             // Transparent container without a full-screen blocker, so the game stays playable
             // beside the panel. The panel strip itself is the only raycast target.
@@ -464,7 +592,7 @@ namespace DiscoStudy.Plugin
             container.color = new Color(0f, 0f, 0f, 0f);
             container.raycastTarget = false;
             var rootRect = container.rectTransform;
-            rootRect.SetParent(canvasGo.transform, false);
+            rootRect.SetParent(viewRect, false);
             rootRect.anchorMin = new Vector2(0f, 0f);
             rootRect.anchorMax = new Vector2(1f, 1f);
             rootRect.offsetMin = new Vector2(0f, 0f);
@@ -565,6 +693,34 @@ namespace DiscoStudy.Plugin
             _repliesPlaceholderText = CreateText(_repliesArea, "RepliesPlaceholder", 18, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
             TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
             _repliesPlaceholderText.text = "No reply choices on screen.";
+
+            // Footer control: a mouse-first "Sentence card" button in the free strip under the
+            // replies (the S key is only a shortcut). It opens the sentence card for the focused
+            // line / newest line, and cycles sentences ("Next sentence 2/3 ›") while one is open.
+            var sentenceBtnGo = new GameObject("SentenceButton");
+            var sentenceBtnBg = sentenceBtnGo.AddComponent<Image>();
+            sentenceBtnBg.sprite = RoundedSprite();
+            sentenceBtnBg.type = Image.Type.Sliced;
+            sentenceBtnBg.color = new Color(0.11f, 0.13f, 0.17f, 0.92f);
+            sentenceBtnBg.raycastTarget = true;
+            var sentenceBtnRect = sentenceBtnBg.rectTransform;
+            sentenceBtnRect.SetParent(panel, false);
+            BottomLeft(sentenceBtnRect, Pad, 18f, 150f, 26f);
+            _sentenceBtnRect = sentenceBtnRect;
+            _sentenceBtnBg = sentenceBtnBg;
+
+            var sentenceBtnText = CreateText(sentenceBtnRect, "SentenceButtonText", 13, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            sentenceBtnText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            sentenceBtnText.text = "✦ Sentence card";
+            var sentenceBtnTextRect = sentenceBtnText.rectTransform;
+            sentenceBtnTextRect.anchorMin = new Vector2(0f, 0f);
+            sentenceBtnTextRect.anchorMax = new Vector2(1f, 1f);
+            sentenceBtnTextRect.offsetMin = new Vector2(0f, 0f);
+            sentenceBtnTextRect.offsetMax = new Vector2(0f, 0f);
+            _sentenceBtnText = sentenceBtnText;
+            var initialLabel = "✦ Sentence card";
+            _sentenceBtnLabel = initialLabel;
+            sentenceBtnRect.sizeDelta = new Vector2(sentenceBtnText.preferredWidth + 26f, 26f);
 
             // Card block, under the replies, kept compact so the transcript stays the star.
             var dividerGo = new GameObject("Divider");
@@ -711,6 +867,33 @@ namespace DiscoStudy.Plugin
             cardThumbGo.SetActive(false);
             _cardThumbRect = cardThumbRect;
 
+            // Mouse-first close control on the card (top-right, outside the scrolling viewport).
+            var closeGo = new GameObject("CardClose");
+            var closeBg = closeGo.AddComponent<Image>();
+            closeBg.sprite = RoundedSprite();
+            closeBg.type = Image.Type.Sliced;
+            closeBg.color = new Color(0.13f, 0.15f, 0.19f, 0.92f);
+            closeBg.raycastTarget = true;
+            var closeRect = closeBg.rectTransform;
+            closeRect.SetParent(_cardRoot, false);
+            closeRect.anchorMin = new Vector2(1f, 1f);
+            closeRect.anchorMax = new Vector2(1f, 1f);
+            closeRect.pivot = new Vector2(1f, 1f);
+            closeRect.anchoredPosition = new Vector2(-2f, -2f);
+            closeRect.sizeDelta = new Vector2(24f, 24f);
+            _cardCloseRect = closeRect;
+            _cardCloseBg = closeBg;
+            // keep the close button above the fade/cue/scrollbar
+            closeGo.transform.SetAsLastSibling();
+            var closeText = CreateText(closeRect, "CloseText", 16, SoftTextColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            closeText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            closeText.text = "×";
+            var closeTextRect = closeText.rectTransform;
+            closeTextRect.anchorMin = new Vector2(0f, 0f);
+            closeTextRect.anchorMax = new Vector2(1f, 1f);
+            closeTextRect.offsetMin = new Vector2(0f, 0f);
+            closeTextRect.offsetMax = new Vector2(0f, 0f);
+
             cardRootGo.SetActive(false);
 
             // The divider is created before the card root; draw it above the card backdrop.
@@ -718,8 +901,9 @@ namespace DiscoStudy.Plugin
 
             BuildJumpPill(_viewportRect);
 
-            BuildHudButton(canvasGo.transform);
+            BuildHudButton(viewRect);
 
+            UpdateGameViewport();
             ApplyBottomLayout();
 
             _root.SetActive(false);
@@ -1308,7 +1492,14 @@ namespace DiscoStudy.Plugin
             {
                 _hovered = -1;
                 _tHovered = -1;
+                if (_sentenceBtnHover)
+                {
+                    _sentenceBtnHover = false;
+                    RefreshSentenceButtonVisuals();
+                }
             }
+
+            UpdateSentenceButtonLabel(state);
 
             if (!ReferenceEquals(_renderedTranscript, state.Transcript))
             {
@@ -1354,6 +1545,47 @@ namespace DiscoStudy.Plugin
 
             RefreshChipColors(state);
             RefreshHudVisuals(state.IsOpen);
+        }
+
+        /// <summary>
+        /// Footer button label: "✦ Sentence card" normally; while a multi-sentence card is open
+        /// "✦ Next sentence 2/3 ›" so the mouse-only path to cycling is obvious.
+        /// </summary>
+        private void UpdateSentenceButtonLabel(StudyState state)
+        {
+            if (_sentenceBtnText == null || _sentenceBtnRect == null)
+            {
+                return;
+            }
+
+            var label = "✦ Sentence card";
+            var card = state.Card;
+            if (card != null && card.Scope == StudyCardScope.Sentence && card.SentenceCount > 1)
+            {
+                label = "✦ Next sentence " + (card.SentenceIndex + 1) + " / " + card.SentenceCount + " ›";
+            }
+
+            if (label == _sentenceBtnLabel)
+            {
+                return;
+            }
+
+            _sentenceBtnLabel = label;
+            _sentenceBtnText.text = label;
+            _sentenceBtnRect.sizeDelta = new Vector2(_sentenceBtnText.preferredWidth + 26f, 26f);
+        }
+
+        private void RefreshSentenceButtonVisuals()
+        {
+            if (_sentenceBtnBg == null || _sentenceBtnText == null)
+            {
+                return;
+            }
+
+            _sentenceBtnBg.color = _sentenceBtnHover
+                ? new Color(0.20f, 0.22f, 0.27f, 0.98f)
+                : new Color(0.11f, 0.13f, 0.17f, 0.92f);
+            _sentenceBtnText.color = _sentenceBtnHover ? HighlightColor : GoldColor;
         }
 
         private void RenderCard(StudyState state)
@@ -1629,6 +1861,27 @@ namespace DiscoStudy.Plugin
             _cardObjects.Clear();
             _cardButtons.Clear();
             _cardButtonHover = -1;
+            RegisterCardCloseButton();
+        }
+
+        /// <summary>Adds the persistent top-right × of the card to the clickable card buttons.</summary>
+        private void RegisterCardCloseButton()
+        {
+            if (_cardCloseRect == null || _cardCloseBg == null)
+            {
+                return;
+            }
+
+            var normal = new Color(0.13f, 0.15f, 0.19f, 0.92f);
+            _cardCloseBg.color = normal;
+            _cardButtons.Add(new CardActionButton
+            {
+                Rect = _cardCloseRect,
+                Background = _cardCloseBg,
+                Normal = normal,
+                Hover = new Color(0.27f, 0.30f, 0.37f, 1f),
+                OnClick = () => _store?.Dispatch(StudyIntent.DismissCard.Instance),
+            });
         }
 
         private List<string> WrapLines(string? text, int fontSize, float maxWidth, FontStyle style = FontStyle.Normal)
@@ -1852,7 +2105,15 @@ namespace DiscoStudy.Plugin
 
             if (card.SentenceCount > 1)
             {
-                CardPill((card.SentenceIndex + 1) + " / " + card.SentenceCount, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, headingWidth + 10f, 5f, 20f, 8f);
+                // Clickable: advances to the next sentence of the same line (S is only a shortcut).
+                var sentenceLine = card.Line;
+                CardActionChip("next › " + (card.SentenceIndex + 1) + " / " + card.SentenceCount, 12, headingWidth + 10f, 2f, () =>
+                {
+                    if (sentenceLine != null)
+                    {
+                        _store?.Dispatch(new StudyIntent.SentenceRequested(sentenceLine, null));
+                    }
+                });
             }
 
             if (earlier)
@@ -1860,7 +2121,7 @@ namespace DiscoStudy.Plugin
                 var tag = CreateText(_cardContent!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tag.text = "FROM AN EARLIER LINE";
-                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth, 16f);
+                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth - 30f, 16f);
                 _cardObjects.Add(tag.gameObject);
             }
 
@@ -2003,7 +2264,7 @@ namespace DiscoStudy.Plugin
             var isPhrase = IsPhraseCard(card);
             if (isPhrase)
             {
-                var phraseWidth = earlier ? ContentWidth - 120f : ContentWidth;
+                var phraseWidth = earlier ? ContentWidth - 150f : ContentWidth - 32f;
                 var headingLines = WrapLines(StudyFormat.CardWord(card), 22, phraseWidth, FontStyle.Bold);
                 var lineHeight = 28f;
                 var heading = CreateText(_cardContent!, "Heading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
@@ -2036,7 +2297,7 @@ namespace DiscoStudy.Plugin
                 var tag = CreateText(_cardContent!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tag.text = "FROM AN EARLIER LINE";
-                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth, 16f);
+                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth - 30f, 16f);
                 _cardObjects.Add(tag.gameObject);
             }
 
@@ -2365,9 +2626,20 @@ namespace DiscoStudy.Plugin
         /// gap, the same gap the game's log keeps above its HUD buttons). The transcript fills the
         /// space between the top (below an open card, if any) and the replies block.
         /// </summary>
+        /// <summary>
+        /// Bottom gap under the replies: normally 64 units (the same breathing room the game's log
+        /// keeps above its HUD) but reduced on short panels (ultrawide aspect ratios) so a long
+        /// reply list can never run off the top of the panel.
+        /// </summary>
+        private float EffectiveRepliesBottom(float panelHeight)
+        {
+            return Mathf.Min(RepliesBottomNoCard, Mathf.Max(12f, panelHeight - _repliesHeight - 12f));
+        }
+
         private void ApplyBottomLayout()
         {
-            const float repliesBottom = RepliesBottomNoCard;
+            var panelHeight = _panelRect != null ? _panelRect.rect.height : 1080f;
+            var repliesBottom = EffectiveRepliesBottom(panelHeight);
             if (_repliesArea != null)
             {
                 var pos = _repliesArea.anchoredPosition;
@@ -2378,6 +2650,22 @@ namespace DiscoStudy.Plugin
             {
                 _viewportRect.offsetMin = new Vector2(Pad, repliesBottom + _repliesHeight + RepliesGap);
                 _viewportRect.offsetMax = new Vector2(Pad + ContentWidth, -_viewportTop);
+            }
+
+            // Footer button sits in the gap just under the replies; hidden when there is no gap.
+            if (_sentenceBtnRect != null)
+            {
+                var btnY = repliesBottom - 34f;
+                var showBtn = btnY >= 2f;
+                if (_sentenceBtnRect.gameObject.activeSelf != showBtn)
+                {
+                    _sentenceBtnRect.gameObject.SetActive(showBtn);
+                }
+
+                if (showBtn)
+                {
+                    BottomLeft(_sentenceBtnRect, Pad, btnY, _sentenceBtnRect.sizeDelta.x, 26f);
+                }
             }
         }
 
@@ -2500,25 +2788,38 @@ namespace DiscoStudy.Plugin
             // pinned to the panel top. If log + card do not both fit, the log viewport shrinks so
             // the card stays right above the visible log.
             var panelHeight = _panelRect != null ? _panelRect.rect.height : 1080f;
-            var bottomOffset = RepliesBottomNoCard + _repliesHeight + RepliesGap;
+            var repliesBottom = EffectiveRepliesBottom(panelHeight);
+            var bottomOffset = repliesBottom + _repliesHeight + RepliesGap;
             var available = panelHeight - ViewportTopOffset - bottomOffset;
+            _cardCoversReplies = false;
             if (_cardVisible)
             {
                 // Short card: it sits above the log and the log stays visible below it. Tall card:
                 // it gets the whole space above the replies (the log hides while the card is open)
                 // so most answers fit without any scrolling; only a card taller than that scrolls.
+                // On cramped screens (short panels, ultrawide aspect ratios + long replies) the
+                // card instead takes the whole panel and covers the replies block, which returns
+                // as soon as the card is closed.
                 var fitsWithLog = total + CardLogGap + _cardContentHeight <= available;
+                var aboveOnly = available - CardLogGap;
                 if (fitsWithLog)
                 {
                     ApplyCardBounds(_cardContentHeight);
                     _viewportTop = ViewportTopOffset;
                     PositionCard(bottomOffset + total + CardLogGap);
                 }
-                else
+                else if (aboveOnly >= CardFullPanelBelow)
                 {
-                    ApplyCardBounds(available - CardLogGap);
+                    ApplyCardBounds(aboveOnly);
                     _viewportTop = panelHeight - bottomOffset; // log viewport height 0: hidden
                     PositionCard(bottomOffset + CardLogGap);
+                }
+                else
+                {
+                    ApplyCardBounds(panelHeight - ViewportTopOffset - 8f);
+                    _viewportTop = panelHeight - bottomOffset; // log hidden
+                    PositionCard(panelHeight - ViewportTopOffset - _cardHeight);
+                    _cardCoversReplies = true;
                 }
             }
             else
@@ -2526,14 +2827,21 @@ namespace DiscoStudy.Plugin
                 _viewportTop = ViewportTopOffset;
             }
 
+            if (_repliesArea != null && _repliesArea.gameObject.activeSelf == _cardCoversReplies)
+            {
+                _repliesArea.gameObject.SetActive(!_cardCoversReplies);
+            }
+
             ApplyBottomLayout();
             var viewportHeight = _viewportRect!.rect.height;
 
             // Pill: rounded chip at the bottom-right just above the replies block (out of the way
-            // of the oldest visible line the reader is looking at).
+            // of the oldest visible line the reader is looking at); at the panel bottom when the
+            // card covers the replies.
             if (_pillRect != null)
             {
-                TopLeft(_pillRect, PanelWidth - Pad - 2f - _pillWidth, panelHeight - bottomOffset - 38f, _pillWidth, 30f);
+                var pillTop = _cardCoversReplies ? panelHeight - 42f : panelHeight - bottomOffset - 38f;
+                TopLeft(_pillRect, PanelWidth - Pad - 2f - _pillWidth, pillTop, _pillWidth, 30f);
             }
 
             if (viewportHeight < 24f)
@@ -2703,6 +3011,23 @@ namespace DiscoStudy.Plugin
             if (UpdateCardButtons(mouse))
             {
                 return;
+            }
+
+            // Footer "Sentence card" / "Next sentence" button: opens or cycles the sentence card.
+            if (_sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf)
+            {
+                var btnOver = RectTransformUtility.RectangleContainsScreenPoint(_sentenceBtnRect, mouse, null);
+                if (btnOver != _sentenceBtnHover)
+                {
+                    _sentenceBtnHover = btnOver;
+                    RefreshSentenceButtonVisuals();
+                }
+
+                if (btnOver && Input.GetMouseButtonDown(0))
+                {
+                    RequestSentence(state);
+                    return;
+                }
             }
 
             // Jump pill.
@@ -3384,7 +3709,7 @@ namespace DiscoStudy.Plugin
             lineRect.anchorMin = new Vector2(1f, 0f);
             lineRect.anchorMax = new Vector2(1f, 0f);
             lineRect.pivot = new Vector2(0.5f, 0.5f);
-            lineRect.anchoredPosition = new Vector2(-(HudIconCenterRight - HudStripRight), 39f - HudStripBottom);
+            lineRect.anchoredPosition = new Vector2(-(HudIconCenterRight - HudStripRight), 16f - HudStripBottom);
             lineRect.sizeDelta = new Vector2(24f, 2.5f);
             _hudUnderline = line;
 

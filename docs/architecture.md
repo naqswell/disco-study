@@ -135,12 +135,29 @@ game shows dialogue line
   it builds the UI once, maps input in `Update` to `StudyIntent`s (`Open`, `Close`,
   `WordTapped`), renders state changes and logs labels. Plugin.Load wires `StudyDependencies`
   (dictionary, settings, cache, `OpenAiCompatibleClient` as `IExplainer`, config path).
-- Hotkey: `Study.Hotkey` (default `H`; function keys need Fn on Mac keyboards). Toggle key or
-  Backspace closes the panel; Esc is left to the game (pause menu).
-- The panel is a runtime Unity UI canvas (CanvasScaler 1920x1080 reference) anchored bottom-right:
-  title with speaker, line tokens (legacy `Text` chips, one per token, manual wrapping), divider,
-  word card. The full-screen dim image has `raycastTarget` on, so clicks on the panel do not reach
-  the game dialogue.
+- **Mouse first, hotkeys are shortcuts only.** Every function has a visible clickable control:
+  panel toggle = HUD book button; word card = click a word; phrase card = drag across words;
+  sentence card = the footer `✦ Sentence card` button (opens the sentence card for the focused
+  card's line / newest line, label becomes `✦ Next sentence 2/3 ›` while a multi-sentence card is
+  open); cycle sentences = the card's `next › 1 / 2` chip (also the footer button); translation =
+  the `Translate to <language>` chip; scroll = wheel anywhere over the panel + `▾ more` cue
+  (click); jump to latest = the pill; close the card = the card's `×` button (top-right, hidden
+  from the scroll viewport) or click the active word again; close the panel = HUD button.
+  Hotkeys `H`, `Backspace`, `S`, `T`, arrows/PgUp/PgDn/Home/End mirror the same actions; Esc,
+  digits, `Q`, `O`, `L` are never intercepted.
+- The panel is a runtime Unity UI canvas (`ScreenSpaceOverlay`, sortingOrder 32000). CanvasScaler
+  uses `ScaleWithScreenSize`, reference width 1785.6, `matchWidthOrHeight = 0` (width) - the same
+  scaling rule as the game's own HUD canvas (reference 1920x1200, match width; measured from
+  `Canvas.pixelRect`/`CanvasScaler`), at a constant 1.0754 ratio so every panel and HUD constant
+  keeps its proportion to the game's HUD on any resolution / aspect ratio.
+- **GameView rect** (`UpdateGameViewport`, polled every 10 frames): the game letterboxes the
+  picture on unsupported aspect ratios (e.g. 1600x1200 4:3 -> camera pixelRect 1600x1000 at
+  y=100; native 2940x1912 -> main camera 2940x1838 at y=37). A `GameView` RectTransform is kept
+  equal to the main camera's `pixelRect` in canvas units and all UI lives inside it: the panel,
+  the HUD strip piece and the footer button follow the letterboxed view instead of drawing into
+  the black bars. HUD strip constants are relative to the view: strip `0..82` units above the
+  view bottom, piece `-800..-700` from the view right edge, icon centre `-739` / `43.5`, 60-unit
+  book glyph, 16-unit underline.
 - **Chat transcript in the left dock** (`docs/ux/chat-history-panel.md`): the panel is a
   full-height near-black strip flush with the left screen edge, laid out like the game's own
   dialogue log: each entry reads inline as `SPEAKER — "line"` (bold caps speaker prefix), past

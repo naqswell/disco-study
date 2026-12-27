@@ -135,7 +135,7 @@ namespace DiscoStudy.Core
 
                 body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             }
-            catch (OperationCanceledException e) when (cancellationToken.IsCancellationRequested)
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
                 throw;
             }
