@@ -148,7 +148,13 @@ game shows dialogue line
   replies are the numbered orange list under the log, and a thin scroll-track + thumb sits on
   the log's right edge. There is no title or section labels (only a small clickable `H — hide`
   hint top-right). The lookup card opens as a compact block under the replies. Chips inside
-  every entry stay tappable (gold when active). The strip is translucent like the game's panel:
+  every entry stay tappable (gold when active). Panel background: a procedural painted texture
+  generated in code (mottled dark clouds, diagonal brush streaks, vignette, faint dust/snow
+  flecks, translucency in alpha) with decorative left-edge tick marks and a rotated vertical
+  margin label, plus the game's right-edge trim. Auto-visibility: the panel opens by itself
+  only while a conversation is active (`DialogueManager.isConversationActive`, not paused) and
+  hides on the main menu, pause, world view or when dialogue ends; `H` and the HUD book button
+  still open/hide it manually anywhere. The strip is translucent like the game's panel:
   rgba(9,9,10) at 78% opacity, so the world and snow show through faintly. The lookup card
   appears ON TOP of the log (definition header over the dialogue): word, WordNet senses
   (clipped: 110 chars per gloss, 3 synonyms), then the LLM help text, followed by a divider and

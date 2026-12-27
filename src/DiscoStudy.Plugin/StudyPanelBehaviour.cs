@@ -173,6 +173,7 @@ namespace DiscoStudy.Plugin
         private float _maxScroll;
         private int _errorCount;
         private bool _updateLogged;
+        private bool _wasConversationActive;
 
         private void Awake()
         {
@@ -191,10 +192,8 @@ namespace DiscoStudy.Plugin
                 _stateSubscription = _store.Observe(Render);
                 _labelSubscription = _store.ObserveLabels(label => Plugin.Logger.LogInfo(label.Message));
 
-                if (Docked)
-                {
-                    OpenPanel();
-                }
+                // The panel is not opened here: UpdateAutoVisibility shows it only while a
+                // conversation is active (never in the main menu, pause or world view).
             }
             catch (Exception e)
             {
@@ -220,6 +219,7 @@ namespace DiscoStudy.Plugin
                     _pollCounter = 0;
                     DialogueCapture.PollOptions();
                     SyncCapture();
+                    UpdateAutoVisibility();
                 }
 
                 if (!_built)
@@ -401,6 +401,8 @@ namespace DiscoStudy.Plugin
             panel.sizeDelta = new Vector2(PanelWidth, 0f);
             _panelRect = panel;
 
+            StylePanelBackground(panelImage, panel);
+
             // Thin edge line on the panel's right border.
             var edgeGo = new GameObject("Edge");
             var edge = edgeGo.AddComponent<Image>();
@@ -559,6 +561,159 @@ namespace DiscoStudy.Plugin
             go.SetActive(false);
         }
 
+        // ------------------------------------------------------------------ painted panel background
+
+        private static float Hash(int x, int y, int seed)
+        {
+            unchecked
+            {
+                var n = (uint)(x * 374761393) + (uint)(y * 668265263) + (uint)(seed * 1442695041);
+                n = (n ^ (n >> 13)) * 1274126177u;
+                n ^= n >> 16;
+                return (n & 0xFFFFFF) / (float)0xFFFFFF;
+            }
+        }
+
+        private static float Fractal(float x, float y, int seed, int octaves)
+        {
+            var sum = 0f;
+            var amplitude = 0.5f;
+            var norm = 0f;
+            for (var o = 0; o < octaves; o++)
+            {
+                var ix = Mathf.FloorToInt(x);
+                var iy = Mathf.FloorToInt(y);
+                var fx = x - ix;
+                var fy = y - iy;
+                fx = fx * fx * (3f - (2f * fx));
+                fy = fy * fy * (3f - (2f * fy));
+                var s = seed + (o * 17);
+                var a = Hash(ix, iy, s);
+                var b = Hash(ix + 1, iy, s);
+                var c = Hash(ix, iy + 1, s);
+                var d = Hash(ix + 1, iy + 1, s);
+                var v = Mathf.Lerp(Mathf.Lerp(a, b, fx), Mathf.Lerp(c, d, fx), fy);
+                sum += v * amplitude;
+                norm += amplitude;
+                amplitude *= 0.5f;
+                x *= 2.03f;
+                y *= 2.03f;
+            }
+
+            return sum / norm;
+        }
+
+        /// <summary>
+        /// Procedural "painted" background in the game's noir palette: mottled dark clouds with
+        /// diagonal brush streaks, a soft vignette, faint dust/snow flecks and translucency built
+        /// into the alpha, so the world shows through like it does behind the game's own log.
+        /// </summary>
+        private static Sprite BuildPanelSprite()
+        {
+            const int w = 256;
+            const int h = 512;
+            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[w * h];
+            for (var y = 0; y < h; y++)
+            {
+                var fy = y / (float)h;
+                for (var x = 0; x < w; x++)
+                {
+                    var fx = x / (float)w;
+                    var clouds = Fractal((fx * 5f) + (fy * 2.2f), (fy * 7f) - (fx * 1.2f), 7, 4);
+                    var grain = Fractal(fx * 14f, fy * 20f, 23, 3);
+                    var t = Mathf.Clamp01((clouds * 0.72f) + (grain * 0.28f));
+                    var streak = Mathf.Sin(((fx * 9f) + (fy * 26f)) * Mathf.PI * 2f + (clouds * 6f));
+                    streak = Mathf.Clamp01((streak * 0.5f) + 0.5f);
+                    var v = (Mathf.Pow(t, 1.6f) * 0.78f) + (streak * 0.07f);
+
+                    var r = 4f + (v * 15f);
+                    var g = 5f + (v * 16f);
+                    var b = 6f + (v * 18f);
+
+                    var dx = (fx - 0.5f) * 2f;
+                    var dy = (fy - 0.5f) * 2f;
+                    var vig = Mathf.Clamp01(1f - ((dx * dx * 0.55f) + (dy * dy * 0.35f)));
+                    var alpha = 0.87f + ((1f - vig) * 0.06f) - (t * 0.03f);
+
+                    var dust = Hash(x, y, 91);
+                    if (dust > 0.9962f)
+                    {
+                        var k = (dust - 0.9962f) / 0.0038f;
+                        r += 52f * k;
+                        g += 54f * k;
+                        b += 58f * k;
+                        alpha = Mathf.Max(alpha - (0.25f * k), 0.56f);
+                    }
+
+                    var fleck = Hash(x, y, 57);
+                    if (fleck > 0.9986f)
+                    {
+                        r += 46f;
+                        g += 42f;
+                        b += 32f;
+                        alpha = 0.9f;
+                    }
+
+                    pixels[(y * w) + x] = new Color32(
+                        (byte)Mathf.Clamp(r, 0f, 255f),
+                        (byte)Mathf.Clamp(g, 0f, 255f),
+                        (byte)Mathf.Clamp(b, 0f, 255f),
+                        (byte)Mathf.Clamp(alpha * 255f, 0f, 255f));
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            return Sprite.Create(texture, new Rect(0f, 0f, w, h), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+        }
+
+        private void StylePanelBackground(Image panelImage, RectTransform panel)
+        {
+            panelImage.sprite = BuildPanelSprite();
+            panelImage.type = Image.Type.Simple;
+            panelImage.color = Color.white;
+
+            // Tick marks down the left edge, like the trim scribbles on the game's log.
+            for (var i = 0; i < 14; i++)
+            {
+                var tickGo = new GameObject("Tick");
+                var tick = tickGo.AddComponent<Image>();
+                tick.color = new Color(0.65f, 0.67f, 0.70f, 0.14f);
+                tick.raycastTarget = false;
+                var rt = tick.rectTransform;
+                rt.SetParent(panel, false);
+                rt.anchorMin = new Vector2(0f, 0f);
+                rt.anchorMax = new Vector2(0f, 0f);
+                rt.pivot = new Vector2(0f, 0.5f);
+                rt.anchoredPosition = new Vector2(0f, 64f + (i * 78f));
+                rt.sizeDelta = new Vector2(9f, 1f);
+            }
+
+            // Vertical decorative margin label, rotated like the game's log margin text.
+            var labelGo = new GameObject("EdgeLabel");
+            var label = labelGo.AddComponent<Text>();
+            var lr = label.rectTransform;
+            lr.SetParent(panel, false);
+            label.font = _font;
+            label.fontSize = 10;
+            label.color = new Color(0.64f, 0.66f, 0.68f, 0.30f);
+            label.alignment = TextAnchor.MiddleCenter;
+            label.raycastTarget = false;
+            label.supportRichText = false;
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.verticalOverflow = VerticalWrapMode.Overflow;
+            label.text = "D I S C O   S T U D Y   ·   W O R D S   O F   M A R T I N A I S E   ·   R E A D   ·   L O O K   U P   ·";
+            lr.anchorMin = new Vector2(1f, 0.5f);
+            lr.anchorMax = new Vector2(1f, 0.5f);
+            lr.pivot = new Vector2(0.5f, 0.5f);
+            lr.anchoredPosition = new Vector2(-12f, 0f);
+            lr.sizeDelta = new Vector2(560f, 14f);
+            lr.localEulerAngles = new Vector3(0f, 0f, 90f);
+        }
+
         private RectTransform CreateArea(Transform parent, string name, float x, float y, float width, float height, bool bottom)
         {
             var go = new GameObject(name);
@@ -663,6 +818,62 @@ namespace DiscoStudy.Plugin
         private static DialogueLine? ToDialogueLine(CapturedLine? line)
         {
             return line == null ? null : new DialogueLine(line.Speaker, line.Text, line.ConversationId, line.EntryId);
+        }
+
+        private static bool IsConversationActive()
+        {
+            try
+            {
+                if (Time.timeScale <= 0.001f)
+                {
+                    return false; // paused (pause menu and similar overlays)
+                }
+
+                if (PixelCrushers.DialogueSystem.DialogueManager.isConversationActive)
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // fall through to the capture check
+            }
+
+            return DialogueCapture.Options.Length > 0;
+        }
+
+        /// <summary>
+        /// The docked panel appears by itself only while a conversation is on screen; it hides on
+        /// the main menu, in the pause menu, in the world view and whenever dialogue ends, so it is
+        /// never shown without a reason. A manual toggle (H / HUD button) still works anywhere.
+        /// </summary>
+        private void UpdateAutoVisibility()
+        {
+            if (_store == null)
+            {
+                return;
+            }
+
+            var active = IsConversationActive();
+            if (active == _wasConversationActive)
+            {
+                return;
+            }
+
+            _wasConversationActive = active;
+            if (active)
+            {
+                if (Docked && !_store.State.IsOpen)
+                {
+                    Plugin.Logger.LogInfo("Dialogue started: showing study panel");
+                    OpenPanel();
+                }
+            }
+            else if (_store.State.IsOpen)
+            {
+                Plugin.Logger.LogInfo("Dialogue ended or menu opened: hiding study panel");
+                _store.Dispatch(StudyIntent.Close.Instance);
+            }
         }
 
         /// <summary>
