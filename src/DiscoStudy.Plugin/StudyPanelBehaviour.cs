@@ -45,7 +45,8 @@ namespace DiscoStudy.Plugin
 
         // Replies block (bottom-anchored above the card block, height measured from the options).
         private const float RepliesBottom = 352f;
-        private const float RepliesBottomNoCard = 222f;
+        private const float RepliesBottomNoCard = 16f;
+        private const float HudBottomOffset = 292f;
         private const float RepliesGap = 10f;
         private const int ReplyFontSize = 23;
         private const float ReplyLineHeight = 30f;
@@ -394,11 +395,13 @@ namespace DiscoStudy.Plugin
             panelImage.raycastTarget = true;
             var panel = panelImage.rectTransform;
             panel.SetParent(rootRect, false);
+            // The strip stops above the game's bottom-left HUD (hero portraits, health and
+            // morale), so it never covers them.
             panel.anchorMin = new Vector2(0f, 0f);
             panel.anchorMax = new Vector2(0f, 1f);
             panel.pivot = new Vector2(0f, 0.5f);
-            panel.anchoredPosition = new Vector2(0f, 0f);
-            panel.sizeDelta = new Vector2(PanelWidth, 0f);
+            panel.anchoredPosition = new Vector2(0f, HudBottomOffset * 0.5f);
+            panel.sizeDelta = new Vector2(PanelWidth, -HudBottomOffset);
             _panelRect = panel;
 
             StylePanelBackground(panelImage, panel);
@@ -685,11 +688,7 @@ namespace DiscoStudy.Plugin
                 tick.raycastTarget = false;
                 var rt = tick.rectTransform;
                 rt.SetParent(panel, false);
-                rt.anchorMin = new Vector2(0f, 0f);
-                rt.anchorMax = new Vector2(0f, 0f);
-                rt.pivot = new Vector2(0f, 0.5f);
-                rt.anchoredPosition = new Vector2(0f, 64f + (i * 78f));
-                rt.sizeDelta = new Vector2(9f, 1f);
+                TopLeft(rt, 0f, 56f + (i * 56f), 9f, 1f);
             }
 
             // Vertical decorative margin label, rotated like the game's log margin text.
