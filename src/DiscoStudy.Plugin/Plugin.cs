@@ -36,6 +36,11 @@ namespace DiscoStudy.Plugin
                 "Hotkey",
                 "H",
                 "Key that opens the study panel (a Unity KeyCode name, e.g. H, F8, F9). Function keys may need Fn on Mac keyboards.");
+            var docked = Config.Bind(
+                "Study",
+                "Docked",
+                true,
+                "Keep the study panel docked on the left side of the screen and update it live as dialogue continues. H still hides/shows it.");
             var targetLanguage = Config.Bind(
                 "Study",
                 "TargetLanguage",
@@ -118,8 +123,9 @@ namespace DiscoStudy.Plugin
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;
+            StudyPanelBehaviour.Docked = docked.Value;
 
-            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, targetLanguage={settings.TargetLanguage}, " +
+            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, docked={StudyPanelBehaviour.Docked}, targetLanguage={settings.TargetLanguage}, " +
                            $"llm={(settings.IsConfigured ? settings.Model : "not configured (offline only)")}");
 
             ClassInjector.RegisterTypeInIl2Cpp<StudyPanelBehaviour>();

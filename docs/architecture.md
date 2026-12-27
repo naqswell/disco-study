@@ -141,6 +141,14 @@ game shows dialogue line
   title with speaker, line tokens (legacy `Text` chips, one per token, manual wrapping), divider,
   word card. The full-screen dim image has `raycastTarget` on, so clicks on the panel do not reach
   the game dialogue.
+- Docked mode (`Study.Docked`, default true): the panel is visible from startup, docked on the
+  left side of the screen (no full-screen dim/blocker; the panel image is the only raycast
+  target, so the game stays playable on the right). `H` still hides/shows it. While visible,
+  `StudyPanelBehaviour.Update` polls the capture (every 10 frames), and when the spoken line or
+  reply options changed it dispatches `StudyIntent.CaptureChanged`; `StudyReducer` updates
+  `StudyState.Line/Options` in place, clears the card and bumps `LookupId` when the line
+  changed (so late LLM answers for the old line are dropped), and keeps the card when only
+  reply options changed. The view rebuilds chips from the new state.
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is

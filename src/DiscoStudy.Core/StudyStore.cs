@@ -62,6 +62,23 @@ namespace DiscoStudy.Core
             public IReadOnlyList<DialogueLine>? Options { get; }
         }
 
+        /// <summary>
+        /// The captured dialogue moved on (new spoken line and/or new reply options) while the
+        /// panel stays open. The store updates the panel in place; a new line clears the card.
+        /// </summary>
+        public sealed class CaptureChanged : StudyIntent
+        {
+            public CaptureChanged(DialogueLine? line, IReadOnlyList<DialogueLine>? options)
+            {
+                Line = line;
+                Options = options;
+            }
+
+            public DialogueLine? Line { get; }
+
+            public IReadOnlyList<DialogueLine>? Options { get; }
+        }
+
         /// <summary>Hide the panel and invalidate any lookup in flight.</summary>
         public sealed class Close : StudyIntent
         {
@@ -114,6 +131,19 @@ namespace DiscoStudy.Core
             private PanelClosed()
             {
             }
+        }
+
+        public sealed class CaptureChanged : StudyAction
+        {
+            public CaptureChanged(DialogueLine? line, IReadOnlyList<DialogueLine> options)
+            {
+                Line = line;
+                Options = options ?? Array.Empty<DialogueLine>();
+            }
+
+            public DialogueLine? Line { get; }
+
+            public IReadOnlyList<DialogueLine> Options { get; }
         }
 
         public sealed class CardShown : StudyAction
@@ -203,6 +233,10 @@ namespace DiscoStudy.Core
                     context.Publish(new StudyLabel("Panel closed"));
                     break;
 
+                case StudyIntent.CaptureChanged changed:
+                    ExecuteCaptureChanged(changed, context);
+                    break;
+
                 case StudyIntent.WordTapped tapped:
                     ExecuteWordTapped(tapped, context);
                     break;
@@ -236,6 +270,32 @@ namespace DiscoStudy.Core
             context.Publish(new StudyLabel(line == null
                 ? $"Panel opened (no line captured yet, replies={options.Length})"
                 : $"Panel opened for line {line.Key} (\"{StudyFormat.Clip(line.Text, 80)}\", replies={options.Length})"));
+        }
+
+        private static void ExecuteCaptureChanged(StudyIntent.CaptureChanged intent, IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            if (!context.State.IsOpen)
+            {
+                return; // hidden panel: the next Open snapshots the current capture
+            }
+
+            var source = intent.Options ?? Array.Empty<DialogueLine>();
+            var options = new DialogueLine[source.Count];
+            for (var i = 0; i < options.Length; i++)
+            {
+                options[i] = source[i];
+            }
+
+            var line = intent.Line;
+            if (StudyReducer.SameLine(context.State.Line, line) && StudyReducer.SameOptions(context.State.Options, options))
+            {
+                return;
+            }
+
+            context.Send(new StudyAction.CaptureChanged(line, options));
+            context.Publish(new StudyLabel(line == null
+                ? $"Panel updated (no line, replies={options.Length})"
+                : $"Panel updated for line {line.Key} (\"{StudyFormat.Clip(line.Text, 80)}\", replies={options.Length})"));
         }
 
         private void ExecuteWordTapped(StudyIntent.WordTapped intent, IStoreContext<StudyState, StudyAction, StudyLabel> context)

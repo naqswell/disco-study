@@ -55,6 +55,9 @@ namespace DiscoStudy.Plugin
 
         // Filled once by Plugin.Load before the first frame.
         internal static KeyCode ToggleKey = KeyCode.H;
+
+        /// <summary>Keep the panel visible on the left from startup and follow the dialogue live.</summary>
+        internal static bool Docked = true;
         internal static StudyDependencies? Dependencies;
 
         private readonly List<Chip> _chips = new List<Chip>();
@@ -103,6 +106,12 @@ namespace DiscoStudy.Plugin
                 _store = new StudyStore(Dependencies, Post);
                 _stateSubscription = _store.Observe(Render);
                 _labelSubscription = _store.ObserveLabels(label => Plugin.Logger.LogInfo(label.Message));
+
+                if (Docked)
+                {
+                    // Visible from the start; Update keeps it in sync with the captured dialogue.
+                    OpenPanel();
+                }
             }
             catch (Exception e)
             {
@@ -127,6 +136,7 @@ namespace DiscoStudy.Plugin
                 {
                     _pollCounter = 0;
                     DialogueCapture.PollOptions();
+                    SyncCapture();
                 }
 
                 if (!_built)
@@ -260,12 +270,14 @@ namespace DiscoStudy.Plugin
             scaler.matchWidthOrHeight = 0.5f;
             canvasGo.AddComponent<GraphicRaycaster>();
 
-            // Full-screen dim layer: blocks clicks from reaching the game UI underneath.
+            // Transparent container without a full-screen blocker, so the game stays playable
+            // beside the panel. The panel image itself (a raycast target) keeps clicks on the
+            // panel out of the game.
             var rootGo = new GameObject("Root");
-            var blocker = rootGo.AddComponent<Image>();
-            blocker.color = new Color(0f, 0f, 0f, 0.5f);
-            blocker.raycastTarget = true;
-            var rootRect = blocker.rectTransform;
+            var container = rootGo.AddComponent<Image>();
+            container.color = new Color(0f, 0f, 0f, 0f);
+            container.raycastTarget = false;
+            var rootRect = container.rectTransform;
             rootRect.SetParent(canvasGo.transform, false);
             rootRect.anchorMin = new Vector2(0f, 0f);
             rootRect.anchorMax = new Vector2(1f, 1f);
@@ -273,17 +285,17 @@ namespace DiscoStudy.Plugin
             rootRect.offsetMax = new Vector2(0f, 0f);
             _root = rootGo;
 
-            // Panel anchored to the bottom-right corner of the screen.
+            // Panel docked to the left side of the screen, vertically centred.
             var panelGo = new GameObject("Panel");
             var panelImage = panelGo.AddComponent<Image>();
             panelImage.color = PanelColor;
             panelImage.raycastTarget = true;
             var panel = panelImage.rectTransform;
             panel.SetParent(rootRect, false);
-            panel.anchorMin = new Vector2(1f, 0f);
-            panel.anchorMax = new Vector2(1f, 0f);
-            panel.pivot = new Vector2(1f, 0f);
-            panel.anchoredPosition = new Vector2(-24f, 24f);
+            panel.anchorMin = new Vector2(0f, 0.5f);
+            panel.anchorMax = new Vector2(0f, 0.5f);
+            panel.pivot = new Vector2(0f, 0.5f);
+            panel.anchoredPosition = new Vector2(24f, 0f);
             panel.sizeDelta = new Vector2(PanelWidth, PanelHeight);
 
             _titleText = CreateText(panel, "Title", 32, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
@@ -299,13 +311,13 @@ namespace DiscoStudy.Plugin
             hintRect.pivot = new Vector2(1f, 1f);
             hintRect.anchoredPosition = new Vector2(-Pad, -34f);
             hintRect.sizeDelta = new Vector2(340f, 28f);
-            _hintText.text = ToggleKey + " / Backspace — close";
+            _hintText.text = ToggleKey + " / Backspace — hide";
 
             _lineArea = CreateArea(panel, "LineArea", Pad, 82f, ContentWidth, LineAreaHeight);
 
             _placeholderText = CreateText(_lineArea, "Placeholder", 24, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
             TopLeft(_placeholderText.rectTransform, 0f, 4f, ContentWidth, 80f);
-            _placeholderText.text = "No dialogue line yet — open a conversation, then press " + ToggleKey + ".";
+            _placeholderText.text = "No dialogue line yet — start a conversation in the game.";
 
             CreateDivider(panel, "Divider1", 236f);
 
@@ -429,6 +441,36 @@ namespace DiscoStudy.Plugin
         }
 
         // ------------------------------------------------------------------ state -> UI
+
+        /// <summary>
+        /// While the panel is visible, feeds new spoken lines and reply options from the capture
+        /// into the store, so the panel follows the dialogue live (docked side panel).
+        /// </summary>
+        private void SyncCapture()
+        {
+            if (_store == null || !_store.State.IsOpen)
+            {
+                return;
+            }
+
+            var current = DialogueCapture.Current;
+            var captured = DialogueCapture.Options;
+            var options = new DialogueLine[captured.Length];
+            for (var i = 0; i < captured.Length; i++)
+            {
+                var option = captured[i].AsLine();
+                options[i] = new DialogueLine(option.Speaker, option.Text, option.ConversationId, option.EntryId);
+            }
+
+            var line = ToDialogueLine(current);
+            var state = _store.State;
+            if (StudyReducer.SameLine(state.Line, line) && StudyReducer.SameOptions(state.Options, options))
+            {
+                return;
+            }
+
+            _store.Dispatch(new StudyIntent.CaptureChanged(line, options));
+        }
 
         private void OpenPanel()
         {

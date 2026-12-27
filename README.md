@@ -4,9 +4,11 @@ An English-learning layer for **Disco Elysium: The Final Cut** on Windows and ma
 You bring your own copy of the game; the tool adds an in-game study panel with
 word definitions, plain-English rephrasing and translation into your language.
 
-> Status: study-panel MVP working on macOS. `H` opens the panel over the dialogue,
-> words are tappable, WordNet definitions work; the LLM card (meaning in context,
-> rephrase, translation) is wired and unit-tested, and needs an API key to go live.
+> Status: study-panel MVP working on macOS. The panel is docked on the left and
+> follows the dialogue live (new spoken lines and reply options update in place);
+> `H` hides/shows it. The current line and your own reply options are both
+> tappable, WordNet definitions work; the LLM card (meaning in context, rephrase,
+> translation) is wired and unit-tested, and needs an API key to go live.
 > Windows has not been tested yet.
 
 ## What it does (target)
