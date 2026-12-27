@@ -3,7 +3,6 @@ using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Threading.Tasks;
 using DiscoStudy.Core;
-using Il2CppInterop.Runtime.Injection;
 using UnityEngine;
 using UnityEngine.UI;
 
@@ -11,10 +10,10 @@ namespace DiscoStudy.Plugin
 {
     /// <summary>
     /// The in-game study panel. A hotkey (default H) opens it over the dialogue: the current
-    /// line is shown as tappable words, and clicking a word shows its WordNet senses plus an
-    /// LLM card (meaning in this line, plain-English rephrase, translation into the target
-    /// language). The toggle key or Backspace closes it (Esc stays the game's pause key).
-    /// All UI is built at runtime with Unity UI.
+    /// line and the player's own reply options are shown as tappable words, and clicking a
+    /// word shows its WordNet senses plus an LLM card (meaning in this line, plain-English
+    /// rephrase, translation into the target language). The toggle key or Backspace closes it
+    /// (Esc stays the game's pause key). All UI is built at runtime with Unity UI.
     /// </summary>
     public sealed class StudyPanelBehaviour : MonoBehaviour
     {
@@ -25,13 +24,17 @@ namespace DiscoStudy.Plugin
         }
 
         private const float PanelWidth = 880f;
-        private const float PanelHeight = 960f;
+        private const float PanelHeight = 1010f;
         private const float Pad = 36f;
         private const float ContentWidth = PanelWidth - (Pad * 2f);
-        private const float LineAreaHeight = 250f;
+        private const float LineAreaHeight = 150f;
         private const int LineFontSize = 30;
         private const float LineHeight = 44f;
+        private const float ReplyAreaHeight = 206f;
+        private const int ReplyFontSize = 25;
+        private const float ReplyLineHeight = 36f;
         private const int MaxSensesShown = 2;
+        private const int PollIntervalFrames = 10;
 
         private static readonly Color PanelColor = new Color(0.055f, 0.065f, 0.085f, 0.97f);
         private static readonly Color TextColor = new Color(0.93f, 0.90f, 0.84f, 1f);
@@ -45,6 +48,9 @@ namespace DiscoStudy.Plugin
             public RectTransform Rect;
             public Text Label;
             public string Word;
+
+            /// <summary>The line this word belongs to (NPC line, or a "You" reply option).</summary>
+            public CapturedLine Line;
         }
 
         // Filled once by Plugin.Load before the first frame.
@@ -65,6 +71,8 @@ namespace DiscoStudy.Plugin
         private Text? _hintText;
         private RectTransform? _lineArea;
         private Text? _placeholderText;
+        private RectTransform? _repliesArea;
+        private Text? _repliesPlaceholderText;
         private Text? _cardWordText;
         private Text? _wordNetText;
         private Text? _llmText;
@@ -74,6 +82,7 @@ namespace DiscoStudy.Plugin
         private bool _isOpen;
         private int _hovered = -1;
         private int _requestId;
+        private int _pollCounter;
         private CapturedLine? _line;
         private int _errorCount;
         private bool _updateLogged;
@@ -95,6 +104,12 @@ namespace DiscoStudy.Plugin
             try
             {
                 ProcessPending();
+
+                if (++_pollCounter >= PollIntervalFrames)
+                {
+                    _pollCounter = 0;
+                    DialogueCapture.PollOptions();
+                }
 
                 if (!_built)
                 {
@@ -241,42 +256,43 @@ namespace DiscoStudy.Plugin
             hintRect.anchorMax = new Vector2(1f, 1f);
             hintRect.pivot = new Vector2(1f, 1f);
             hintRect.anchoredPosition = new Vector2(-Pad, -34f);
-            hintRect.sizeDelta = new Vector2(320f, 28f);
+            hintRect.sizeDelta = new Vector2(340f, 28f);
             _hintText.text = ToggleKey + " / Backspace — close";
 
-            var lineAreaGo = new GameObject("LineArea");
-            var lineAreaImage = lineAreaGo.AddComponent<Image>();
-            lineAreaImage.color = new Color(0f, 0f, 0f, 0f);
-            lineAreaImage.raycastTarget = false;
-            _lineArea = lineAreaImage.rectTransform;
-            _lineArea.SetParent(panel, false);
-            TopLeft(_lineArea, Pad, 86f, ContentWidth, LineAreaHeight);
+            _lineArea = CreateArea(panel, "LineArea", Pad, 82f, ContentWidth, LineAreaHeight);
 
             _placeholderText = CreateText(_lineArea, "Placeholder", 24, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
             TopLeft(_placeholderText.rectTransform, 0f, 4f, ContentWidth, 80f);
             _placeholderText.text = "No dialogue line yet — open a conversation, then press " + ToggleKey + ".";
 
-            var dividerGo = new GameObject("Divider");
-            var dividerImage = dividerGo.AddComponent<Image>();
-            dividerImage.color = DividerColor;
-            dividerImage.raycastTarget = false;
-            var divider = dividerImage.rectTransform;
-            divider.SetParent(panel, false);
-            TopLeft(divider, Pad, 348f, ContentWidth, 2f);
+            CreateDivider(panel, "Divider1", 236f);
+
+            var repliesLabel = CreateText(panel, "RepliesLabel", 16, DimColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            repliesLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            TopLeft(repliesLabel.rectTransform, Pad, 246f, ContentWidth, 22f);
+            repliesLabel.text = "YOUR REPLIES";
+
+            _repliesArea = CreateArea(panel, "RepliesArea", Pad, 270f, ContentWidth, ReplyAreaHeight);
+
+            _repliesPlaceholderText = CreateText(_repliesArea, "RepliesPlaceholder", 22, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 60f);
+            _repliesPlaceholderText.text = "No reply options right now.";
+
+            CreateDivider(panel, "Divider2", 484f);
 
             _cardWordText = CreateText(panel, "CardWord", 34, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
             _cardWordText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            TopLeft(_cardWordText.rectTransform, Pad, 366f, ContentWidth, 46f);
+            TopLeft(_cardWordText.rectTransform, Pad, 498f, ContentWidth, 46f);
             _cardWordText.text = string.Empty;
 
             _wordNetText = CreateText(panel, "WordNet", 22, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
-            _wordNetText.lineSpacing = 1.12f;
-            TopLeft(_wordNetText.rectTransform, Pad, 420f, ContentWidth, 170f);
+            _wordNetText.lineSpacing = 1.10f;
+            TopLeft(_wordNetText.rectTransform, Pad, 550f, ContentWidth, 150f);
             _wordNetText.text = string.Empty;
 
             _llmText = CreateText(panel, "Llm", 22, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
-            _llmText.lineSpacing = 1.12f;
-            TopLeft(_llmText.rectTransform, Pad, 598f, ContentWidth, 316f);
+            _llmText.lineSpacing = 1.10f;
+            TopLeft(_llmText.rectTransform, Pad, 706f, ContentWidth, 246f);
             _llmText.text = string.Empty;
 
             _statusText = CreateText(panel, "Status", 17, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
@@ -292,6 +308,29 @@ namespace DiscoStudy.Plugin
             _root.SetActive(false);
             _built = true;
             Plugin.Logger.LogInfo("Study panel UI built (hotkey " + ToggleKey + ")");
+        }
+
+        private RectTransform CreateArea(Transform parent, string name, float x, float y, float width, float height)
+        {
+            var go = new GameObject(name);
+            var image = go.AddComponent<Image>();
+            image.color = new Color(0f, 0f, 0f, 0f);
+            image.raycastTarget = false;
+            var rect = image.rectTransform;
+            rect.SetParent(parent, false);
+            TopLeft(rect, x, y, width, height);
+            return rect;
+        }
+
+        private void CreateDivider(Transform parent, string name, float y)
+        {
+            var go = new GameObject(name);
+            var image = go.AddComponent<Image>();
+            image.color = DividerColor;
+            image.raycastTarget = false;
+            var rect = image.rectTransform;
+            rect.SetParent(parent, false);
+            TopLeft(rect, Pad, y, ContentWidth, 2f);
         }
 
         private Font CreateFont()
@@ -353,27 +392,43 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
+            DialogueCapture.PollOptions();
             _line = DialogueCapture.Current;
-            ClearCard();
-            BuildLine(_line);
+            var options = DialogueCapture.Options;
 
-            if (_line != null)
+            ClearCard();
+            ClearChips();
+
+            if (_line == null || string.IsNullOrWhiteSpace(_line.Text))
             {
-                _titleText!.text = string.IsNullOrEmpty(_line.Speaker)
-                    ? "Disco Study"
-                    : "Disco Study · " + _line.Speaker;
+                _placeholderText!.gameObject.SetActive(true);
             }
             else
             {
-                _titleText!.text = "Disco Study";
+                _placeholderText!.gameObject.SetActive(false);
+                BuildLine(_line);
             }
+
+            if (options.Length == 0)
+            {
+                _repliesPlaceholderText!.gameObject.SetActive(true);
+            }
+            else
+            {
+                _repliesPlaceholderText!.gameObject.SetActive(false);
+                BuildReplies(options);
+            }
+
+            _titleText!.text = _line != null && !string.IsNullOrEmpty(_line.Speaker)
+                ? "Disco Study · " + _line.Speaker
+                : "Disco Study";
 
             _root.SetActive(true);
             _isOpen = true;
             _hovered = -1;
             Plugin.Logger.LogInfo(_line == null
-                ? "Panel opened (no line captured yet)"
-                : $"Panel opened for line {_line.Key} (\"{Clip(_line.Text, 80)}\")");
+                ? $"Panel opened (no line captured yet, replies={options.Length})"
+                : $"Panel opened for line {_line.Key} (\"{Clip(_line.Text, 80)}\", replies={options.Length})");
         }
 
         private void Close()
@@ -399,7 +454,7 @@ namespace DiscoStudy.Plugin
 
         // ------------------------------------------------------------------ line layout
 
-        private void BuildLine(CapturedLine? line)
+        private void ClearChips()
         {
             foreach (var go in _chipObjects)
             {
@@ -411,15 +466,10 @@ namespace DiscoStudy.Plugin
 
             _chipObjects.Clear();
             _chips.Clear();
+        }
 
-            if (line == null || string.IsNullOrWhiteSpace(line.Text))
-            {
-                _placeholderText!.gameObject.SetActive(true);
-                return;
-            }
-
-            _placeholderText!.gameObject.SetActive(false);
-
+        private void BuildLine(CapturedLine line)
+        {
             const float spaceWidth = LineFontSize * 0.30f;
             const float maxWidth = ContentWidth;
             var x = 0f;
@@ -446,7 +496,7 @@ namespace DiscoStudy.Plugin
                 if (token.Kind == TokenKind.Word)
                 {
                     TopLeft(label.rectTransform, x, y, width + 8f, LineHeight);
-                    _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text });
+                    _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text, Line = line });
                 }
                 else
                 {
@@ -455,6 +505,63 @@ namespace DiscoStudy.Plugin
 
                 _chipObjects.Add(label.gameObject);
                 x += width;
+            }
+        }
+
+        private void BuildReplies(CapturedOption[] options)
+        {
+            const float spaceWidth = ReplyFontSize * 0.30f;
+            const float maxWidth = ContentWidth;
+            const float lineHeight = ReplyLineHeight;
+            var y = 0f;
+
+            for (var i = 0; i < options.Length; i++)
+            {
+                var line = options[i].AsLine();
+                var x = 0f;
+
+                // "1." marker, not clickable.
+                var marker = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                marker.horizontalOverflow = HorizontalWrapMode.Overflow;
+                marker.text = (i + 1) + ".";
+                var markerWidth = marker.preferredWidth;
+                TopLeft(marker.rectTransform, x, y, markerWidth + 2f, lineHeight);
+                _chipObjects.Add(marker.gameObject);
+                x += markerWidth + 10f;
+
+                foreach (var token in DialogueTokenizer.Tokenize(line.Text))
+                {
+                    if (token.Kind == TokenKind.Whitespace)
+                    {
+                        x += spaceWidth;
+                        continue;
+                    }
+
+                    var label = CreateText(_repliesArea!, "ReplyTok", ReplyFontSize, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                    label.horizontalOverflow = HorizontalWrapMode.Overflow;
+                    label.text = token.Text;
+                    var width = label.preferredWidth;
+                    if (x > 0f && x + width > maxWidth)
+                    {
+                        x = 0f;
+                        y += lineHeight;
+                    }
+
+                    if (token.Kind == TokenKind.Word)
+                    {
+                        TopLeft(label.rectTransform, x, y, width + 8f, lineHeight);
+                        _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text, Line = line });
+                    }
+                    else
+                    {
+                        TopLeft(label.rectTransform, x, y, width, lineHeight);
+                    }
+
+                    _chipObjects.Add(label.gameObject);
+                    x += width;
+                }
+
+                y += lineHeight;
             }
         }
 
@@ -484,27 +591,28 @@ namespace DiscoStudy.Plugin
 
             if (hover >= 0 && Input.GetMouseButtonDown(0))
             {
-                OnWordClicked(_chips[hover].Word);
+                OnWordClicked(_chips[hover]);
             }
         }
 
         // ------------------------------------------------------------------ lookup
 
-        private void OnWordClicked(string word)
+        private void OnWordClicked(Chip chip)
         {
-            if (_line == null)
+            var line = chip.Line;
+            var word = chip.Word;
+            if (line == null || string.IsNullOrEmpty(word))
             {
                 return;
             }
 
             _requestId++;
-            var line = _line;
-            Plugin.Logger.LogInfo($"Word clicked: \"{word}\" (entry {line.Key})");
+            Plugin.Logger.LogInfo($"Word clicked: \"{word}\" in {line.Key} ({line.Speaker}: \"{Clip(line.Text, 60)}\")");
 
             // 1. Offline WordNet senses.
             var normalized = WordForms.Normalize(word);
             IReadOnlyList<WordNetSense> senses = Array.Empty<WordNetSense>();
-            string lemma = normalized;
+            var lemma = normalized;
             if (Dictionary == null)
             {
                 _wordNetText!.text = "WordNet data is not loaded. Put wordnet-en.tsv into BepInEx/plugins/DiscoStudy/data/.";
@@ -521,7 +629,7 @@ namespace DiscoStudy.Plugin
                     }
                 }
 
-                _wordNetText!.text = FormatSenses(word, lemma, senses);
+                _wordNetText!.text = FormatSenses(word, senses);
                 Plugin.Logger.LogInfo($"WordNet: {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\"");
             }
 
@@ -557,13 +665,15 @@ namespace DiscoStudy.Plugin
             _llmText!.text = "Asking the LLM…";
             _statusText!.text = "LLM request…";
             var requestId = _requestId;
+            var speaker = line.Speaker;
+            var lineText = line.Text;
             var wordForRequest = word;
 
             Task.Run(async () =>
             {
                 try
                 {
-                    var answer = await Client.ExplainAsync(line.Speaker, line.Text, wordForRequest).ConfigureAwait(false);
+                    var answer = await Client.ExplainAsync(speaker, lineText, wordForRequest).ConfigureAwait(false);
                     Cache.Set(key, answer);
                     _pending.Enqueue(() =>
                     {
@@ -588,7 +698,7 @@ namespace DiscoStudy.Plugin
             });
         }
 
-        private static string FormatSenses(string word, string lemma, IReadOnlyList<WordNetSense> senses)
+        private static string FormatSenses(string word, IReadOnlyList<WordNetSense> senses)
         {
             if (senses.Count == 0)
             {

@@ -95,8 +95,15 @@ game shows dialogue line
   title with speaker, line tokens (legacy `Text` chips, one per token, manual wrapping), divider,
   word card. The full-screen dim image has `raycastTarget` on, so clicks on the panel do not reach
   the game dialogue.
-- Clicking a word chip: WordNet senses (lemma via `WordForms` candidates + exception lists), then an
-  OpenAI-compatible LLM call cached in `BepInEx/plugins/DiscoStudy/cache/<sha256>.json`.
+- Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
+  `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
+  `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is
+  the destination entry (e.g. `29:582`, speaker `You`), so the card context and the cache key are
+  per option. Spoken player lines and skill-voice lines also arrive through the same
+  subtitle/entry hooks as NPC lines.
+- Clicking a word chip (main line or reply option): WordNet senses (lemma via `WordForms`
+  candidates + exception lists), then an OpenAI-compatible LLM call cached in
+  `BepInEx/plugins/DiscoStudy/cache/<sha256>.json`.
 - Fonts: `Font.CreateDynamicFontFromOSFont` currently throws inside Il2CppInterop
   (`Font..ctor(Il2CppStringArray, Int32)` not found), so the built-in dynamic Arial is used.
 - The game destroys our canvas on scene load even with `DontDestroyOnLoad`; the panel detects
