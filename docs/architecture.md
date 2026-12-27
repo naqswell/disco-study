@@ -156,8 +156,12 @@ game shows dialogue line
   equal to the main camera's `pixelRect` in canvas units and all UI lives inside it: the panel,
   the HUD strip piece and the footer button follow the letterboxed view instead of drawing into
   the black bars. HUD strip constants are relative to the view: strip `0..82` units above the
-  view bottom, piece `-800..-700` from the view right edge, icon centre `-739` / `43.5`, 60-unit
-  book glyph, 16-unit underline.
+  view bottom, piece `-800..-700` from the view right edge, icon centre `-739` / `40`, 60-unit
+  book glyph, 16-unit underline. The viewport source is the validated `Camera.main` pixelRect
+  (enabled, no target texture, on-screen, >= 25% of the screen), falling back to the game HUD
+  canvas pixelRect only when it is not a ScreenSpaceOverlay canvas, then the full screen; the
+  pixel/scale cache resets in `Build()` and a viewport change sets `_viewportChanged`, which makes
+  `Update` re-render the open panel. `UpdateGameViewport` logs `Game viewport: ...` on change.
 - **Chat transcript in the left dock** (`docs/ux/chat-history-panel.md`): the panel is a
   full-height near-black strip flush with the left screen edge, laid out like the game's own
   dialogue log: each entry reads inline as `SPEAKER — "line"` (bold caps speaker prefix), past
@@ -237,25 +241,31 @@ game shows dialogue line
   sentence in a blue-bar quote and, when the LLM is configured, GIST / CLAUSES / GRAMMAR /
   WHAT TO NOTICE / TONE / TRANSLATION sections with the same chips as the word card; offline it
   shows the muted chips + config hint. Phrase cards still route through the word-card prompt.
-- Card layout: `CardRoot` holds a dark rounded backdrop (`#0A0B0D` @ 0.80, inset -14/-10 to +14/+9),
-  a `RectMask2D` viewport and `CardContent` (parents all card children). `SetCardContentHeight`
-  stores the measured content height; `ApplyCardBounds` (called from `RebuildTranscript`) caps
-  the visible card at `panelHeight - ViewportTopOffset - bottomOffset - CardLogGap -
-  CardMinLogViewport (72)`, so the log never collapses and the card never covers the replies or
-  the HUD. Layout: a card that fits above the log (keeping >= `CardMinLogViewport` 72) sits above
-  the visible log; a taller card takes the whole space above the replies block (the log hides
-  while the card is open) so normal answers need no scrolling; only a card taller than that is
-  clipped and scrolls inside its viewport (`ScrollCardBy`: wheel anywhere over the panel while
-  the card is clipped, or over the log when the card fits with log; Up/Down/PgUp/PgDn/Home/End).
-  While clipped the card shows a 30-unit bottom fade, a slim scrollbar on the backdrop's right
-  edge, and a `▾ more` cue at the bottom-right (click = scroll down one step). The scroll position
+- Card layout: `CardRoot` holds a dark rounded backdrop (`(0.040,0.045,0.055)` @ 0.62, inset
+  -14/-10 to +14/+9), a `RectMask2D` viewport and `CardContent` (parents all card children), plus
+  a 30-unit bottom fade, a slim right-edge scrollbar, a `▾ more` cue (click = scroll down a step)
+  and a persistent `×` close button (top-right, outside the scrolling content). `SetCardContentHeight`
+  stores the measured content height; the layout in `RebuildTranscript` has three cases:
+  (1) the card fits above the visible log (`total + CardLogGap + content <= space above replies`)
+  -> card above the log; (2) it does not fit with the log but `space above replies - CardLogGap >=
+  CardFullPanelBelow (240)` -> card takes all the space above the replies and the log hides while
+  it is open; (3) cramped panels (short/ultrawide screens with long reply lists) -> card takes the
+  whole panel above the viewport top offset (down to 8 units) and covers the reply mirror
+  (`_cardCoversReplies`; replies and the footer Sentence button return when the card closes;
+  the jump pill is hidden while covered). Only a card taller than its area is clipped and scrolls
+  inside its viewport (`ScrollCardBy`: wheel anywhere over the panel while the card is clipped,
+  or over the log when the card fits with log; Up/Down/PgUp/PgDn/Home/End). The scroll position
   is reset only when a different card opens (`_renderedCardLookup`), not on rebuilds of the same
-  card (translation/AI answer, earlier-line tag). Card action chips are hit-tested only inside
-  the card viewport. Dragged phrases: the heading wraps at 22 bold, and the word-level DICTIONARY /
-  SYNONYMS block is skipped for multi-word cards. Card text measuring (`MeasureWidth`/`WrapLines`)
-  includes the font style in the width cache key. Jump pill lives on the panel bottom-right just
-  above the replies block. Backdrop `#0A0B0D`-ish (0.040,0.045,0.055) @ 0.62, `CardLogGap` 26,
-  divider drawn above the card root.
+  card (translation/AI answer, earlier-line tag). Card action chips and the `×` are hit-tested
+  only inside the card viewport. Headings keep clear of the `×`: multi-word phrases wrap at 22
+  bold to `ContentWidth - 32` (`- 150` with the earlier-line tag) and skip the word-level
+  DICTIONARY / SYNONYMS block; a single word wider than `ContentWidth - 32` wraps the same way
+  and the `base:` pill is dropped if it would cross. Card text measuring
+  (`MeasureWidth`/`WrapLines`) includes the font style in the width cache key. The jump pill
+  lives on the panel bottom-right just above the replies block and is hidden while a full-panel
+  card covers the replies. `EffectiveRepliesBottom(panelHeight)` keeps the 64-unit gap under the
+  replies but shrinks it on short panels so replies cannot run off the top. The divider is drawn
+  above the card root.
 - Phrase card by drag: chips carry their token span in the line text. Pressing on a word and
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
@@ -264,8 +274,9 @@ game shows dialogue line
   rephrase and translation; sentence: gist <= 30 words, 2-4 short verbatim chunks, one-line
   tone/grammar/notice, <= 2-sentence translation) and the client sends `max_tokens` (400 word /
   560 sentence). Both cache keys include the normalized learner level and `StudyPrompts.Version`.
-  Offline cards show only the keyless `Translate to <language>` chip (hidden while a translation
-  is loading; a second tap while loading is ignored) and a short note instead of `Explain grammar`.
+  Offline cards show only the keyless `Translate to <language>` action chip (hidden while a
+  translation is loading; a second tap while loading is ignored) and a short note instead of
+  `Explain grammar`.
 - Translation and grammar chips: `StudyIntent.TranslateTapped` / `ExplainGrammarTapped` (the
   card's `Translate to <language>` / `Explain grammar` action chips, or the `T` key). Translation
   uses `ITranslator` (`FreeWebTranslator`: keyless Google Translate web endpoint with

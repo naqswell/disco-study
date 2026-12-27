@@ -53,7 +53,6 @@ namespace DiscoStudy.Plugin
 
         // Card block (shown when a word or sentence is selected; position is computed in layout).
         private const float CardLogGap = 26f;
-        private const float CardMinLogViewport = 72f;
         private const float CardFadeHeight = 30f;
         private const float CardFullPanelBelow = 240f;
 
@@ -61,11 +60,11 @@ namespace DiscoStudy.Plugin
         private const int PollIntervalFrames = 10;
         private const float FollowBottomThreshold = 24f;
         // HUD book button: mimics the game's bottom-right HUD strip. The strip piece extends the
-        // game's strip to the left (measured: strip top ~105 units, bottom ~23 units above screen
-        // bottom, left edge ~715 units from the right, icon slot pitch ~111 units).
-        // The HUD constants are relative to the GameView rect (the game's rendered viewport, which
-        // excludes the letterbox bars), so they hold on every aspect ratio: the game's strip sits
-        // flush on the view's bottom edge and the HUD strips scale with the view width.
+        // game's strip to the left. The constants are relative to the GameView rect (the game's
+        // rendered viewport, which excludes the letterbox bars), so they hold on every aspect
+        // ratio: the game's strip sits flush on the view's bottom edge (0..82 units), the piece
+        // spans -800..-700 units from the view's right edge, and the icon slot pitch is ~111
+        // units (icon centre -739 / 40 units, 60-unit glyph, 16-unit underline).
         private const float HudStripLeft = 800f;
         private const float HudStripRight = 700f;
         private const float HudStripBottom = 0f;
@@ -195,6 +194,8 @@ namespace DiscoStudy.Plugin
         private int _vpY = -1;
         private int _vpW = -1;
         private int _vpH = -1;
+        private float _vpScale = -1f;
+        private bool _viewportChanged;
 
         private bool _built;
         private int _hovered = -1;
@@ -309,6 +310,17 @@ namespace DiscoStudy.Plugin
                     return;
                 }
 
+                if (_viewportChanged)
+                {
+                    // A resolution / fullscreen / letterbox change resizes the panel behind the
+                    // store's back: re-render now so replies, card bounds, pill and footer follow.
+                    _viewportChanged = false;
+                    if (_store.State.IsOpen)
+                    {
+                        Render(_store.State);
+                    }
+                }
+
                 UpdateHudButton();
 
                 if (Input.GetKeyDown(ToggleKey))
@@ -375,20 +387,28 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
+            var screenW = (float)Screen.width;
+            var screenH = (float)Screen.height;
             var x = 0f;
             var y = 0f;
-            var w = (float)Screen.width;
-            var h = (float)Screen.height;
+            var w = screenW;
+            var h = screenH;
             var src = "screen";
             try
             {
                 // The game letterboxes the picture on unsupported aspect ratios (4:3 and taller):
-                // the world camera then has a pixelRect smaller than the window. Prefer that rect.
+                // the world camera then has a pixelRect smaller than the window. Use it when it is
+                // a sane on-screen rect (not a render texture, not degenerate, not tiny).
                 var cam = Camera.main;
-                if (cam != null)
+                var ok = false;
+                if (cam != null && cam.enabled && cam.targetTexture == null)
                 {
                     var cr = cam.pixelRect;
-                    if (cr.width > 1f && cr.height > 1f)
+                    ok = cr.width > 1f && cr.height > 1f &&
+                         cr.x >= -1f && cr.y >= -1f &&
+                         cr.x + cr.width <= screenW + 2f && cr.y + cr.height <= screenH + 2f &&
+                         cr.width * cr.height >= 0.25f * screenW * screenH;
+                    if (ok)
                     {
                         x = cr.x;
                         y = cr.y;
@@ -398,40 +418,40 @@ namespace DiscoStudy.Plugin
                     }
                 }
 
-                var menu = HudMenuController.Current;
-                Canvas? gameCanvas = null;
-                if (menu != null)
+                if (!ok)
                 {
-                    var go = menu.gameObject;
-                    if (go != null)
+                    // Fallback: the game HUD canvas, but only when it is camera/overlay-rendered
+                    // through a viewport (a ScreenSpaceOverlay canvas pixelRect is always the
+                    // whole screen and tells us nothing about letterboxing).
+                    var menu = HudMenuController.Current;
+                    var menuGo = menu != null ? menu.gameObject : null;
+                    var gameCanvas = menuGo != null ? menuGo.GetComponentInParent<Canvas>() : null;
+                    if (gameCanvas != null && gameCanvas.renderMode != RenderMode.ScreenSpaceOverlay)
                     {
-                        gameCanvas = go.GetComponentInParent<Canvas>();
-                    }
-                }
-
-                if (src == "screen" && gameCanvas != null)
-                {
-                    var pr = gameCanvas.pixelRect;
-                    if (pr.width > 1f && pr.height > 1f)
-                    {
-                        x = pr.x;
-                        y = pr.y;
-                        w = pr.width;
-                        h = pr.height;
-                        src = "canvas";
+                        var pr = gameCanvas.pixelRect;
+                        if (pr.width > 1f && pr.height > 1f &&
+                            pr.x >= -1f && pr.y >= -1f &&
+                            pr.x + pr.width <= screenW + 2f && pr.y + pr.height <= screenH + 2f)
+                        {
+                            x = pr.x;
+                            y = pr.y;
+                            w = pr.width;
+                            h = pr.height;
+                            src = "canvas";
+                        }
                     }
                 }
             }
-            catch (Exception e)
+            catch (Exception)
             {
-                src = "error " + e.GetType().Name;
+                // fall back to the full screen
             }
 
             var ix = Mathf.RoundToInt(x);
             var iy = Mathf.RoundToInt(y);
             var iw = Mathf.RoundToInt(w);
             var ih = Mathf.RoundToInt(h);
-            if (ix == _vpX && iy == _vpY && iw == _vpW && ih == _vpH)
+            if (ix == _vpX && iy == _vpY && iw == _vpW && ih == _vpH && Mathf.Abs(scale - _vpScale) < 0.0005f)
             {
                 return;
             }
@@ -440,9 +460,11 @@ namespace DiscoStudy.Plugin
             _vpY = iy;
             _vpW = iw;
             _vpH = ih;
+            _vpScale = scale;
             _viewRect.anchoredPosition = new Vector2(ix / scale, iy / scale);
             _viewRect.sizeDelta = new Vector2(iw / scale, ih / scale);
             _transcriptDirty = true;
+            _viewportChanged = true;
             Plugin.Logger.LogInfo($"Game viewport: {iw}x{ih} at ({ix},{iy}) scale={scale:F3} on {Screen.width}x{Screen.height} [{src}]");
         }
 
@@ -552,6 +574,11 @@ namespace DiscoStudy.Plugin
             }
 
             _tokenWidths.Clear();
+            _vpX = -1;
+            _vpY = -1;
+            _vpW = -1;
+            _vpH = -1;
+            _vpScale = -1f;
 
             var canvasGo = new GameObject("DiscoStudyCanvas");
             UnityEngine.Object.DontDestroyOnLoad(canvasGo);
@@ -1537,7 +1564,7 @@ namespace DiscoStudy.Plugin
             // Jump pill: only when there is something to jump to - unseen lines while browsing,
             // or a log that actually overflows the viewport. Never on a short log just because a
             // card is open.
-            var showPill = !state.Follow && (state.Unseen > 0 || _maxScroll > 1f);
+            var showPill = !state.Follow && (state.Unseen > 0 || _maxScroll > 1f) && !_cardCoversReplies;
             if (_pillGo != null && _pillGo.activeSelf != showPill)
             {
                 _pillGo.SetActive(showPill);
@@ -2276,20 +2303,39 @@ namespace DiscoStudy.Plugin
             }
             else
             {
+                var headingText = StudyFormat.CardWord(card);
                 var heading = CreateText(_cardContent!, "Heading", 26, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
                 heading.horizontalOverflow = HorizontalWrapMode.Overflow;
-                heading.text = StudyFormat.CardWord(card);
+                heading.text = headingText;
                 var headingWidth = heading.preferredWidth;
-                TopLeft(heading.rectTransform, 0f, 0f, headingWidth + 4f, 32f);
-                _cardObjects.Add(heading.gameObject);
-
-                var x = headingWidth + 8f;
-                if (card.Lemma.Length > 0 && card.Lemma != card.NormalizedWord)
+                if (headingWidth > ContentWidth - 32f)
                 {
-                    CardPill("base: " + card.Lemma, 12, new Color(0.22f, 0.19f, 0.12f, 1f), GoldColor, x, 6f, 20f, 8f);
+                    // Long single word: wrap like phrases so it never runs under the × button.
+                    heading.fontSize = 22;
+                    var headingLines = WrapLines(headingText, 22, ContentWidth - 32f, FontStyle.Bold);
+                    heading.text = string.Join("\n", headingLines);
+                    TopLeft(heading.rectTransform, 0f, 0f, ContentWidth, headingLines.Count * 28f + 2f);
+                    _cardObjects.Add(heading.gameObject);
+                    y += headingLines.Count * 28f + 6f;
                 }
+                else
+                {
+                    TopLeft(heading.rectTransform, 0f, 0f, headingWidth + 4f, 32f);
+                    _cardObjects.Add(heading.gameObject);
 
-                y += 36f;
+                    var x = headingWidth + 8f;
+                    if (card.Lemma.Length > 0 && card.Lemma != card.NormalizedWord)
+                    {
+                        var baseLabel = "base: " + card.Lemma;
+                        var baseWidth = MeasureWidth(baseLabel, 12, FontStyle.Bold) + 16f;
+                        if (x + baseWidth <= ContentWidth - 32f)
+                        {
+                            CardPill(baseLabel, 12, new Color(0.22f, 0.19f, 0.12f, 1f), GoldColor, x, 6f, 20f, 8f);
+                        }
+                    }
+
+                    y += 36f;
+                }
             }
 
             if (earlier)
@@ -2656,7 +2702,7 @@ namespace DiscoStudy.Plugin
             if (_sentenceBtnRect != null)
             {
                 var btnY = repliesBottom - 34f;
-                var showBtn = btnY >= 2f;
+                var showBtn = btnY >= 2f && !_cardCoversReplies;
                 if (_sentenceBtnRect.gameObject.activeSelf != showBtn)
                 {
                     _sentenceBtnRect.gameObject.SetActive(showBtn);
@@ -3014,7 +3060,7 @@ namespace DiscoStudy.Plugin
             }
 
             // Footer "Sentence card" / "Next sentence" button: opens or cycles the sentence card.
-            if (_sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf)
+            if (_sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf && !_cardCoversReplies)
             {
                 var btnOver = RectTransformUtility.RectangleContainsScreenPoint(_sentenceBtnRect, mouse, null);
                 if (btnOver != _sentenceBtnHover)
