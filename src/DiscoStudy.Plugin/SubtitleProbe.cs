@@ -1,14 +1,16 @@
 using System;
 using System.Reflection;
 using HarmonyLib;
+using I2.Loc;
 using PixelCrushers.DialogueSystem;
 
 namespace DiscoStudy.Plugin
 {
     /// <summary>
     /// Development probe: reports every dialogue line the game shows, with speaker and entry ids.
-    /// It patches the Pixel Crushers Dialogue System subtitle controls, which are called with a
-    /// Subtitle right when a line is displayed. Later the study panel will hook the same seam.
+    /// It patches the Pixel Crushers Dialogue System subtitle path (subtitle controls, subtitle
+    /// panels and the controller's spoken-entry callback) and I2 Localization's GetTranslation.
+    /// Later the study panel will hook the same seams.
     /// </summary>
     internal static class SubtitleProbe
     {
@@ -21,20 +23,115 @@ namespace DiscoStudy.Plugin
         {
             _lastReport = string.Empty;
             LastSubtitle = null;
+            LocalizationProbe.Reset();
         }
 
         internal static int Apply(Harmony harmony)
         {
             var applied = 0;
-            applied += PatchType(harmony, typeof(StandardUISubtitleControls));
-            applied += PatchType(harmony, typeof(StandardUISubtitlePanel));
+            applied += PatchType(harmony, typeof(StandardUISubtitleControls), "ShowSubtitle", "SetSubtitle");
+            applied += PatchType(harmony, typeof(StandardUISubtitlePanel), "ShowSubtitle", "SetSubtitle");
+            applied += PatchType(harmony, typeof(DialogueSystemController), "OnDialogueEntrySpoken");
+
+            // Disco draws dialogue with its own log view; every spoken line lands here as a FinalEntry.
+            try
+            {
+                var delayedAdd = typeof(LogRenderer).GetMethod(
+                    "DelayedAdd",
+                    BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance,
+                    null,
+                    new[] { typeof(FinalEntry) },
+                    null);
+                if (delayedAdd == null)
+                {
+                    Plugin.Logger.LogWarning("LogRenderer.DelayedAdd(FinalEntry) not found");
+                }
+                else
+                {
+                    harmony.Patch(
+                        delayedAdd,
+                        postfix: new HarmonyMethod(typeof(SubtitleProbe), nameof(OnLogEntry)));
+                    Plugin.Logger.LogInfo("Hooked LogRenderer.DelayedAdd(FinalEntry)");
+                    applied++;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogWarning($"Could not hook LogRenderer.DelayedAdd: {e.Message}");
+            }
+
+            try
+            {
+                MethodInfo? getTranslation = null;
+                foreach (var candidate in typeof(LocalizationManager).GetMethods(BindingFlags.Public | BindingFlags.Static))
+                {
+                    var parameters = candidate.GetParameters();
+                    if (candidate.Name == "GetTranslation" && parameters.Length > 0 && parameters[0].ParameterType == typeof(string))
+                    {
+                        getTranslation = candidate;
+                        break;
+                    }
+                }
+
+                if (getTranslation == null)
+                {
+                    Plugin.Logger.LogWarning("I2.Loc.LocalizationManager.GetTranslation not found");
+                }
+                else
+                {
+                    harmony.Patch(
+                        getTranslation,
+                        postfix: new HarmonyMethod(typeof(LocalizationProbe), nameof(LocalizationProbe.OnTranslation)));
+                    Plugin.Logger.LogInfo("Hooked I2.Loc.LocalizationManager.GetTranslation(string, ...)");
+                    applied++;
+                }
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogWarning($"Could not hook LocalizationManager.GetTranslation: {e.Message}");
+            }
+
             return applied;
         }
 
-        private static int PatchType(Harmony harmony, Type type)
+        // Harmony injects the FinalEntry argument of LogRenderer.DelayedAdd.
+        internal static void OnLogEntry(FinalEntry entry)
+        {
+            if (entry == null || !Plugin.ProbeEnabled.Value)
+            {
+                return;
+            }
+
+            try
+            {
+                var dialogueEntry = entry.entry;
+                var entryId = dialogueEntry != null ? dialogueEntry.id : -1;
+                var conversationId = dialogueEntry != null ? dialogueEntry.conversationID : -1;
+
+                var report = string.Join(
+                    "\n",
+                    "PROBE line from LogRenderer.DelayedAdd",
+                    $"  conversation={conversationId} entry={entryId} speaker={entry.speakerName ?? "(none)"}",
+                    $"  text={entry.spokenLine}");
+
+                if (report == _lastReport)
+                {
+                    return;
+                }
+
+                _lastReport = report;
+                Plugin.Logger.LogInfo(report);
+            }
+            catch (Exception e)
+            {
+                Plugin.Logger.LogWarning($"Log probe failed: {e.Message}");
+            }
+        }
+
+        private static int PatchType(Harmony harmony, Type type, params string[] names)
         {
             var count = 0;
-            foreach (var name in new[] { "ShowSubtitle", "SetSubtitle" })
+            foreach (var name in names)
             {
                 foreach (var method in type.GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance | BindingFlags.DeclaredOnly))
                 {

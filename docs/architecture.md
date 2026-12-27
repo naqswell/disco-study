@@ -12,6 +12,21 @@
   `DialogueSystemSupportI2.dll`, `Assembly-CSharp.dll`, `Unity.TextMeshPro.dll`,
   `UnityEngine.UI.dll`.
 
+## Probe findings (verified in game, conversation 29)
+
+- Disco draws dialogue with its own log view; the stock
+  `StandardUISubtitleControls` / `StandardUISubtitlePanel` hooks never fire.
+- Working capture seams, both fire once per displayed line:
+  - `LogRenderer.DelayedAdd(FinalEntry)` — `entry.spokenLine`,
+    `entry.speakerName`, `entry.entry` (`id`, `conversationID`);
+  - `DialogueSystemController.OnDialogueEntrySpoken(Subtitle)` — `Subtitle`
+    with `formattedText.text`, `speakerInfo.Name`, `dialogueEntry.id` /
+    `conversationID`.
+  The first call for a conversation can be an empty root entry; skip lines with
+  no text.
+- `I2.Loc.LocalizationManager.GetTranslation(string, ...)` is reachable but only
+  sees UI terms at startup, not dialogue lines.
+
 ## Components
 
 ```
