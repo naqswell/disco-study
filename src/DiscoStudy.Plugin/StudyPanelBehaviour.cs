@@ -42,6 +42,7 @@ namespace DiscoStudy.Plugin
 
         // Replies block (bottom-anchored above the card block, height measured from the options).
         private const float RepliesBottom = 352f;
+        private const float RepliesBottomNoCard = 150f;
         private const float RepliesGap = 10f;
         private const int ReplyFontSize = 24;
         private const float ReplyLineHeight = 30f;
@@ -113,6 +114,9 @@ namespace DiscoStudy.Plugin
         private Text? _placeholderText;
         private RectTransform? _repliesArea;
         private Text? _repliesPlaceholderText;
+        private GameObject? _cardDividerGo;
+        private bool _cardVisible;
+        private float _repliesHeight = 28f;
         private Text? _cardWordText;
         private Text? _cardTagText;
         private Text? _wordNetText;
@@ -464,7 +468,9 @@ namespace DiscoStudy.Plugin
             divider.raycastTarget = false;
             var dividerRect = divider.rectTransform;
             dividerRect.SetParent(panel, false);
-            BottomLeft(dividerRect, Pad, CardDividerBottom, ContentWidth, 1f);
+            BottomLeft(dividerRect, 0f, 0f, PanelWidth, 1f);
+            dividerGo.SetActive(false);
+            _cardDividerGo = dividerGo;
 
             _cardWordText = CreateText(panel, "CardWord", 28, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
             _cardWordText.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -512,6 +518,8 @@ namespace DiscoStudy.Plugin
             BuildJumpPill(_viewportRect);
 
             BuildHudButton(canvasGo.transform);
+
+            ApplyBottomLayout();
 
             _root.SetActive(false);
             _built = true;
@@ -740,6 +748,19 @@ namespace DiscoStudy.Plugin
 
         private void RenderCard(StudyState state)
         {
+            var cardOpen = state.Card != null;
+            if (cardOpen != _cardVisible)
+            {
+                _cardVisible = cardOpen;
+                if (_cardDividerGo != null)
+                {
+                    _cardDividerGo.SetActive(cardOpen);
+                }
+
+                ApplyBottomLayout();
+                _transcriptDirty = true;
+            }
+
             if (state.Card == null)
             {
                 _cardWordText!.text = string.Empty;
@@ -882,17 +903,39 @@ namespace DiscoStudy.Plugin
 
         private void UpdateRepliesHeight(float height)
         {
+            _repliesHeight = height;
             if (_repliesArea != null)
             {
                 _repliesArea.sizeDelta = new Vector2(ContentWidth, height);
             }
 
-            if (_viewportRect != null)
+            ApplyBottomLayout();
+            _transcriptDirty = true;
+        }
+
+        /// <summary>
+        /// Replies sit near the panel's bottom edge like the game's option list; when a lookup
+        /// card is open the replies (and the transcript above them) move up to make room for it.
+        /// </summary>
+        private void ApplyBottomLayout()
+        {
+            var repliesBottom = _cardVisible ? RepliesBottom : RepliesBottomNoCard;
+            if (_cardDividerGo != null)
             {
-                _viewportRect.offsetMin = new Vector2(Pad, RepliesBottom + height + RepliesGap);
+                var dividerRect = _cardDividerGo.GetComponent<RectTransform>();
+                BottomLeft(dividerRect, 0f, RepliesBottom + _repliesHeight + (RepliesGap * 0.5f), PanelWidth, 1f);
             }
 
-            _transcriptDirty = true;
+            if (_repliesArea != null)
+            {
+                var pos = _repliesArea.anchoredPosition;
+                _repliesArea.anchoredPosition = new Vector2(pos.x, repliesBottom);
+            }
+
+            if (_viewportRect != null)
+            {
+                _viewportRect.offsetMin = new Vector2(Pad, repliesBottom + _repliesHeight + RepliesGap);
+            }
         }
 
         // ------------------------------------------------------------------ transcript (chat)

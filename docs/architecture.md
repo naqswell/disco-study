@@ -151,7 +151,10 @@ game shows dialogue line
   every entry stay tappable (gold when active). The strip is 600 px wide (the game's log is
   ~600 px), the log is bottom-aligned right above the replies (empty space stays at the top),
   wrapped lines hang-indent 24 px, replies use `1. - "…"` with hanging indent and their block
-  height is measured from the wrapped options, which resizes the transcript viewport.
+  height is measured from the wrapped options, which resizes the transcript viewport. With no
+  card open the replies sit near the bottom of the strip (150 px bottom margin, like the game's
+  option list); opening a card moves the replies and the transcript above it, and the divider
+  shows only while a card is open.
   - `DialogueTranscript` (Core) is the append-only history: per-conversation reset, dedupe of
     the two capture hooks (blank ignored; same key as last entry + same text duplicate; same
     key + different text updates in place; same key among last 2 duplicate; same key further
