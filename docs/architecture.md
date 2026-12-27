@@ -220,6 +220,17 @@ game shows dialogue line
   sentence in a blue-bar quote and, when the LLM is configured, GIST / CLAUSES / GRAMMAR /
   WHAT TO NOTICE / TONE / TRANSLATION sections with the same chips as the word card; offline it
   shows the muted chips + config hint. Phrase cards still route through the word-card prompt.
+- Card layout: `CardRoot` holds a dark rounded backdrop (`#0A0B0D` @ 0.80, inset -14/-10 to +14/+9),
+  a `RectMask2D` viewport and `CardContent` (parents all card children). `SetCardContentHeight`
+  stores the measured content height; `ApplyCardBounds` (called from `RebuildTranscript`) caps
+  the visible card at `panelHeight - ViewportTopOffset - bottomOffset - CardLogGap -
+  CardMinLogViewport (72)`, so the log never collapses and the card never covers the replies or
+  the HUD. A clipped card scrolls inside its viewport (`ScrollCardBy`: wheel over the card,
+  Up/Down/PageUp/PageDown/Home/End when the pointer is over the card), and a `▾ more` cue at the
+  card's bottom-right (click = scroll down one step) shows while more content is below. Dragged
+  phrases: the heading wraps at 22 bold, and the word-level DICTIONARY / SYNONYMS block is
+  skipped for multi-word cards. Card text measuring (`MeasureWidth`/`WrapLines`) includes the
+  font style in the width cache key.
 - Phrase card by drag: chips carry their token span in the line text. Pressing on a word and
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a

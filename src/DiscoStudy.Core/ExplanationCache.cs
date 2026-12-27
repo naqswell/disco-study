@@ -20,9 +20,16 @@ namespace DiscoStudy.Core
             Directory.CreateDirectory(_directory);
         }
 
-        public static string BuildKey(string targetLanguage, string model, string entryKey, string word)
+        public static string BuildKey(string targetLanguage, string model, string entryKey, string word, string learnerLevel = "", string promptVersion = "")
         {
-            var raw = string.Join("\n", targetLanguage ?? string.Empty, model ?? string.Empty, entryKey ?? string.Empty, (word ?? string.Empty).ToLowerInvariant());
+            var raw = string.Join(
+                "\n",
+                targetLanguage ?? string.Empty,
+                model ?? string.Empty,
+                entryKey ?? string.Empty,
+                (word ?? string.Empty).ToLowerInvariant(),
+                learnerLevel ?? string.Empty,
+                promptVersion ?? string.Empty);
             using var sha = SHA256.Create();
             var hash = sha.ComputeHash(Encoding.UTF8.GetBytes(raw));
             var builder = new StringBuilder(hash.Length * 2);
@@ -47,6 +54,11 @@ namespace DiscoStudy.Core
             {
                 using var document = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
                 var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    return false;
+                }
+
                 explanation = new LlmExplanation(
                     Read(root, "meaningHere"),
                     Read(root, "rephrase"),
@@ -70,14 +82,31 @@ namespace DiscoStudy.Core
                     translation = explanation.Translation,
                 });
                 var path = PathFor(key);
-                var temp = path + ".tmp";
-                File.WriteAllText(temp, payload, Encoding.UTF8);
-                if (File.Exists(path))
+                var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
                 {
-                    File.Delete(path);
-                }
+                    File.WriteAllText(temp, payload, Encoding.UTF8);
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
 
-                File.Move(temp, path);
+                    File.Move(temp, path);
+                }
+                finally
+                {
+                    if (File.Exists(temp))
+                    {
+                        try
+                        {
+                            File.Delete(temp);
+                        }
+                        catch (Exception)
+                        {
+                            // best effort cleanup of the unique temp file
+                        }
+                    }
+                }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {

@@ -63,7 +63,7 @@ namespace DiscoStudy.Core
         public async Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
         {
             var content = await CompleteAsync(
-                StudyPrompts.System(_settings.TargetLanguage),
+                StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel),
                 StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word),
                 cancellationToken).ConfigureAwait(false);
             var explanation = LlmExplanation.FromModelContent(content);

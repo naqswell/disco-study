@@ -97,7 +97,7 @@ namespace DiscoStudy.Plugin
         // Harmony injects the FinalEntry argument of LogRenderer.DelayedAdd.
         internal static void OnLogEntry(FinalEntry entry)
         {
-            if (entry == null || !Plugin.ProbeEnabled.Value)
+            if (entry == null)
             {
                 return;
             }
@@ -107,7 +107,13 @@ namespace DiscoStudy.Plugin
                 var dialogueEntry = entry.entry;
                 var entryId = dialogueEntry != null ? dialogueEntry.id : -1;
                 var conversationId = dialogueEntry != null ? dialogueEntry.conversationID : -1;
+                // Capture always runs; the Probe.Enabled flag only controls the verbose log lines.
                 DialogueCapture.Set(entry.speakerName, entry.spokenLine, conversationId, entryId);
+
+                if (!Plugin.ProbeEnabled.Value)
+                {
+                    return;
+                }
 
                 var report = string.Join(
                     "\n",
@@ -175,11 +181,6 @@ namespace DiscoStudy.Plugin
 
             LastSubtitle = subtitle;
 
-            if (!Plugin.ProbeEnabled.Value)
-            {
-                return;
-            }
-
             try
             {
                 var text = subtitle.formattedText != null ? subtitle.formattedText.text : null;
@@ -188,6 +189,11 @@ namespace DiscoStudy.Plugin
                 var entryId = entry != null ? entry.id : -1;
                 var conversationId = entry != null ? entry.conversationID : -1;
                 DialogueCapture.Set(speaker, text, conversationId, entryId);
+
+                if (!Plugin.ProbeEnabled.Value)
+                {
+                    return;
+                }
 
                 var report = string.Join(
                     "\n",

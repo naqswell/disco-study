@@ -92,14 +92,16 @@ namespace DiscoStudy.Core
                 Add(stem.Substring(0, stem.Length - 3) + "fe");
             }
 
-            if (stem.EndsWith("es", StringComparison.Ordinal) && stem.Length > 2)
-            {
-                Add(stem.Substring(0, stem.Length - 2));
-            }
-
+            // Plain -s comes before -es: notes -> note (not "not"), uses -> use (not "us"),
+            // cares -> care (not "car"), sites -> site (not "sit").
             if (stem.EndsWith("s", StringComparison.Ordinal) && !stem.EndsWith("ss", StringComparison.Ordinal) && stem.Length > 2)
             {
                 Add(stem.Substring(0, stem.Length - 1));
+            }
+
+            if (stem.EndsWith("es", StringComparison.Ordinal) && stem.Length > 2)
+            {
+                Add(stem.Substring(0, stem.Length - 2));
             }
 
             // Past tense / -ed.
@@ -126,6 +128,17 @@ namespace DiscoStudy.Core
             }
 
             // Comparative / superlative and derivations.
+            // happier -> happy, easiest -> easy (the -ier/-iest forms come before the generic -er/-est).
+            if (stem.EndsWith("iest", StringComparison.Ordinal) && stem.Length > 5)
+            {
+                Add(stem.Substring(0, stem.Length - 4) + "y");
+            }
+
+            if (stem.EndsWith("ier", StringComparison.Ordinal) && stem.Length > 4)
+            {
+                Add(stem.Substring(0, stem.Length - 3) + "y");
+            }
+
             if (stem.EndsWith("est", StringComparison.Ordinal) && stem.Length > 4)
             {
                 var baseForm = stem.Substring(0, stem.Length - 3);

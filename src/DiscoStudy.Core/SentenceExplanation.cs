@@ -40,7 +40,7 @@ namespace DiscoStudy.Core
         /// <summary>The sentence translated into the target language.</summary>
         public string Translation { get; }
 
-        public bool IsEmpty => Gist.Length == 0 && Translation.Length == 0 && Clauses.Count == 0 && Grammar.Length == 0;
+        public bool IsEmpty => Gist.Length == 0 && Translation.Length == 0 && Clauses.Count == 0 && Grammar.Length == 0 && Tone.Length == 0 && Notice.Length == 0;
 
         /// <summary>Parses the model's content; tolerates code fences and text around the JSON object.</summary>
         public static SentenceExplanation FromModelContent(string? content)

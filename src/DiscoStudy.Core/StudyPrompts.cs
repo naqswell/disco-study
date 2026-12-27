@@ -6,16 +6,20 @@ namespace DiscoStudy.Core
     /// </summary>
     public static class StudyPrompts
     {
-        public static string System(string targetLanguage)
+        /// <summary>Bump when any prompt changes so cached answers from older prompts are not reused.</summary>
+        public const string Version = "2";
+
+        public static string System(string targetLanguage, string learnerLevel = "B1")
         {
+            var level = string.IsNullOrWhiteSpace(learnerLevel) ? "B1" : learnerLevel.Trim();
             return
                 "You are an English vocabulary tutor inside the video game Disco Elysium. " +
                 "The player reads the game in English and wants to learn it. " +
-                "The player's explanation language is " + targetLanguage + ". " +
+                "The player's explanation language is " + targetLanguage + ". The learner's English level is " + level + ". " +
                 "For one word or phrase from a dialogue line, reply with ONLY a JSON object with exactly these keys:\n" +
                 "{\n" +
                 "  \"word_meaning\": \"1-2 short sentences in " + targetLanguage + ": what the word or phrase means in this line, its base form and nuance\",\n" +
-                "  \"rephrase\": \"the whole line rewritten in clear, simple B1 English with the same meaning\",\n" +
+                "  \"rephrase\": \"the whole line rewritten in clear, simple English at " + level + " level with the same meaning\",\n" +
                 "  \"translation\": \"the whole line translated naturally into " + targetLanguage + "\"\n" +
                 "}\n" +
                 "Keep it short and concrete. No markdown, no commentary, JSON only.";

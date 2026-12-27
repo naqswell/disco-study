@@ -20,9 +20,9 @@ namespace DiscoStudy.Core
             Directory.CreateDirectory(_directory);
         }
 
-        public static string BuildKey(string targetLanguage, string model, string entryKey, int sentenceIndex, string sentence)
+        public static string BuildKey(string targetLanguage, string model, string entryKey, int sentenceIndex, string sentence, string learnerLevel = "", string promptVersion = "")
         {
-            return ExplanationCache.BuildKey(targetLanguage, model, entryKey, "sentence:" + sentenceIndex + ":" + sentence);
+            return ExplanationCache.BuildKey(targetLanguage, model, entryKey, "sentence:" + sentenceIndex + ":" + sentence, learnerLevel, promptVersion);
         }
 
         public bool TryGet(string key, out SentenceExplanation explanation)
@@ -38,6 +38,11 @@ namespace DiscoStudy.Core
             {
                 using var document = JsonDocument.Parse(File.ReadAllText(path, Encoding.UTF8));
                 var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Object)
+                {
+                    return false;
+                }
+
                 var clauses = new List<string>();
                 if (root.TryGetProperty("clauses", out var array) && array.ValueKind == JsonValueKind.Array)
                 {
@@ -79,14 +84,31 @@ namespace DiscoStudy.Core
                     translation = explanation.Translation,
                 });
                 var path = Path.Combine(_directory, key + ".json");
-                var temp = path + ".tmp";
-                File.WriteAllText(temp, payload, Encoding.UTF8);
-                if (File.Exists(path))
+                var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
+                try
                 {
-                    File.Delete(path);
-                }
+                    File.WriteAllText(temp, payload, Encoding.UTF8);
+                    if (File.Exists(path))
+                    {
+                        File.Delete(path);
+                    }
 
-                File.Move(temp, path);
+                    File.Move(temp, path);
+                }
+                finally
+                {
+                    if (File.Exists(temp))
+                    {
+                        try
+                        {
+                            File.Delete(temp);
+                        }
+                        catch (Exception)
+                        {
+                            // best effort cleanup of the unique temp file
+                        }
+                    }
+                }
             }
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {

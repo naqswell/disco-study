@@ -26,6 +26,14 @@ namespace DiscoStudy.Core
                     continue;
                 }
 
+                // A single period after an abbreviation ("Mr.", "Dr.", "p.m.", an initial) or
+                // inside a decimal number ("3.5") is not a sentence boundary.
+                if (c == '.' && ((i + 1 < line.Length && char.IsDigit(line[i + 1])) || IsAbbreviation(line, i)))
+                {
+                    i++;
+                    continue;
+                }
+
                 // Consume the terminator run and any closing quotes/brackets after it.
                 var j = i;
                 while (j < line.Length && (line[j] == '.' || line[j] == '!' || line[j] == '?' || line[j] == '\u2026'))
@@ -107,6 +115,33 @@ namespace DiscoStudy.Core
             var trimmed = text!.Trim();
             var last = trimmed.Length > 0 ? trimmed[trimmed.Length - 1] : ' ';
             return last == '?' || last == '!' || last == '.' || last == '"' || last == '\u201d';
+        }
+
+        private static readonly HashSet<string> Abbreviations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
+        {
+            "mr", "mrs", "ms", "dr", "st", "prof", "jr", "sr", "vs", "etc", "eg", "ie", "mt", "ft",
+            "ave", "blvd", "rd", "inc", "ltd", "co", "gov", "gen", "col", "capt", "lt", "sgt", "rev",
+            "hon", "pres", "approx", "dept", "est", "fig", "misc", "vol", "no", "jan", "feb", "mar",
+            "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
+        };
+
+        /// <summary>True when the period at <paramref name="dot"/> ends an abbreviation or an initial.</summary>
+        private static bool IsAbbreviation(string line, int dot)
+        {
+            var k = dot - 1;
+            while (k >= 0 && (char.IsLetter(line[k]) || line[k] == '\'' || line[k] == '\u2019'))
+            {
+                k--;
+            }
+
+            var length = dot - k - 1;
+            if (length <= 0)
+            {
+                return false;
+            }
+
+            var word = line.Substring(k + 1, length);
+            return word.Length == 1 || Abbreviations.Contains(word);
         }
 
         private static bool IsSentenceStart(char c)

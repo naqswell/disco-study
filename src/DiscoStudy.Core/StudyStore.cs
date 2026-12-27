@@ -604,7 +604,7 @@ namespace DiscoStudy.Core
                 return;
             }
 
-            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, word);
+            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, word, settings.LearnerLevel, StudyPrompts.Version);
             if (cache.TryGet(key, out var cached))
             {
                 context.Send(new StudyAction.CardShown(
@@ -668,7 +668,7 @@ namespace DiscoStudy.Core
                 return;
             }
 
-            var key = SentenceCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, index, sentence);
+            var key = SentenceCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, index, sentence, settings.LearnerLevel, StudyPrompts.Version);
             if (cache != null && cache.TryGet(key, out var cached))
             {
                 context.Send(new StudyAction.CardShown(

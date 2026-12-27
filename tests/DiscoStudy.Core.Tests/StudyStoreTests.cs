@@ -265,7 +265,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("LLM answer", StudyFormat.Status(done.Llm));
             Assert.Contains("MEANING IN RUSSIAN:\nребёнок", StudyFormat.Llm(done.Llm, "Russian", ConfigPath));
 
-            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "children");
+            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "children", settings.LearnerLevel, StudyPrompts.Version);
             Assert.True(cache.Cache.TryGet(key, out var stored));
             Assert.Equal("ребёнок", stored.MeaningHere);
 
@@ -371,7 +371,7 @@ namespace DiscoStudy.Core.Tests
             settings.ApiKey = string.Empty;
             var explainer = new FakeExplainer();
             using var cache = new TempCache();
-            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "Yes");
+            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "Yes", settings.LearnerLevel, StudyPrompts.Version);
             cache.Cache.Set(key, new LlmExplanation("ответ да", "Is that right?", "Да?"));
             using var h = new Harness(new StudyDependencies(settings, Dictionary(), cache.Cache, explainer, ConfigPath));
 
@@ -426,7 +426,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
 
             first.SetResult(new LlmExplanation("старое", "old", "old"));
-            var staleKey = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes");
+            var staleKey = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version);
             await WaitUntilAsync(() => cache.Cache.TryGet(staleKey, out _));
             Assert.Equal("case", h.State.Card!.Word);
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
@@ -500,7 +500,7 @@ namespace DiscoStudy.Core.Tests
                 StudyFormat.WordNet(card));
             Assert.Contains(h.Labels, l => l.StartsWith("Word clicked: \"case\" in 29:582 (You:", StringComparison.Ordinal));
 
-            var key = ExplanationCache.BuildKey("Russian", "test-model", Option.Key, "case");
+            var key = ExplanationCache.BuildKey("Russian", "test-model", Option.Key, "case", "B1", StudyPrompts.Version);
             Assert.True(cache.Cache.TryGet(key, out _));
         }
 
@@ -515,7 +515,7 @@ namespace DiscoStudy.Core.Tests
 
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
 
-            var key = ExplanationCache.BuildKey("Turkish", "test-model", "29:121", "Yes");
+            var key = ExplanationCache.BuildKey("Turkish", "test-model", "29:121", "Yes", "B1", StudyPrompts.Version);
             Assert.True(cache.Cache.TryGet(key, out var stored));
             Assert.Equal("anlam", stored.MeaningHere);
             Assert.Contains("MEANING IN TURKISH:\nanlam", StudyFormat.Llm(h.State.Card!.Llm, "Turkish", ConfigPath));

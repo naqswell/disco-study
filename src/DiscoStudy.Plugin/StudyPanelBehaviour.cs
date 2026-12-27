@@ -63,6 +63,7 @@ namespace DiscoStudy.Plugin
         private const float WordNetLlmGap = 8f;
         private const float StatusBottom = 8f;
         private const float CardLogGap = 16f;
+        private const float CardMinLogViewport = 72f;
 
         private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
@@ -158,6 +159,11 @@ namespace DiscoStudy.Plugin
         private float _viewportTop = ViewportTopOffset;
         private float _cardHeight;
         private RectTransform? _cardRoot;
+        private RectTransform? _cardViewportRect;
+        private RectTransform? _cardContent;
+        private GameObject? _cardMoreGo;
+        private float _cardContentHeight;
+        private float _cardScroll;
         private readonly List<GameObject> _cardObjects = new List<GameObject>();
         private Sprite? _roundedSprite;
         private StudyCard? _renderedCard;
@@ -587,6 +593,75 @@ namespace DiscoStudy.Plugin
             _cardRoot.pivot = new Vector2(0f, 1f);
             _cardRoot.anchoredPosition = new Vector2(Pad, 0f);
             _cardRoot.sizeDelta = new Vector2(ContentWidth, 1f);
+
+            // Dark backdrop behind the card so the text never sits directly on the noisy strip.
+            var backdropGo = new GameObject("CardBackdrop");
+            var backdrop = backdropGo.AddComponent<Image>();
+            backdrop.sprite = RoundedSprite();
+            backdrop.type = Image.Type.Sliced;
+            backdrop.color = new Color(0.039f, 0.043f, 0.051f, 0.80f);
+            backdrop.raycastTarget = false;
+            var backdropRect = backdrop.rectTransform;
+            backdropRect.SetParent(_cardRoot, false);
+            backdropRect.anchorMin = new Vector2(0f, 0f);
+            backdropRect.anchorMax = new Vector2(1f, 1f);
+            backdropRect.offsetMin = new Vector2(-14f, -10f);
+            backdropRect.offsetMax = new Vector2(14f, 9f);
+
+            // Masked card viewport + content: a card taller than the space above the replies is
+            // clipped and scrolls (wheel / arrows) instead of covering the replies or the HUD.
+            var cardViewportGo = new GameObject("CardViewport");
+            var cardViewportImage = cardViewportGo.AddComponent<Image>();
+            cardViewportImage.color = new Color(0f, 0f, 0f, 0f);
+            cardViewportImage.raycastTarget = false;
+            cardViewportGo.AddComponent<RectMask2D>();
+            var cardViewport = cardViewportImage.rectTransform;
+            cardViewport.SetParent(_cardRoot, false);
+            cardViewport.anchorMin = new Vector2(0f, 1f);
+            cardViewport.anchorMax = new Vector2(1f, 1f);
+            cardViewport.pivot = new Vector2(0f, 1f);
+            cardViewport.anchoredPosition = new Vector2(0f, 0f);
+            cardViewport.sizeDelta = new Vector2(0f, 1f);
+            _cardViewportRect = cardViewport;
+
+            var cardContentGo = new GameObject("CardContent");
+            var cardContentImage = cardContentGo.AddComponent<Image>();
+            cardContentImage.color = new Color(0f, 0f, 0f, 0f);
+            cardContentImage.raycastTarget = false;
+            var cardContent = cardContentImage.rectTransform;
+            cardContent.SetParent(cardViewport, false);
+            cardContent.anchorMin = new Vector2(0f, 1f);
+            cardContent.anchorMax = new Vector2(0f, 1f);
+            cardContent.pivot = new Vector2(0f, 1f);
+            cardContent.anchoredPosition = new Vector2(0f, 0f);
+            cardContent.sizeDelta = new Vector2(ContentWidth, 1f);
+            _cardContent = cardContent;
+
+            // "more" cue shown at the card's bottom-right corner while it has clipped content below.
+            var moreGo = new GameObject("CardMore");
+            var moreBg = moreGo.AddComponent<Image>();
+            moreBg.sprite = RoundedSprite();
+            moreBg.type = Image.Type.Sliced;
+            moreBg.color = new Color(0.07f, 0.085f, 0.105f, 0.96f);
+            moreBg.raycastTarget = false;
+            var moreRect = moreBg.rectTransform;
+            moreRect.SetParent(_cardRoot, false);
+            moreRect.anchorMin = new Vector2(1f, 0f);
+            moreRect.anchorMax = new Vector2(1f, 0f);
+            moreRect.pivot = new Vector2(1f, 0f);
+            moreRect.anchoredPosition = new Vector2(-4f, 4f);
+            moreRect.sizeDelta = new Vector2(74f, 22f);
+            var moreText = CreateText(moreRect, "MoreText", 12, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            moreText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            moreText.text = "▾ more";
+            var moreTextRect = moreText.rectTransform;
+            moreTextRect.anchorMin = new Vector2(0f, 0f);
+            moreTextRect.anchorMax = new Vector2(1f, 1f);
+            moreTextRect.offsetMin = new Vector2(0f, 0f);
+            moreTextRect.offsetMax = new Vector2(0f, 0f);
+            moreGo.SetActive(false);
+            _cardMoreGo = moreGo;
+
             cardRootGo.SetActive(false);
 
             BuildJumpPill(_viewportRect);
@@ -1247,6 +1322,13 @@ namespace DiscoStudy.Plugin
             if (!cardOpen)
             {
                 _cardHeight = 0f;
+                _cardContentHeight = 0f;
+                _cardScroll = 0f;
+                if (_cardMoreGo != null)
+                {
+                    _cardMoreGo.SetActive(false);
+                }
+
                 _viewportTop = ViewportTopOffset;
                 _renderedCard = null;
                 if (changed)
@@ -1284,6 +1366,93 @@ namespace DiscoStudy.Plugin
             {
                 _transcriptDirty = true;
             }
+        }
+
+        /// <summary>Stores the measured content height of a freshly built card and resets its scroll.</summary>
+        private void SetCardContentHeight(float height)
+        {
+            _cardContentHeight = Mathf.Max(1f, height);
+            _cardScroll = 0f;
+            if (_cardContent != null)
+            {
+                _cardContent.sizeDelta = new Vector2(ContentWidth, _cardContentHeight);
+                _cardContent.anchoredPosition = Vector2.zero;
+            }
+        }
+
+        /// <summary>
+        /// Bounds the card to the space above the replies, always leaving at least
+        /// <see cref="CardMinLogViewport"/> for the log. A taller card is clipped by its masked
+        /// viewport and scrolls inside it.
+        /// </summary>
+        private void ApplyCardBounds(float panelHeight, float bottomOffset)
+        {
+            var maxHeight = Mathf.Max(120f, panelHeight - ViewportTopOffset - bottomOffset - CardLogGap - CardMinLogViewport);
+            _cardHeight = Mathf.Min(_cardContentHeight, maxHeight);
+            var maxScroll = Mathf.Max(0f, _cardContentHeight - _cardHeight);
+            _cardScroll = Mathf.Clamp(_cardScroll, 0f, maxScroll);
+            if (_cardRoot != null)
+            {
+                _cardRoot.sizeDelta = new Vector2(ContentWidth, _cardHeight);
+            }
+
+            if (_cardViewportRect != null)
+            {
+                _cardViewportRect.sizeDelta = new Vector2(0f, _cardHeight);
+            }
+
+            if (_cardContent != null)
+            {
+                _cardContent.sizeDelta = new Vector2(ContentWidth, _cardContentHeight);
+                _cardContent.anchoredPosition = new Vector2(0f, _cardScroll);
+            }
+
+            UpdateCardScrollCue();
+        }
+
+        /// <summary>Shows the "more" cue while the card has clipped content below the visible part.</summary>
+        private void UpdateCardScrollCue()
+        {
+            if (_cardMoreGo == null)
+            {
+                return;
+            }
+
+            var maxScroll = Mathf.Max(0f, _cardContentHeight - _cardHeight);
+            var show = _cardVisible && maxScroll > 0.5f && _cardScroll < maxScroll - 1f;
+            if (_cardMoreGo.activeSelf != show)
+            {
+                _cardMoreGo.SetActive(show);
+            }
+        }
+
+        /// <summary>Scrolls the masked card viewport by delta units (positive = down), clamped.</summary>
+        private void ScrollCardBy(float delta)
+        {
+            if (!_cardVisible)
+            {
+                return;
+            }
+
+            var maxScroll = Mathf.Max(0f, _cardContentHeight - _cardHeight);
+            if (maxScroll <= 0.5f)
+            {
+                return;
+            }
+
+            var next = Mathf.Clamp(_cardScroll + delta, 0f, maxScroll);
+            if (Mathf.Abs(next - _cardScroll) < 0.01f)
+            {
+                return;
+            }
+
+            _cardScroll = next;
+            if (_cardContent != null)
+            {
+                _cardContent.anchoredPosition = new Vector2(0f, _cardScroll);
+            }
+
+            UpdateCardScrollCue();
         }
 
         /// <summary>Places the card block so its bottom edge is at cardBottomAbovePanelBottom.</summary>
@@ -1365,7 +1534,7 @@ namespace DiscoStudy.Plugin
             _cardButtonHover = -1;
         }
 
-        private List<string> WrapLines(string? text, int fontSize, float maxWidth)
+        private List<string> WrapLines(string? text, int fontSize, float maxWidth, FontStyle style = FontStyle.Normal)
         {
             var lines = new List<string>();
             if (string.IsNullOrWhiteSpace(text))
@@ -1390,7 +1559,7 @@ namespace DiscoStudy.Plugin
                     continue;
                 }
 
-                var width = MeasureWidth(token.Text, fontSize);
+                var width = MeasureWidth(token.Text, fontSize, style);
                 if (x > 0f && x + width > maxWidth)
                 {
                     lines.Add(current.ToString().TrimEnd());
@@ -1418,13 +1587,33 @@ namespace DiscoStudy.Plugin
             return lines;
         }
 
+        /// <summary>True for a word-scope card whose target is a multi-word phrase (drag-selected).</summary>
+        private static bool IsPhraseCard(StudyCard card)
+        {
+            if (card.Scope != StudyCardScope.Word)
+            {
+                return false;
+            }
+
+            var words = 0;
+            foreach (var _ in DialogueTokenizer.Words(card.Word))
+            {
+                if (++words > 1)
+                {
+                    return true;
+                }
+            }
+
+            return false;
+        }
+
         /// <summary>Adds a pre-wrapped multiline text block inside the card; returns its height.</summary>
         private float CardBlock(string text, int fontSize, Color color, FontStyle style, float x, float y, float width, float spacing = 1.28f)
         {
-            var lines = WrapLines(text, fontSize, width);
+            var lines = WrapLines(text, fontSize, width, style);
             var lineHeight = fontSize * spacing;
             var height = lines.Count * lineHeight;
-            var label = CreateText(_cardRoot!, "CardText", fontSize, color, style, TextAnchor.UpperLeft);
+            var label = CreateText(_cardContent!, "CardText", fontSize, color, style, TextAnchor.UpperLeft);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.text = string.Join("\n", lines);
             TopLeft(label.rectTransform, x, y, width + 2f, height + 2f);
@@ -1435,7 +1624,7 @@ namespace DiscoStudy.Plugin
         /// <summary>Adds a rounded pill chip; returns its width.</summary>
         private float CardPill(string text, int fontSize, Color background, Color foreground, float x, float y, float height = 24f, float padX = 10f)
         {
-            var label = CreateText(_cardRoot!, "ChipText", fontSize, foreground, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var label = CreateText(_cardContent!, "ChipText", fontSize, foreground, FontStyle.Bold, TextAnchor.MiddleCenter);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.text = text;
             var width = label.preferredWidth + (padX * 2f);
@@ -1447,7 +1636,7 @@ namespace DiscoStudy.Plugin
             image.color = background;
             image.raycastTarget = false;
             var pillRect = image.rectTransform;
-            pillRect.SetParent(_cardRoot!, false);
+            pillRect.SetParent(_cardContent!, false);
             TopLeft(pillRect, x, y, width, height);
             _cardObjects.Add(pillGo);
 
@@ -1464,7 +1653,7 @@ namespace DiscoStudy.Plugin
         /// <summary>A clickable chip on the card (runs an action when clicked).</summary>
         private float CardActionChip(string text, int fontSize, float x, float y, Action onClick)
         {
-            var label = CreateText(_cardRoot!, "ChipText", fontSize, ChipFgColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var label = CreateText(_cardContent!, "ChipText", fontSize, ChipFgColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.text = text;
             var width = label.preferredWidth + 24f;
@@ -1477,7 +1666,7 @@ namespace DiscoStudy.Plugin
             image.color = normal;
             image.raycastTarget = false;
             var pillRect = image.rectTransform;
-            pillRect.SetParent(_cardRoot!, false);
+            pillRect.SetParent(_cardContent!, false);
             TopLeft(pillRect, x, y, width, 28f);
             _cardObjects.Add(pillGo);
 
@@ -1540,7 +1729,7 @@ namespace DiscoStudy.Plugin
 
         private void CardSectionLabel(string text, float x, float y, Color color)
         {
-            var label = CreateText(_cardRoot!, "Section", 12, color, FontStyle.Bold, TextAnchor.UpperLeft);
+            var label = CreateText(_cardContent!, "Section", 12, color, FontStyle.Bold, TextAnchor.UpperLeft);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.text = text;
             TopLeft(label.rectTransform, x, y, ContentWidth, 16f);
@@ -1557,7 +1746,7 @@ namespace DiscoStudy.Plugin
             var y = 0f;
             var language = dependencies.Settings.TargetLanguage;
 
-            var heading = CreateText(_cardRoot!, "SentenceHeading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            var heading = CreateText(_cardContent!, "SentenceHeading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
             heading.horizontalOverflow = HorizontalWrapMode.Overflow;
             heading.text = "Sentence";
             var headingWidth = heading.preferredWidth;
@@ -1571,7 +1760,7 @@ namespace DiscoStudy.Plugin
 
             if (earlier)
             {
-                var tag = CreateText(_cardRoot!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
+                var tag = CreateText(_cardContent!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tag.text = "FROM AN EARLIER LINE";
                 TopLeft(tag.rectTransform, 0f, 8f, ContentWidth, 16f);
@@ -1580,25 +1769,25 @@ namespace DiscoStudy.Plugin
 
             y += 34f;
 
-            var quoteLines = WrapLines(card.Sentence, 16, ContentWidth - 14f);
+            var quoteLines = WrapLines(card.Sentence, 16, ContentWidth - 14f, FontStyle.Italic);
             var quoteHeight = quoteLines.Count * 20f;
             var barGo = new GameObject("QuoteBar");
             var bar = barGo.AddComponent<Image>();
             bar.color = QuoteBarColor;
             bar.raycastTarget = false;
             var barRect = bar.rectTransform;
-            barRect.SetParent(_cardRoot!, false);
+            barRect.SetParent(_cardContent!, false);
             TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
             _cardObjects.Add(barGo);
 
-            var quote = CreateText(_cardRoot!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
+            var quote = CreateText(_cardContent!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
             quote.horizontalOverflow = HorizontalWrapMode.Overflow;
             quote.text = string.Join("\n", quoteLines);
             TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
             _cardObjects.Add(quote.gameObject);
             y += quoteHeight + 10f;
 
-            var aiLabel = CreateText(_cardRoot!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            var aiLabel = CreateText(_cardContent!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
             aiLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
             aiLabel.text = "✦ AI TUTOR";
             var aiLabelWidth = aiLabel.preferredWidth;
@@ -1688,11 +1877,7 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            _cardHeight = y + 2f;
-            if (_cardRoot != null)
-            {
-                _cardRoot.sizeDelta = new Vector2(ContentWidth, _cardHeight);
-            }
+            SetCardContentHeight(y + 2f);
         }
 
         /// <summary>
@@ -1713,43 +1898,61 @@ namespace DiscoStudy.Plugin
             var language = dependencies.Settings.TargetLanguage;
 
             // Heading row: word, optional base-form chip, earlier-line tag on the right.
-            var heading = CreateText(_cardRoot!, "Heading", 26, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
-            heading.horizontalOverflow = HorizontalWrapMode.Overflow;
-            heading.text = StudyFormat.CardWord(card);
-            var headingWidth = heading.preferredWidth;
-            TopLeft(heading.rectTransform, 0f, 0f, headingWidth + 4f, 32f);
-            _cardObjects.Add(heading.gameObject);
-
-            var x = headingWidth + 8f;
-            if (card.Lemma.Length > 0 && card.Lemma != card.NormalizedWord)
+            // A dragged phrase can be long: it wraps at a slightly smaller size instead of running
+            // off the panel, and multi-word phrases skip the (word-level) dictionary below.
+            var isPhrase = IsPhraseCard(card);
+            if (isPhrase)
             {
-                CardPill("base: " + card.Lemma, 12, new Color(0.22f, 0.19f, 0.12f, 1f), GoldColor, x, 6f, 20f, 8f);
+                var phraseWidth = earlier ? ContentWidth - 120f : ContentWidth;
+                var headingLines = WrapLines(StudyFormat.CardWord(card), 22, phraseWidth, FontStyle.Bold);
+                var lineHeight = 28f;
+                var heading = CreateText(_cardContent!, "Heading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                heading.horizontalOverflow = HorizontalWrapMode.Overflow;
+                heading.text = string.Join("\n", headingLines);
+                TopLeft(heading.rectTransform, 0f, 0f, ContentWidth, headingLines.Count * lineHeight + 2f);
+                _cardObjects.Add(heading.gameObject);
+                y += headingLines.Count * lineHeight + 6f;
+            }
+            else
+            {
+                var heading = CreateText(_cardContent!, "Heading", 26, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                heading.horizontalOverflow = HorizontalWrapMode.Overflow;
+                heading.text = StudyFormat.CardWord(card);
+                var headingWidth = heading.preferredWidth;
+                TopLeft(heading.rectTransform, 0f, 0f, headingWidth + 4f, 32f);
+                _cardObjects.Add(heading.gameObject);
+
+                var x = headingWidth + 8f;
+                if (card.Lemma.Length > 0 && card.Lemma != card.NormalizedWord)
+                {
+                    CardPill("base: " + card.Lemma, 12, new Color(0.22f, 0.19f, 0.12f, 1f), GoldColor, x, 6f, 20f, 8f);
+                }
+
+                y += 36f;
             }
 
             if (earlier)
             {
-                var tag = CreateText(_cardRoot!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
+                var tag = CreateText(_cardContent!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tag.text = "FROM AN EARLIER LINE";
                 TopLeft(tag.rectTransform, 0f, 8f, ContentWidth, 16f);
                 _cardObjects.Add(tag.gameObject);
             }
 
-            y += 36f;
-
             // Quoted line from the game, with a blue bar on the left like the gloss reader.
-            var quoteLines = WrapLines(card.Line.Text, 16, ContentWidth - 14f);
+            var quoteLines = WrapLines(card.Line.Text, 16, ContentWidth - 14f, FontStyle.Italic);
             var quoteHeight = quoteLines.Count * 20f;
             var barGo = new GameObject("QuoteBar");
             var bar = barGo.AddComponent<Image>();
             bar.color = QuoteBarColor;
             bar.raycastTarget = false;
             var barRect = bar.rectTransform;
-            barRect.SetParent(_cardRoot!, false);
+            barRect.SetParent(_cardContent!, false);
             TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
             _cardObjects.Add(barGo);
 
-            var quote = CreateText(_cardRoot!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
+            var quote = CreateText(_cardContent!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
             quote.horizontalOverflow = HorizontalWrapMode.Overflow;
             quote.text = string.Join("\n", quoteLines);
             TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
@@ -1757,7 +1960,7 @@ namespace DiscoStudy.Plugin
             y += quoteHeight + 10f;
 
             // AI block.
-            var aiLabel = CreateText(_cardRoot!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            var aiLabel = CreateText(_cardContent!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
             aiLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
             aiLabel.text = "✦ AI TUTOR";
             var aiLabelWidth = aiLabel.preferredWidth;
@@ -1806,10 +2009,17 @@ namespace DiscoStudy.Plugin
 
             y += 10f;
 
-            // DICTIONARY: senses as rows with a coloured part-of-speech chip.
+            // DICTIONARY: senses as rows with a coloured part-of-speech chip. Skipped for dragged
+            // phrases (WordNet only knows single words; "no dictionary entry for <phrase>" is noise).
+            var synonyms = new List<string>();
+            if (isPhrase)
+            {
+                // nothing to show here
+            }
+            else
+            {
             CardSectionLabel("DICTIONARY", 0f, y, SectionLabelColor);
             y += 20f;
-            var synonyms = new List<string>();
             if (card.WordNetStatus == WordNetStatus.Found && card.Senses.Count > 0)
             {
                 var shown = 0;
@@ -1823,7 +2033,7 @@ namespace DiscoStudy.Plugin
                     var glossLines = WrapLines(StudyFormat.Clip(sense.Gloss, StudyFormat.MaxGlossChars), 16, ContentWidth - 70f);
                     var glossHeight = glossLines.Count * 20f;
                     CardPill(sense.PartOfSpeech, 12, PosColor(sense.PartOfSpeech), Color.white, 0f, y + 1f, 22f, 9f);
-                    var gloss = CreateText(_cardRoot!, "Gloss", 16, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                    var gloss = CreateText(_cardContent!, "Gloss", 16, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
                     gloss.horizontalOverflow = HorizontalWrapMode.Overflow;
                     gloss.text = string.Join("\n", glossLines);
                     TopLeft(gloss.rectTransform, 70f, y, ContentWidth - 70f, glossHeight + 2f);
@@ -1860,6 +2070,7 @@ namespace DiscoStudy.Plugin
                     : "No dictionary entry for \"" + card.Word + "\".";
                 y += CardBlock(none, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
             }
+            }
 
             // SYNONYMS: chips flowing left to right, wrapping.
             if (synonyms.Count > 0)
@@ -1870,7 +2081,7 @@ namespace DiscoStudy.Plugin
                 var cx = 0f;
                 foreach (var synonym in synonyms)
                 {
-                    var chipWidth = Mathf.Min(ContentWidth, (MeasureWidth(synonym, 14) * 1.06f) + 20f);
+                    var chipWidth = Mathf.Min(ContentWidth, (MeasureWidth(synonym, 14, FontStyle.Bold) * 1.06f) + 20f);
                     if (cx > 0f && cx + chipWidth > ContentWidth)
                     {
                         cx = 0f;
@@ -1884,11 +2095,7 @@ namespace DiscoStudy.Plugin
                 y += 24f;
             }
 
-            _cardHeight = y + 2f;
-            if (_cardRoot != null)
-            {
-                _cardRoot.sizeDelta = new Vector2(ContentWidth, _cardHeight);
-            }
+            SetCardContentHeight(y + 2f);
         }
 
         /// <summary>Anchor a rect's top edge at a given height above the panel bottom.</summary>
@@ -2072,15 +2279,16 @@ namespace DiscoStudy.Plugin
 
         // ------------------------------------------------------------------ transcript (chat)
 
-        private float MeasureWidth(string text, int fontSize)
+        private float MeasureWidth(string text, int fontSize, FontStyle style = FontStyle.Normal)
         {
-            var key = fontSize.ToString(CultureInfo.InvariantCulture) + "|" + text;
+            var key = fontSize.ToString(CultureInfo.InvariantCulture) + "|" + (int)style + "|" + text;
             if (_tokenWidths.TryGetValue(key, out var width))
             {
                 return width;
             }
 
             _measureText!.fontSize = fontSize;
+            _measureText.fontStyle = style;
             _measureText.text = text;
             width = _measureText.preferredWidth;
             _tokenWidths[key] = width;
@@ -2192,6 +2400,7 @@ namespace DiscoStudy.Plugin
             var available = panelHeight - ViewportTopOffset - bottomOffset;
             if (_cardVisible)
             {
+                ApplyCardBounds(panelHeight, bottomOffset);
                 float cardBottom;
                 if (total + CardLogGap + _cardHeight <= available)
                 {
@@ -2298,10 +2507,11 @@ namespace DiscoStudy.Plugin
             var y = top;
 
             // Speaker prefix, bold caps, inline like "KIM KITSURAGI — ".
-            var prefix = CreateText(_contentRect!, "Speaker", size, color, _serifFont ? FontStyle.Normal : FontStyle.Bold, TextAnchor.UpperLeft);
+            var prefixStyle = _serifFont ? FontStyle.Normal : FontStyle.Bold;
+            var prefix = CreateText(_contentRect!, "Speaker", size, color, prefixStyle, TextAnchor.UpperLeft);
             prefix.horizontalOverflow = HorizontalWrapMode.Overflow;
             prefix.text = EntryPrefix(entry);
-            var prefixWidth = MeasureWidth(prefix.text, size);
+            var prefixWidth = MeasureWidth(prefix.text, size, prefixStyle);
             var x = 0f;
             if (prefixWidth > ContentWidth)
             {
@@ -2389,14 +2599,30 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            // Word chips: transcript first, then the reply options.
-            var tHover = -1;
-            for (var i = 0; i < _tChips.Count; i++)
+            // "more" cue on a clipped card: click scrolls the card down one step.
+            if (_cardMoreGo != null && _cardMoreGo.activeSelf && _cardMoreGo.GetComponent<RectTransform>() is RectTransform moreRect &&
+                RectTransformUtility.RectangleContainsScreenPoint(moreRect, mouse, null))
             {
-                if (RectTransformUtility.RectangleContainsScreenPoint(_tChips[i].Rect, mouse, null))
+                if (Input.GetMouseButtonDown(0))
                 {
-                    tHover = i;
-                    break;
+                    ScrollCardBy(140f);
+                    return;
+                }
+            }
+
+            // Word chips: transcript first (only inside the visible viewport - RectMask2D clips the
+            // chip rects but hit-testing does not), then the reply options.
+            var overViewport = _viewportRect != null && RectTransformUtility.RectangleContainsScreenPoint(_viewportRect, mouse, null);
+            var tHover = -1;
+            if (overViewport)
+            {
+                for (var i = 0; i < _tChips.Count; i++)
+                {
+                    if (RectTransformUtility.RectangleContainsScreenPoint(_tChips[i].Rect, mouse, null))
+                    {
+                        tHover = i;
+                        break;
+                    }
                 }
             }
 
@@ -2494,42 +2720,51 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            // Wheel over the transcript viewport scrolls three lines per notch.
-            var overViewport = _viewportRect != null && RectTransformUtility.RectangleContainsScreenPoint(_viewportRect, mouse, null);
+            // Wheel over the card scrolls the card (when clipped); over the log it scrolls the log.
+            var overCard = _cardVisible && _cardViewportRect != null && RectTransformUtility.RectangleContainsScreenPoint(_cardViewportRect, mouse, null);
             var wheel = Input.mouseScrollDelta.y;
-            if (overViewport && Mathf.Abs(wheel) > 0.01f)
+            if (Mathf.Abs(wheel) > 0.01f)
             {
-                ScrollBy(-wheel * 3f * HistoryLineHeight);
+                if (overCard)
+                {
+                    ScrollCardBy(-wheel * 60f);
+                }
+                else if (overViewport)
+                {
+                    ScrollBy(-wheel * 3f * HistoryLineHeight);
+                }
             }
 
             // Scroll keys only while the pointer is over the panel or a card is open.
             var overPanel = _panelRect != null && RectTransformUtility.RectangleContainsScreenPoint(_panelRect, mouse, null);
             if (overPanel || state.Card != null)
             {
+                var cardScrollable = overCard && _cardVisible && _cardContentHeight > _cardHeight + 0.5f;
+                var cardPage = Mathf.Max(60f, _cardHeight - 50f);
                 var page = Mathf.Max(60f, (_viewportRect != null ? _viewportRect.rect.height : 300f) - 70f);
                 if (Input.GetKeyDown(KeyCode.UpArrow))
                 {
-                    ScrollBy(-HistoryLineHeight);
+                    if (cardScrollable) { ScrollCardBy(-56f); } else { ScrollBy(-HistoryLineHeight); }
                 }
                 else if (Input.GetKeyDown(KeyCode.DownArrow))
                 {
-                    ScrollBy(HistoryLineHeight);
+                    if (cardScrollable) { ScrollCardBy(56f); } else { ScrollBy(HistoryLineHeight); }
                 }
                 else if (Input.GetKeyDown(KeyCode.PageUp))
                 {
-                    ScrollBy(-page);
+                    if (cardScrollable) { ScrollCardBy(-cardPage); } else { ScrollBy(-page); }
                 }
                 else if (Input.GetKeyDown(KeyCode.PageDown))
                 {
-                    ScrollBy(page);
+                    if (cardScrollable) { ScrollCardBy(cardPage); } else { ScrollBy(page); }
                 }
                 else if (Input.GetKeyDown(KeyCode.Home))
                 {
-                    ScrollTo(0f);
+                    if (cardScrollable) { ScrollCardBy(-_cardContentHeight); } else { ScrollTo(0f); }
                 }
                 else if (Input.GetKeyDown(KeyCode.End))
                 {
-                    JumpToLatest();
+                    if (cardScrollable) { ScrollCardBy(_cardContentHeight); } else { JumpToLatest(); }
                 }
                 else if (Input.GetKeyDown(KeyCode.S))
                 {

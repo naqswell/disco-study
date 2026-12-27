@@ -56,10 +56,12 @@ namespace DiscoStudy.Core
                     var unseen = state.Follow ? 0 : state.Unseen + (transcriptChanged ? CountAppended(state.Transcript, transcript) : 0);
 
                     // A new line never clears the card or bumps LookupId: the card belongs to its entry.
+                    // Keep the previous Options instance when nothing changed so the view does not
+                    // rebuild an identical reply block on every spoken line.
                     return state.With(
                         true,
                         changed.Line,
-                        changed.Options,
+                        optionsChanged ? changed.Options : state.Options,
                         state.Card,
                         state.LookupId,
                         transcript,
@@ -101,7 +103,7 @@ namespace DiscoStudy.Core
                         state.LookupId,
                         state.Transcript,
                         follow: true,
-                        state.CardHeld,
+                        cardHeld: false,
                         0,
                         state.CardAnchorSeq);
 
@@ -297,6 +299,23 @@ namespace DiscoStudy.Core
             if (next[0].ConversationId != last.ConversationId)
             {
                 return next.Count; // the conversation changed: everything is new
+            }
+
+            // If the previous last entry is not in the new snapshot at all, the transcript was
+            // reset inside the same conversation (Seq restarts at 1): everything in it is new.
+            var overlaps = false;
+            for (var i = 0; i < next.Count; i++)
+            {
+                if (next[i].ConversationId == last.ConversationId && next[i].Seq == last.Seq)
+                {
+                    overlaps = true;
+                    break;
+                }
+            }
+
+            if (!overlaps)
+            {
+                return next.Count;
             }
 
             var appended = 0;
