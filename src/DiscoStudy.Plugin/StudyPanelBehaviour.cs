@@ -10,14 +10,13 @@ using UnityEngine.UI;
 namespace DiscoStudy.Plugin
 {
     /// <summary>
-    /// The in-game study panel, docked on the left. A hotkey (default H) or the HUD book button
-    /// shows/hides it. The panel is a chat-style transcript of the ongoing dialogue: every
-    /// spoken line (NPC, skill voices, your own "You" replies) is tappable; the newest line and
-    /// the player's current reply options follow the game live. Clicking a word opens a card
-    /// (WordNet senses now; LLM meaning / rephrase / translation once a key is configured) that
-    /// belongs to its entry and survives new lines ("from an earlier line"). Scrolling up pauses
-    /// following; the jump pill, End or reaching the bottom resumes it. All UI is built at
-    /// runtime with legacy Unity UI.
+    /// The in-game study panel: a left-edge, full-height strip styled like the game's own dialogue
+    /// log. The transcript reads as chat paragraphs ("KIM KITSURAGI — "Yes?""): past lines are
+    /// dimmed, the newest line is bright and larger, the player's reply options are the numbered
+    /// orange list underneath. Every word stays tappable and a lookup card (WordNet + LLM) opens
+    /// under the replies for the word you are studying. A hotkey (H) or the HUD book button
+    /// shows/hides the panel; scrolling up pauses following, the jump pill returns to the newest
+    /// line. All UI is built at runtime with legacy Unity UI.
     /// </summary>
     public sealed class StudyPanelBehaviour : MonoBehaviour
     {
@@ -27,35 +26,34 @@ namespace DiscoStudy.Plugin
         {
         }
 
-        private const float PanelWidth = 880f;
-        private const float PanelHeight = 1010f;
-        private const float Pad = 36f;
+        private const float PanelWidth = 800f;
+        private const float Pad = 34f;
         private const float ContentWidth = PanelWidth - (Pad * 2f);
 
-        // Transcript viewport
-        private const float ViewportY = 82f;
-        private const float ViewportHeight = 308f;
+        // Transcript viewport: from just under the top edge down to the replies block.
+        private const float ViewportTopOffset = 54f;
+        private const float ViewportBottomOffset = 552f;
         private const int HistoryFontSize = 26;
-        private const float HistoryLineHeight = 38f;
+        private const float HistoryLineHeight = 36f;
         private const int CurrentFontSize = 30;
         private const float CurrentLineHeight = 42f;
+        private const float EntryGap = 18f;
         private const float EntryBuffer = 40f;
 
-        // Replies block (pinned under the transcript)
-        private const float ReplyLabelY = 396f;
-        private const float RepliesY = 420f;
+        // Replies block (bottom-anchored, like the game's numbered options under the log).
+        private const float RepliesBottom = 356f;
         private const float RepliesHeight = 182f;
-        private const int ReplyFontSize = 24;
-        private const float ReplyLineHeight = 30f;
+        private const int ReplyFontSize = 26;
+        private const float ReplyLineHeight = 34f;
 
-        // Card block
-        private const float DividerY = 606f;
-        private const float CardWordY = 616f;
-        private const float CardTagY = 620f;
-        private const float WordNetY = 662f;
-        private const float WordNetHeight = 124f;
-        private const float LlmY = 792f;
+        // Card block (bottom-anchored, shown when a word is selected).
+        private const float CardDividerBottom = 344f;
+        private const float CardWordBottom = 330f;
+        private const float WordNetBottom = 206f;
+        private const float WordNetHeight = 116f;
+        private const float LlmBottom = 32f;
         private const float LlmHeight = 166f;
+        private const float StatusBottom = 8f;
 
         private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
@@ -63,16 +61,17 @@ namespace DiscoStudy.Plugin
         private const float HudButtonRight = 731f;
         private const float HudButtonBottom = 40f;
 
-        private static readonly Color PanelColor = new Color(0.055f, 0.065f, 0.085f, 0.97f);
+        private static readonly Color PanelColor = new Color(0.043f, 0.046f, 0.052f, 1f);
         private static readonly Color TextColor = new Color(0.93f, 0.90f, 0.84f, 1f);
         private static readonly Color CurrentTextColor = new Color(0.95f, 0.92f, 0.87f, 1f);
-        private static readonly Color DimColor = new Color(0.60f, 0.63f, 0.68f, 1f);
+        private static readonly Color HistoryColor = new Color(0.56f, 0.57f, 0.59f, 1f);
+        private static readonly Color DimColor = new Color(0.46f, 0.48f, 0.51f, 1f);
         private static readonly Color GoldColor = new Color(0.91f, 0.77f, 0.42f, 1f);
         private static readonly Color HighlightColor = new Color(1f, 0.85f, 0.47f, 1f);
-        private static readonly Color OrangeColor = new Color(0.95f, 0.44f, 0.27f, 1f);
-        private static readonly Color RuleColor = new Color(0.165f, 0.20f, 0.24f, 1f);
+        private static readonly Color ReplyOrange = new Color(0.86f, 0.36f, 0.20f, 1f);
         private static readonly Color PillColor = new Color(0.082f, 0.106f, 0.133f, 0.98f);
-        private static readonly Color DividerColor = new Color(0.16f, 0.19f, 0.23f, 1f);
+        private static readonly Color DividerColor = new Color(0.14f, 0.15f, 0.17f, 1f);
+        private static readonly Color ScrollTrackColor = new Color(0.15f, 0.16f, 0.18f, 1f);
 
         private struct Chip
         {
@@ -107,13 +106,11 @@ namespace DiscoStudy.Plugin
         private GameObject? _root;
         private RectTransform? _panelRect;
         private Font? _font;
-        private Text? _titleText;
         private Text? _hintText;
         private RectTransform? _viewportRect;
         private RectTransform? _contentRect;
         private Text? _measureText;
         private Text? _placeholderText;
-        private Text? _repliesLabelText;
         private RectTransform? _repliesArea;
         private Text? _repliesPlaceholderText;
         private Text? _cardWordText;
@@ -123,8 +120,10 @@ namespace DiscoStudy.Plugin
         private Text? _statusText;
         private GameObject? _pillGo;
         private RectTransform? _pillRect;
-        private Image? _pillBackground;
         private Text? _pillText;
+        private RectTransform? _scrollTrackRect;
+        private RectTransform? _scrollThumbRect;
+        private GameObject? _scrollTrackGo;
 
         private RectTransform? _hudButtonRect;
         private Image? _hudBackground;
@@ -164,7 +163,6 @@ namespace DiscoStudy.Plugin
 
                 if (Docked)
                 {
-                    // Visible from the start; Update keeps it in sync with the captured dialogue.
                     OpenPanel();
                 }
             }
@@ -202,7 +200,7 @@ namespace DiscoStudy.Plugin
                 if (_root == null)
                 {
                     // The scene teardown took our UI with it (Unity destroys non-persistent objects).
-                    // History is per conversation, in memory: forget it and rebuild the panel fresh.
+                    // History is per conversation, in memory: forget it and rebuild fresh.
                     Plugin.Logger.LogInfo("Study panel UI was lost; rebuilding");
                     DialogueCapture.ResetTranscript();
                     _built = false;
@@ -291,8 +289,8 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
-        /// Store callback scheduler: runs inline on the Unity main thread (so input handlers see
-        /// the updated UI in the same frame) and queues everything posted from background threads.
+        /// Store callback scheduler: runs inline on the Unity main thread and queues everything
+        /// posted from background threads for the next Update.
         /// </summary>
         private void Post(Action action)
         {
@@ -344,8 +342,7 @@ namespace DiscoStudy.Plugin
             canvasGo.AddComponent<GraphicRaycaster>();
 
             // Transparent container without a full-screen blocker, so the game stays playable
-            // beside the panel. The panel image itself (a raycast target) keeps clicks on the
-            // panel out of the game.
+            // beside the panel. The panel strip itself is the only raycast target.
             var rootGo = new GameObject("Root");
             var container = rootGo.AddComponent<Image>();
             container.color = new Color(0f, 0f, 0f, 0f);
@@ -358,36 +355,46 @@ namespace DiscoStudy.Plugin
             rootRect.offsetMax = new Vector2(0f, 0f);
             _root = rootGo;
 
-            // Panel docked to the left side of the screen, vertically centred.
+            // Panel: a full-height strip flush with the left screen edge, like the game's own
+            // dialogue log strip on the right.
             var panelGo = new GameObject("Panel");
             var panelImage = panelGo.AddComponent<Image>();
             panelImage.color = PanelColor;
             panelImage.raycastTarget = true;
             var panel = panelImage.rectTransform;
             panel.SetParent(rootRect, false);
-            panel.anchorMin = new Vector2(0f, 0.5f);
-            panel.anchorMax = new Vector2(0f, 0.5f);
+            panel.anchorMin = new Vector2(0f, 0f);
+            panel.anchorMax = new Vector2(0f, 1f);
             panel.pivot = new Vector2(0f, 0.5f);
-            panel.anchoredPosition = new Vector2(24f, 0f);
-            panel.sizeDelta = new Vector2(PanelWidth, PanelHeight);
+            panel.anchoredPosition = new Vector2(0f, 0f);
+            panel.sizeDelta = new Vector2(PanelWidth, 0f);
             _panelRect = panel;
 
-            _titleText = CreateText(panel, "Title", 32, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
-            _titleText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            TopLeft(_titleText.rectTransform, Pad, 26f, ContentWidth - 220f, 44f);
-            _titleText.text = "Disco Study";
+            // Thin edge line on the panel's right border.
+            var edgeGo = new GameObject("Edge");
+            var edge = edgeGo.AddComponent<Image>();
+            edge.color = DividerColor;
+            edge.raycastTarget = false;
+            var edgeRect = edge.rectTransform;
+            edgeRect.SetParent(panel, false);
+            edgeRect.anchorMin = new Vector2(1f, 0f);
+            edgeRect.anchorMax = new Vector2(1f, 1f);
+            edgeRect.pivot = new Vector2(1f, 0.5f);
+            edgeRect.anchoredPosition = new Vector2(0f, 0f);
+            edgeRect.sizeDelta = new Vector2(1f, 0f);
 
-            _hintText = CreateText(panel, "Hint", 18, DimColor, FontStyle.Normal, TextAnchor.UpperRight);
+            // Small unobtrusive hide hint, top-right (no title, like the game's log).
+            _hintText = CreateText(panel, "Hint", 16, DimColor, FontStyle.Normal, TextAnchor.UpperRight);
             _hintText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var hintRect = _hintText.rectTransform;
             hintRect.anchorMin = new Vector2(1f, 1f);
             hintRect.anchorMax = new Vector2(1f, 1f);
             hintRect.pivot = new Vector2(1f, 1f);
-            hintRect.anchoredPosition = new Vector2(-Pad, -34f);
-            hintRect.sizeDelta = new Vector2(340f, 28f);
-            _hintText.text = ToggleKey + " / Backspace — hide";
+            hintRect.anchoredPosition = new Vector2(-Pad, -16f);
+            hintRect.sizeDelta = new Vector2(160f, 26f);
+            _hintText.text = ToggleKey + " — hide";
 
-            // Transcript viewport (clips the scrolling chat) and its moving content.
+            // Transcript viewport: flexible height from ViewportTopOffset down to ViewportBottomOffset.
             var viewportGo = new GameObject("Viewport");
             var viewportImage = viewportGo.AddComponent<Image>();
             viewportImage.color = new Color(0f, 0f, 0f, 0f);
@@ -395,7 +402,11 @@ namespace DiscoStudy.Plugin
             viewportGo.AddComponent<RectMask2D>();
             _viewportRect = viewportImage.rectTransform;
             _viewportRect.SetParent(panel, false);
-            TopLeft(_viewportRect, Pad, ViewportY, ContentWidth, ViewportHeight);
+            _viewportRect.anchorMin = new Vector2(0f, 0f);
+            _viewportRect.anchorMax = new Vector2(0f, 1f);
+            _viewportRect.pivot = new Vector2(0f, 1f);
+            _viewportRect.offsetMin = new Vector2(Pad, ViewportBottomOffset);
+            _viewportRect.offsetMax = new Vector2(Pad + ContentWidth, -ViewportTopOffset);
 
             var contentGo = new GameObject("Content");
             var contentImage = contentGo.AddComponent<Image>();
@@ -410,55 +421,92 @@ namespace DiscoStudy.Plugin
             TopLeft(_measureText.rectTransform, 0f, 0f, ContentWidth, 1f);
 
             _placeholderText = CreateText(_viewportRect, "Placeholder", 24, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
-            TopLeft(_placeholderText.rectTransform, 0f, 4f, ContentWidth, 80f);
+            TopLeft(_placeholderText.rectTransform, 0f, 4f, ContentWidth - 10f, 80f);
             _placeholderText.text = "No dialogue yet — lines appear here as they are spoken.";
 
-            _repliesLabelText = CreateText(panel, "RepliesLabel", 16, DimColor, FontStyle.Bold, TextAnchor.UpperLeft);
-            _repliesLabelText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            TopLeft(_repliesLabelText.rectTransform, Pad, ReplyLabelY, ContentWidth, 22f);
-            _repliesLabelText.text = "YOUR REPLIES";
+            // Thin scroll indicator on the viewport's right edge (like the game's log).
+            var trackGo = new GameObject("ScrollTrack");
+            var track = trackGo.AddComponent<Image>();
+            track.color = ScrollTrackColor;
+            track.raycastTarget = false;
+            _scrollTrackRect = track.rectTransform;
+            _scrollTrackRect.SetParent(_viewportRect, false);
+            _scrollTrackRect.anchorMin = new Vector2(0f, 0f);
+            _scrollTrackRect.anchorMax = new Vector2(0f, 1f);
+            _scrollTrackRect.pivot = new Vector2(0f, 0.5f);
+            _scrollTrackRect.anchoredPosition = new Vector2(ContentWidth - 1f, -26f);
+            _scrollTrackRect.sizeDelta = new Vector2(1f, -52f);
+            _scrollTrackGo = trackGo;
 
-            _repliesArea = CreateArea(panel, "RepliesArea", Pad, RepliesY, ContentWidth, RepliesHeight);
+            var thumbGo = new GameObject("ScrollThumb");
+            var thumb = thumbGo.AddComponent<Image>();
+            thumb.color = TextColor;
+            thumb.raycastTarget = false;
+            _scrollThumbRect = thumb.rectTransform;
+            _scrollThumbRect.SetParent(_scrollTrackRect, false);
+            _scrollThumbRect.anchorMin = new Vector2(0.5f, 1f);
+            _scrollThumbRect.anchorMax = new Vector2(0.5f, 1f);
+            _scrollThumbRect.pivot = new Vector2(0.5f, 1f);
+            _scrollThumbRect.anchoredPosition = new Vector2(0f, 0f);
+            _scrollThumbRect.sizeDelta = new Vector2(5f, 18f);
+
+            // Replies block, pinned near the bottom of the panel (bottom-anchored).
+            _repliesArea = CreateArea(panel, "RepliesArea", Pad, RepliesBottom, ContentWidth, RepliesHeight, bottom: true);
 
             _repliesPlaceholderText = CreateText(_repliesArea, "RepliesPlaceholder", 22, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
-            TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 60f);
+            TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
             _repliesPlaceholderText.text = "No reply choices on screen.";
 
-            CreateDivider(panel, "Divider2", DividerY);
+            // Card block, under the replies, kept compact so the transcript stays the star.
+            var dividerGo = new GameObject("Divider");
+            var divider = dividerGo.AddComponent<Image>();
+            divider.color = DividerColor;
+            divider.raycastTarget = false;
+            var dividerRect = divider.rectTransform;
+            dividerRect.SetParent(panel, false);
+            BottomLeft(dividerRect, Pad, CardDividerBottom, ContentWidth, 1f);
 
-            _cardWordText = CreateText(panel, "CardWord", 32, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            _cardWordText = CreateText(panel, "CardWord", 30, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
             _cardWordText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            TopLeft(_cardWordText.rectTransform, Pad, CardWordY, ContentWidth - 260f, 42f);
+            var cardWordRect = _cardWordText.rectTransform;
+            cardWordRect.SetParent(panel, false);
+            BottomLeft(cardWordRect, Pad, CardWordBottom, ContentWidth - 250f, 38f);
             _cardWordText.text = string.Empty;
 
-            _cardTagText = CreateText(panel, "CardTag", 16, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
+            _cardTagText = CreateText(panel, "CardTag", 15, GoldColor, FontStyle.Bold, TextAnchor.LowerRight);
             _cardTagText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var tagRect = _cardTagText.rectTransform;
-            tagRect.anchorMin = new Vector2(0f, 1f);
-            tagRect.anchorMax = new Vector2(0f, 1f);
-            tagRect.pivot = new Vector2(0f, 1f);
-            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 260f, -CardTagY);
-            tagRect.sizeDelta = new Vector2(260f, 22f);
+            tagRect.SetParent(panel, false);
+            tagRect.anchorMin = new Vector2(0f, 0f);
+            tagRect.anchorMax = new Vector2(0f, 0f);
+            tagRect.pivot = new Vector2(0f, 0f);
+            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 250f, CardWordBottom + 2f);
+            tagRect.sizeDelta = new Vector2(250f, 22f);
             _cardTagText.text = string.Empty;
 
-            _wordNetText = CreateText(panel, "WordNet", 20, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
-            _wordNetText.lineSpacing = 1.05f;
-            TopLeft(_wordNetText.rectTransform, Pad, WordNetY, ContentWidth, WordNetHeight);
+            _wordNetText = CreateText(panel, "WordNet", 19, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _wordNetText.lineSpacing = 1.02f;
+            var wordNetRect = _wordNetText.rectTransform;
+            wordNetRect.SetParent(panel, false);
+            BottomLeft(wordNetRect, Pad, WordNetBottom, ContentWidth, WordNetHeight);
             _wordNetText.text = string.Empty;
 
-            _llmText = CreateText(panel, "Llm", 20, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
-            _llmText.lineSpacing = 1.05f;
-            TopLeft(_llmText.rectTransform, Pad, LlmY, ContentWidth, LlmHeight);
+            _llmText = CreateText(panel, "Llm", 19, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _llmText.lineSpacing = 1.02f;
+            var llmRect = _llmText.rectTransform;
+            llmRect.SetParent(panel, false);
+            BottomLeft(llmRect, Pad, LlmBottom, ContentWidth, LlmHeight);
             _llmText.text = string.Empty;
 
-            _statusText = CreateText(panel, "Status", 17, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
+            _statusText = CreateText(panel, "Status", 15, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
             _statusText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var statusRect = _statusText.rectTransform;
+            statusRect.SetParent(panel, false);
             statusRect.anchorMin = new Vector2(0f, 0f);
             statusRect.anchorMax = new Vector2(0f, 0f);
             statusRect.pivot = new Vector2(0f, 0f);
-            statusRect.anchoredPosition = new Vector2(Pad, 10f);
-            statusRect.sizeDelta = new Vector2(ContentWidth, 24f);
+            statusRect.anchoredPosition = new Vector2(Pad, StatusBottom);
+            statusRect.sizeDelta = new Vector2(ContentWidth - 10f, 22f);
             _statusText.text = string.Empty;
 
             BuildJumpPill(_viewportRect);
@@ -478,10 +526,9 @@ namespace DiscoStudy.Plugin
             background.raycastTarget = true;
             var rect = background.rectTransform;
             rect.SetParent(viewport, false);
-            TopLeft(rect, ContentWidth - 250f, ViewportHeight - 56f, 240f, 44f);
+            TopLeft(rect, ContentWidth - 240f, 40f, 224f, 42f);
             _pillGo = go;
             _pillRect = rect;
-            _pillBackground = background;
 
             _pillText = CreateText(rect, "PillText", 18, TextColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             _pillText.horizontalOverflow = HorizontalWrapMode.Overflow;
@@ -494,7 +541,7 @@ namespace DiscoStudy.Plugin
             go.SetActive(false);
         }
 
-        private RectTransform CreateArea(Transform parent, string name, float x, float y, float width, float height)
+        private RectTransform CreateArea(Transform parent, string name, float x, float y, float width, float height, bool bottom)
         {
             var go = new GameObject(name);
             var image = go.AddComponent<Image>();
@@ -502,23 +549,22 @@ namespace DiscoStudy.Plugin
             image.raycastTarget = false;
             var rect = image.rectTransform;
             rect.SetParent(parent, false);
-            TopLeft(rect, x, y, width, height);
-            return rect;
-        }
+            if (bottom)
+            {
+                BottomLeft(rect, x, y, width, height);
+            }
+            else
+            {
+                TopLeft(rect, x, y, width, height);
+            }
 
-        private void CreateDivider(Transform parent, string name, float y)
-        {
-            var go = new GameObject(name);
-            var image = go.AddComponent<Image>();
-            image.color = DividerColor;
-            image.raycastTarget = false;
-            var rect = image.rectTransform;
-            rect.SetParent(parent, false);
-            TopLeft(rect, Pad, y, ContentWidth, 2f);
+            return rect;
         }
 
         private Font CreateFont()
         {
+            // Dynamic OS fonts cannot be created through this interop build reliably; the built-in
+            // dynamic font renders Latin and Cyrillic and is used for the whole panel.
             Font? font = null;
             try
             {
@@ -563,6 +609,16 @@ namespace DiscoStudy.Plugin
             rect.anchorMax = new Vector2(0f, 1f);
             rect.pivot = new Vector2(0f, 1f);
             rect.anchoredPosition = new Vector2(x, -y);
+            rect.sizeDelta = new Vector2(width, height);
+            return rect;
+        }
+
+        private static RectTransform BottomLeft(RectTransform rect, float x, float bottom, float width, float height)
+        {
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(0f, 0f);
+            rect.pivot = new Vector2(0f, 0f);
+            rect.anchoredPosition = new Vector2(x, bottom);
             rect.sizeDelta = new Vector2(width, height);
             return rect;
         }
@@ -653,12 +709,6 @@ namespace DiscoStudy.Plugin
                 RebuildReplies(state.Options);
             }
 
-            _titleText!.text = state.Line != null && !string.IsNullOrEmpty(state.Line.Speaker)
-                ? "Disco Study · " + state.Line.Speaker
-                : "Disco Study";
-
-            _repliesLabelText!.text = state.Options.Count > 0 ? "YOUR REPLIES · " + state.Options.Count : "YOUR REPLIES";
-
             RenderCard(state);
 
             var showPill = !state.Follow;
@@ -713,15 +763,29 @@ namespace DiscoStudy.Plugin
         {
             for (var i = 0; i < _chips.Count; i++)
             {
-                _chips[i].Label.color = i == _hovered ? HighlightColor : TextColor;
+                _chips[i].Label.color = i == _hovered ? HighlightColor : ReplyOrange;
             }
 
             var card = state.Card;
+            var newestSeq = state.Transcript.Count > 0 ? state.Transcript[state.Transcript.Count - 1].Seq : -1;
             for (var i = 0; i < _tChips.Count; i++)
             {
                 var chip = _tChips[i];
-                var active = card != null && chip.Word == card.Word && StudyReducer.SameLine(chip.Line, card.Line);
-                chip.Label.color = i == _tHovered ? HighlightColor : (active ? GoldColor : TextColor);
+                Color color;
+                if (i == _tHovered)
+                {
+                    color = HighlightColor;
+                }
+                else if (card != null && chip.Word == card.Word && StudyReducer.SameLine(chip.Line, card.Line))
+                {
+                    color = GoldColor;
+                }
+                else
+                {
+                    color = chip.Seq == newestSeq ? CurrentTextColor : HistoryColor;
+                }
+
+                chip.Label.color = color;
             }
         }
 
@@ -758,14 +822,14 @@ namespace DiscoStudy.Plugin
                 var line = options[i];
                 var x = 0f;
 
-                // "1." marker, not clickable.
-                var marker = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, OrangeColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                // "1." marker in cream, like the game's numbered reply list.
+                var marker = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
                 marker.horizontalOverflow = HorizontalWrapMode.Overflow;
                 marker.text = (i + 1) + ".";
                 var markerWidth = marker.preferredWidth;
                 TopLeft(marker.rectTransform, x, y, markerWidth + 2f, lineHeight);
                 _chipObjects.Add(marker.gameObject);
-                x += markerWidth + 10f;
+                x += markerWidth + 12f;
 
                 foreach (var token in DialogueTokenizer.Tokenize(line.Text))
                 {
@@ -775,7 +839,7 @@ namespace DiscoStudy.Plugin
                         continue;
                     }
 
-                    var label = CreateText(_repliesArea!, "ReplyTok", ReplyFontSize, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                    var label = CreateText(_repliesArea!, "ReplyTok", ReplyFontSize, ReplyOrange, FontStyle.Normal, TextAnchor.UpperLeft);
                     label.horizontalOverflow = HorizontalWrapMode.Overflow;
                     label.text = token.Text;
                     var width = label.preferredWidth;
@@ -820,31 +884,31 @@ namespace DiscoStudy.Plugin
             return width;
         }
 
-        private static int TokenFontSize(bool newest) => newest ? CurrentFontSize : HistoryFontSize;
-
-        private static float TokenLineHeight(bool newest) => newest ? CurrentLineHeight : HistoryLineHeight;
-
-        private static bool IsGrouped(IReadOnlyList<TranscriptEntry> entries, int index)
+        private static string EntryPrefix(TranscriptEntry entry)
         {
-            if (index <= 0)
-            {
-                return false;
-            }
-
-            var current = entries[index];
-            var previous = entries[index - 1];
-            return current.Kind != TranscriptEntryKind.You &&
-                   previous.Kind != TranscriptEntryKind.You &&
-                   current.Line.Speaker == previous.Line.Speaker;
+            var speaker = entry.Line.Speaker.Length > 0 ? entry.Line.Speaker.ToUpperInvariant() : "???";
+            return speaker + " — ";
         }
 
-        private float MeasureEntryHeight(TranscriptEntry entry, bool newest, bool grouped)
+        private float MeasureEntryHeight(TranscriptEntry entry, bool newest)
         {
-            var size = TokenFontSize(newest);
-            var lineHeight = TokenLineHeight(newest);
-            var header = grouped ? 0f : 22f;
+            var size = newest ? CurrentFontSize : HistoryFontSize;
+            var lineHeight = newest ? CurrentLineHeight : HistoryLineHeight;
             var lines = 1;
             var x = 0f;
+
+            // Speaker prefix ("KIM KITSURAGI — ") is one unbreakable piece at the start of the line.
+            var prefixWidth = MeasureWidth(EntryPrefix(entry), size);
+            if (prefixWidth > ContentWidth)
+            {
+                lines += (int)(prefixWidth / ContentWidth);
+                x = prefixWidth % ContentWidth;
+            }
+            else
+            {
+                x = prefixWidth;
+            }
+
             foreach (var token in DialogueTokenizer.Tokenize(entry.Line.Text))
             {
                 if (token.Kind == TokenKind.Whitespace)
@@ -863,7 +927,7 @@ namespace DiscoStudy.Plugin
                 x += width;
             }
 
-            return header + (lines * lineHeight);
+            return (lines * lineHeight) + EntryGap;
         }
 
         private void ClearTranscriptObjects()
@@ -886,8 +950,15 @@ namespace DiscoStudy.Plugin
             ClearTranscriptObjects();
             _tHovered = -1;
 
+            var viewportHeight = _viewportRect!.rect.height;
             var entries = state.Transcript;
             var count = entries.Count;
+
+            if (_pillRect != null)
+            {
+                TopLeft(_pillRect, ContentWidth - 240f, Mathf.Max(8f, viewportHeight - 52f), 224f, 42f);
+            }
+
             if (count == 0)
             {
                 _placeholderText!.gameObject.SetActive(true);
@@ -895,6 +966,7 @@ namespace DiscoStudy.Plugin
                 _contentRect.anchoredPosition = Vector2.zero;
                 _maxScroll = 0f;
                 _scrollPos = 0f;
+                UpdateScrollbar(viewportHeight);
                 return;
             }
 
@@ -905,21 +977,14 @@ namespace DiscoStudy.Plugin
             var y = 0f;
             for (var i = 0; i < count; i++)
             {
-                var grouped = IsGrouped(entries, i);
-                if (i > 0)
-                {
-                    y += grouped ? 10f : 20f;
-                }
-
-                var newest = i == count - 1;
-                var height = MeasureEntryHeight(entries[i], newest, grouped);
+                var height = MeasureEntryHeight(entries[i], i == count - 1);
                 tops[i] = y;
                 heights[i] = height;
                 y += height;
             }
 
             var total = y;
-            _maxScroll = Math.Max(0f, total - ViewportHeight);
+            _maxScroll = Math.Max(0f, total - viewportHeight);
             if (float.IsNaN(_scrollPos) || _scrollPos > _maxScroll)
             {
                 _scrollPos = _maxScroll; // includes the float.MaxValue "follow" sentinel
@@ -929,7 +994,7 @@ namespace DiscoStudy.Plugin
             _contentRect.anchoredPosition = new Vector2(0f, _scrollPos);
 
             var viewTop = _scrollPos;
-            var viewBottom = _scrollPos + ViewportHeight;
+            var viewBottom = _scrollPos + viewportHeight;
             for (var i = 0; i < count; i++)
             {
                 if (tops[i] + heights[i] < viewTop - EntryBuffer)
@@ -944,41 +1009,65 @@ namespace DiscoStudy.Plugin
 
                 BuildEntryView(entries, i, tops[i]);
             }
+
+            UpdateScrollbar(viewportHeight);
+        }
+
+        private void UpdateScrollbar(float viewportHeight)
+        {
+            if (_scrollTrackGo == null || _scrollThumbRect == null)
+            {
+                return;
+            }
+
+            var hasOverflow = _maxScroll > 1f;
+            if (_scrollTrackGo.activeSelf != hasOverflow)
+            {
+                _scrollTrackGo.SetActive(hasOverflow);
+            }
+
+            if (!hasOverflow)
+            {
+                return;
+            }
+
+            var trackHeight = Mathf.Max(1f, viewportHeight - 52f);
+            var thumbHeight = Mathf.Clamp(trackHeight * (viewportHeight / (viewportHeight + _maxScroll)), 18f, trackHeight);
+            var progress = _maxScroll > 0f ? Mathf.Clamp01(_scrollPos / _maxScroll) : 1f;
+            _scrollThumbRect.sizeDelta = new Vector2(5f, thumbHeight);
+            _scrollThumbRect.anchoredPosition = new Vector2(0f, -progress * (trackHeight - thumbHeight));
         }
 
         private void BuildEntryView(IReadOnlyList<TranscriptEntry> entries, int index, float top)
         {
             var entry = entries[index];
             var newest = index == entries.Count - 1;
-            var grouped = IsGrouped(entries, index);
-            var isYou = entry.Kind == TranscriptEntryKind.You;
-            var size = TokenFontSize(newest);
-            var lineHeight = TokenLineHeight(newest);
-            var color = newest ? CurrentTextColor : TextColor;
+            var size = newest ? CurrentFontSize : HistoryFontSize;
+            var lineHeight = newest ? CurrentLineHeight : HistoryLineHeight;
+            var color = newest ? CurrentTextColor : HistoryColor;
             var y = top;
 
-            if (isYou && index > 0)
-            {
-                AddRule(top - 11f);
-            }
-
-            if (!grouped)
-            {
-                var eyebrow = CreateText(_contentRect!, "Speaker", 16, isYou ? OrangeColor : TextColor, FontStyle.Bold, TextAnchor.UpperLeft);
-                eyebrow.horizontalOverflow = HorizontalWrapMode.Overflow;
-                eyebrow.text = entry.Line.Speaker.Length > 0 ? entry.Line.Speaker.ToUpperInvariant() : "???";
-                TopLeft(eyebrow.rectTransform, 0f, y, ContentWidth - 90f, 22f);
-                _tObjects.Add(eyebrow.gameObject);
-
-                var time = CreateText(_contentRect!, "Time", 14, DimColor, FontStyle.Normal, TextAnchor.UpperRight);
-                time.horizontalOverflow = HorizontalWrapMode.Overflow;
-                time.text = entry.CapturedAtLocal.ToString("HH:mm", CultureInfo.InvariantCulture);
-                TopLeft(time.rectTransform, ContentWidth - 80f, y + 3f, 80f, 20f);
-                _tObjects.Add(time.gameObject);
-                y += 22f;
-            }
-
+            // Speaker prefix, bold caps, inline like "KIM KITSURAGI — ".
+            var prefix = CreateText(_contentRect!, "Speaker", size, color, FontStyle.Bold, TextAnchor.UpperLeft);
+            prefix.horizontalOverflow = HorizontalWrapMode.Overflow;
+            prefix.text = EntryPrefix(entry);
+            var prefixWidth = MeasureWidth(prefix.text, size);
             var x = 0f;
+            if (prefixWidth > ContentWidth)
+            {
+                var wraps = (int)(prefixWidth / ContentWidth);
+                y += wraps * lineHeight;
+                x = prefixWidth % ContentWidth;
+                TopLeft(prefix.rectTransform, 0f, y, ContentWidth, lineHeight);
+            }
+            else
+            {
+                TopLeft(prefix.rectTransform, 0f, y, prefixWidth + 4f, lineHeight);
+                x = prefixWidth;
+            }
+
+            _tObjects.Add(prefix.gameObject);
+
             foreach (var token in DialogueTokenizer.Tokenize(entry.Line.Text))
             {
                 if (token.Kind == TokenKind.Whitespace)
@@ -1019,18 +1108,6 @@ namespace DiscoStudy.Plugin
             }
         }
 
-        private void AddRule(float y)
-        {
-            var go = new GameObject("Rule");
-            var image = go.AddComponent<Image>();
-            image.color = RuleColor;
-            image.raycastTarget = false;
-            var rect = image.rectTransform;
-            rect.SetParent(_contentRect!, false);
-            TopLeft(rect, 0f, y, ContentWidth, 1f);
-            _tObjects.Add(go);
-        }
-
         // ------------------------------------------------------------------ pointer and keys
 
         private void UpdatePointerAndKeys()
@@ -1038,7 +1115,7 @@ namespace DiscoStudy.Plugin
             var state = _store!.State;
             var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
 
-            // Header hint ("H / Backspace — hide") is clickable.
+            // Hide hint ("H — hide") is clickable.
             if (_hintText != null)
             {
                 var hintOver = RectTransformUtility.RectangleContainsScreenPoint(_hintText.rectTransform, mouse, null);
@@ -1130,6 +1207,7 @@ namespace DiscoStudy.Plugin
             var overPanel = _panelRect != null && RectTransformUtility.RectangleContainsScreenPoint(_panelRect, mouse, null);
             if (overPanel || state.Card != null)
             {
+                var page = Mathf.Max(60f, (_viewportRect != null ? _viewportRect.rect.height : 300f) - 70f);
                 if (Input.GetKeyDown(KeyCode.UpArrow))
                 {
                     ScrollBy(-HistoryLineHeight);
@@ -1140,11 +1218,11 @@ namespace DiscoStudy.Plugin
                 }
                 else if (Input.GetKeyDown(KeyCode.PageUp))
                 {
-                    ScrollBy(-(ViewportHeight - 80f));
+                    ScrollBy(-page);
                 }
                 else if (Input.GetKeyDown(KeyCode.PageDown))
                 {
-                    ScrollBy(ViewportHeight - 80f);
+                    ScrollBy(page);
                 }
                 else if (Input.GetKeyDown(KeyCode.Home))
                 {

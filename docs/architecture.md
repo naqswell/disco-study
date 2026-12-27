@@ -142,8 +142,13 @@ game shows dialogue line
   word card. The full-screen dim image has `raycastTarget` on, so clicks on the panel do not reach
   the game dialogue.
 - **Chat transcript in the left dock** (`docs/ux/chat-history-panel.md`): the panel is a
-  scrolling chat of the current conversation (NPC lines, skill voices, orange `YOU` replies),
-  newest at the bottom, with the reply options pinned under it.
+  full-height near-black strip flush with the left screen edge, laid out like the game's own
+  dialogue log: each entry reads inline as `SPEAKER — "line"` (bold caps speaker prefix), past
+  entries are dim grey, the newest entry is bright and larger (30/42 vs 26/36), the player's
+  replies are the numbered orange list under the log, and a thin scroll-track + thumb sits on
+  the log's right edge. There is no title or section labels (only a small clickable `H — hide`
+  hint top-right). The lookup card opens as a compact block under the replies. Chips inside
+  every entry stay tappable (gold when active).
   - `DialogueTranscript` (Core) is the append-only history: per-conversation reset, dedupe of
     the two capture hooks (blank ignored; same key as last entry + same text duplicate; same
     key + different text updates in place; same key among last 2 duplicate; same key further
