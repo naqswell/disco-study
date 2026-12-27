@@ -71,14 +71,15 @@ namespace DiscoStudy.Plugin
             // Offline dictionary and LLM cache live beside the plugin, never in the repository.
             var pluginDir = Path.Combine(Paths.PluginPath, "DiscoStudy");
             var wordNetPath = Path.Combine(pluginDir, "data", "wordnet-en.tsv");
+            WordNetDictionary? dictionary = null;
             if (File.Exists(wordNetPath))
             {
                 try
                 {
                     var started = DateTime.UtcNow;
-                    StudyPanelBehaviour.Dictionary = WordNetDictionary.LoadFile(wordNetPath);
-                    Logger.LogInfo($"WordNet loaded: {StudyPanelBehaviour.Dictionary.SenseCount} senses, " +
-                                   $"{StudyPanelBehaviour.Dictionary.LemmaCount} lemmas in {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms");
+                    dictionary = WordNetDictionary.LoadFile(wordNetPath);
+                    Logger.LogInfo($"WordNet loaded: {dictionary.SenseCount} senses, " +
+                                   $"{dictionary.LemmaCount} lemmas in {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms");
                 }
                 catch (Exception e)
                 {
@@ -90,7 +91,7 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("WordNet data not found at " + wordNetPath + " (build it with tools/wordnet/build_wordnet.py)");
             }
 
-            StudyPanelBehaviour.Settings = new LlmSettings
+            var settings = new LlmSettings
             {
                 BaseUrl = baseUrl.Value,
                 ApiKey = apiKey.Value,
@@ -98,22 +99,28 @@ namespace DiscoStudy.Plugin
                 TargetLanguage = targetLanguage.Value,
                 LearnerLevel = learnerLevel.Value,
             };
+            ExplanationCache? cache = null;
             try
             {
-                StudyPanelBehaviour.Cache = new ExplanationCache(Path.Combine(pluginDir, "cache"));
+                cache = new ExplanationCache(Path.Combine(pluginDir, "cache"));
             }
             catch (Exception e)
             {
                 Logger.LogWarning("Could not open explanation cache: " + e.Message);
             }
 
-            StudyPanelBehaviour.Client = new OpenAiCompatibleClient(StudyPanelBehaviour.Settings);
+            StudyPanelBehaviour.Dependencies = new StudyDependencies(
+                settings,
+                dictionary,
+                cache,
+                new OpenAiCompatibleClient(settings),
+                "BepInEx/config/" + Guid + ".cfg");
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;
 
-            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, targetLanguage={StudyPanelBehaviour.Settings.TargetLanguage}, " +
-                           $"llm={(StudyPanelBehaviour.Settings.IsConfigured ? StudyPanelBehaviour.Settings.Model : "not configured (offline only)")}");
+            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, targetLanguage={settings.TargetLanguage}, " +
+                           $"llm={(settings.IsConfigured ? settings.Model : "not configured (offline only)")}");
 
             ClassInjector.RegisterTypeInIl2Cpp<StudyPanelBehaviour>();
             AddComponent<StudyPanelBehaviour>();

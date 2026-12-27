@@ -39,7 +39,7 @@ namespace DiscoStudy.Core
     }
 
     /// <summary>Minimal client for the OpenAI /chat/completions format (OpenAI, OpenRouter, Ollama, ...).</summary>
-    public sealed class OpenAiCompatibleClient : IDisposable
+    public sealed class OpenAiCompatibleClient : IExplainer, IDisposable
     {
         private readonly LlmSettings _settings;
         private readonly HttpClient _http;

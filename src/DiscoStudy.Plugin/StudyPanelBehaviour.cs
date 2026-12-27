@@ -1,7 +1,7 @@
 using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
-using System.Threading.Tasks;
+using System.Threading;
 using DiscoStudy.Core;
 using UnityEngine;
 using UnityEngine.UI;
@@ -9,11 +9,12 @@ using UnityEngine.UI;
 namespace DiscoStudy.Plugin
 {
     /// <summary>
-    /// The in-game study panel. A hotkey (default H) opens it over the dialogue: the current
-    /// line and the player's own reply options are shown as tappable words, and clicking a
-    /// word shows its WordNet senses plus an LLM card (meaning in this line, plain-English
-    /// rephrase, translation into the target language). The toggle key or Backspace closes it
-    /// (Esc stays the game's pause key). All UI is built at runtime with Unity UI.
+    /// The in-game study panel, as a thin view over <see cref="StudyStore"/>. A hotkey
+    /// (default H) opens it over the dialogue: the current line and the player's own reply
+    /// options are shown as tappable words, and clicking a word shows its WordNet senses plus
+    /// an LLM card (meaning in this line, plain-English rephrase, translation into the target
+    /// language). The toggle key or Backspace closes it (Esc stays the game's pause key).
+    /// All UI is built at runtime with Unity UI; all logic lives in the store.
     /// </summary>
     public sealed class StudyPanelBehaviour : MonoBehaviour
     {
@@ -33,7 +34,6 @@ namespace DiscoStudy.Plugin
         private const float ReplyAreaHeight = 206f;
         private const int ReplyFontSize = 25;
         private const float ReplyLineHeight = 36f;
-        private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
 
         private static readonly Color PanelColor = new Color(0.055f, 0.065f, 0.085f, 0.97f);
@@ -50,21 +50,22 @@ namespace DiscoStudy.Plugin
             public string Word;
 
             /// <summary>The line this word belongs to (NPC line, or a "You" reply option).</summary>
-            public CapturedLine Line;
+            public DialogueLine Line;
         }
 
         // Filled once by Plugin.Load before the first frame.
         internal static KeyCode ToggleKey = KeyCode.H;
-        internal static WordNetDictionary? Dictionary;
-        internal static LlmSettings Settings = new LlmSettings();
-        internal static ExplanationCache? Cache;
-        internal static OpenAiCompatibleClient? Client;
+        internal static StudyDependencies? Dependencies;
 
         private readonly List<Chip> _chips = new List<Chip>();
         private readonly List<GameObject> _chipObjects = new List<GameObject>();
         private readonly ConcurrentQueue<Action> _pending = new ConcurrentQueue<Action>();
 
         private static GameObject? _canvas;
+        private StudyStore? _store;
+        private IDisposable? _stateSubscription;
+        private IDisposable? _labelSubscription;
+        private int _mainThreadId;
         private GameObject? _root;
         private Font? _font;
         private Text? _titleText;
@@ -79,11 +80,10 @@ namespace DiscoStudy.Plugin
         private Text? _statusText;
 
         private bool _built;
-        private bool _isOpen;
         private int _hovered = -1;
-        private int _requestId;
         private int _pollCounter;
-        private CapturedLine? _line;
+        private DialogueLine? _renderedLine;
+        private IReadOnlyList<DialogueLine>? _renderedOptions;
         private int _errorCount;
         private bool _updateLogged;
 
@@ -91,12 +91,30 @@ namespace DiscoStudy.Plugin
         {
             try
             {
+                _mainThreadId = Thread.CurrentThread.ManagedThreadId;
                 Build();
+
+                if (Dependencies == null)
+                {
+                    Plugin.Logger.LogError("Study panel dependencies were not initialised");
+                    return;
+                }
+
+                _store = new StudyStore(Dependencies, Post);
+                _stateSubscription = _store.Observe(Render);
+                _labelSubscription = _store.ObserveLabels(label => Plugin.Logger.LogInfo(label.Message));
             }
             catch (Exception e)
             {
                 Plugin.Logger.LogError("Study panel build failed: " + e);
             }
+        }
+
+        private void OnDestroy()
+        {
+            _stateSubscription?.Dispose();
+            _labelSubscription?.Dispose();
+            _store?.Dispose();
         }
 
         private void Update()
@@ -122,6 +140,10 @@ namespace DiscoStudy.Plugin
                     Plugin.Logger.LogInfo("Study panel UI was lost; rebuilding");
                     _built = false;
                     Build();
+                    if (_store != null)
+                    {
+                        Render(_store.State);
+                    }
                 }
 
                 if (!_updateLogged)
@@ -130,21 +152,25 @@ namespace DiscoStudy.Plugin
                     Plugin.Logger.LogInfo("Study panel update loop is running");
                 }
 
-                var toggleDown = Input.GetKeyDown(ToggleKey);
-                if (toggleDown)
+                if (_store == null)
+                {
+                    return;
+                }
+
+                if (Input.GetKeyDown(ToggleKey))
                 {
                     Plugin.Logger.LogInfo("Study hotkey pressed (" + ToggleKey + ")");
-                    if (_isOpen)
+                    if (_store.State.IsOpen)
                     {
-                        Close();
+                        _store.Dispatch(StudyIntent.Close.Instance);
                     }
                     else
                     {
-                        Open();
+                        OpenPanel();
                     }
                 }
 
-                if (!_isOpen)
+                if (!_store.State.IsOpen)
                 {
                     return;
                 }
@@ -153,7 +179,7 @@ namespace DiscoStudy.Plugin
                 // the toggle key again or Backspace.
                 if (Input.GetKeyDown(KeyCode.Backspace))
                 {
-                    Close();
+                    _store.Dispatch(StudyIntent.Close.Instance);
                     return;
                 }
 
@@ -180,6 +206,22 @@ namespace DiscoStudy.Plugin
                 {
                     Plugin.Logger.LogWarning("Study panel callback failed: " + e.Message);
                 }
+            }
+        }
+
+        /// <summary>
+        /// Store callback scheduler: runs inline on the Unity main thread (so input handlers see
+        /// the updated UI in the same frame) and queues everything posted from background threads.
+        /// </summary>
+        private void Post(Action action)
+        {
+            if (Thread.CurrentThread.ManagedThreadId == _mainThreadId)
+            {
+                action();
+            }
+            else
+            {
+                _pending.Enqueue(action);
             }
         }
 
@@ -307,6 +349,9 @@ namespace DiscoStudy.Plugin
 
             _root.SetActive(false);
             _built = true;
+            _hovered = -1;
+            _renderedLine = null;
+            _renderedOptions = null;
             Plugin.Logger.LogInfo("Study panel UI built (hotkey " + ToggleKey + ")");
         }
 
@@ -383,73 +428,91 @@ namespace DiscoStudy.Plugin
             return rect;
         }
 
-        // ------------------------------------------------------------------ open / close
+        // ------------------------------------------------------------------ state -> UI
 
-        private void Open()
+        private void OpenPanel()
+        {
+            DialogueCapture.PollOptions();
+            var current = DialogueCapture.Current;
+            var captured = DialogueCapture.Options;
+            var options = new DialogueLine[captured.Length];
+            for (var i = 0; i < captured.Length; i++)
+            {
+                var option = captured[i].AsLine();
+                options[i] = new DialogueLine(option.Speaker, option.Text, option.ConversationId, option.EntryId);
+            }
+
+            _store!.Dispatch(new StudyIntent.Open(ToDialogueLine(current), options));
+        }
+
+        private static DialogueLine? ToDialogueLine(CapturedLine? line)
+        {
+            return line == null ? null : new DialogueLine(line.Speaker, line.Text, line.ConversationId, line.EntryId);
+        }
+
+        private void Render(StudyState state)
         {
             if (!_built || _root == null)
             {
                 return;
             }
 
-            DialogueCapture.PollOptions();
-            _line = DialogueCapture.Current;
-            var options = DialogueCapture.Options;
-
-            ClearCard();
-            ClearChips();
-
-            if (_line == null || string.IsNullOrWhiteSpace(_line.Text))
+            if (_root.activeSelf != state.IsOpen)
             {
-                _placeholderText!.gameObject.SetActive(true);
+                _root.SetActive(state.IsOpen);
+            }
+
+            if (!state.IsOpen)
+            {
+                _hovered = -1;
+            }
+
+            if (!ReferenceEquals(_renderedLine, state.Line) || !ReferenceEquals(_renderedOptions, state.Options))
+            {
+                _renderedLine = state.Line;
+                _renderedOptions = state.Options;
+                _hovered = -1;
+                ClearChips();
+
+                if (state.Line == null || string.IsNullOrWhiteSpace(state.Line.Text))
+                {
+                    _placeholderText!.gameObject.SetActive(true);
+                }
+                else
+                {
+                    _placeholderText!.gameObject.SetActive(false);
+                    BuildLine(state.Line);
+                }
+
+                if (state.Options.Count == 0)
+                {
+                    _repliesPlaceholderText!.gameObject.SetActive(true);
+                }
+                else
+                {
+                    _repliesPlaceholderText!.gameObject.SetActive(false);
+                    BuildReplies(state.Options);
+                }
+
+                _titleText!.text = StudyFormat.Title(state);
+            }
+
+            if (state.Card == null)
+            {
+                _cardWordText!.text = string.Empty;
+                _wordNetText!.text = string.Empty;
+                _llmText!.text = string.Empty;
+                _statusText!.text = string.Empty;
             }
             else
             {
-                _placeholderText!.gameObject.SetActive(false);
-                BuildLine(_line);
+                var card = state.Card;
+                var dependencies = Dependencies!;
+                _cardWordText!.text = StudyFormat.CardWord(card);
+                _wordNetText!.text = StudyFormat.WordNet(card);
+                _llmText!.text = StudyFormat.Llm(card.Llm, dependencies.Settings.TargetLanguage, dependencies.ConfigFilePath);
+                _statusText!.text = StudyFormat.Status(card.Llm);
             }
-
-            if (options.Length == 0)
-            {
-                _repliesPlaceholderText!.gameObject.SetActive(true);
-            }
-            else
-            {
-                _repliesPlaceholderText!.gameObject.SetActive(false);
-                BuildReplies(options);
-            }
-
-            _titleText!.text = _line != null && !string.IsNullOrEmpty(_line.Speaker)
-                ? "Disco Study · " + _line.Speaker
-                : "Disco Study";
-
-            _root.SetActive(true);
-            _isOpen = true;
-            _hovered = -1;
-            Plugin.Logger.LogInfo(_line == null
-                ? $"Panel opened (no line captured yet, replies={options.Length})"
-                : $"Panel opened for line {_line.Key} (\"{Clip(_line.Text, 80)}\", replies={options.Length})");
-        }
-
-        private void Close()
-        {
-            if (_root != null)
-            {
-                _root.SetActive(false);
-            }
-
-            _isOpen = false;
-            _hovered = -1;
-            _requestId++;
-            Plugin.Logger.LogInfo("Panel closed");
-        }
-
-        private void ClearCard()
-        {
-            _cardWordText!.text = string.Empty;
-            _wordNetText!.text = string.Empty;
-            _llmText!.text = string.Empty;
-            _statusText!.text = string.Empty;
         }
 
         // ------------------------------------------------------------------ line layout
@@ -468,7 +531,7 @@ namespace DiscoStudy.Plugin
             _chips.Clear();
         }
 
-        private void BuildLine(CapturedLine line)
+        private void BuildLine(DialogueLine line)
         {
             const float spaceWidth = LineFontSize * 0.30f;
             const float maxWidth = ContentWidth;
@@ -508,16 +571,16 @@ namespace DiscoStudy.Plugin
             }
         }
 
-        private void BuildReplies(CapturedOption[] options)
+        private void BuildReplies(IReadOnlyList<DialogueLine> options)
         {
             const float spaceWidth = ReplyFontSize * 0.30f;
             const float maxWidth = ContentWidth;
             const float lineHeight = ReplyLineHeight;
             var y = 0f;
 
-            for (var i = 0; i < options.Length; i++)
+            for (var i = 0; i < options.Count; i++)
             {
-                var line = options[i].AsLine();
+                var line = options[i];
                 var x = 0f;
 
                 // "1." marker, not clickable.
@@ -591,162 +654,9 @@ namespace DiscoStudy.Plugin
 
             if (hover >= 0 && Input.GetMouseButtonDown(0))
             {
-                OnWordClicked(_chips[hover]);
+                var chip = _chips[hover];
+                _store!.Dispatch(new StudyIntent.WordTapped(chip.Line, chip.Word));
             }
-        }
-
-        // ------------------------------------------------------------------ lookup
-
-        private void OnWordClicked(Chip chip)
-        {
-            var line = chip.Line;
-            var word = chip.Word;
-            if (line == null || string.IsNullOrEmpty(word))
-            {
-                return;
-            }
-
-            _requestId++;
-            Plugin.Logger.LogInfo($"Word clicked: \"{word}\" in {line.Key} ({line.Speaker}: \"{Clip(line.Text, 60)}\")");
-
-            // 1. Offline WordNet senses.
-            var normalized = WordForms.Normalize(word);
-            IReadOnlyList<WordNetSense> senses = Array.Empty<WordNetSense>();
-            var lemma = normalized;
-            if (Dictionary == null)
-            {
-                _wordNetText!.text = "WordNet data is not loaded. Put wordnet-en.tsv into BepInEx/plugins/DiscoStudy/data/.";
-            }
-            else
-            {
-                senses = Dictionary.Find(word);
-                foreach (var candidate in Dictionary.ExpandCandidates(word))
-                {
-                    if (Dictionary.Lookup(candidate).Count > 0)
-                    {
-                        lemma = candidate;
-                        break;
-                    }
-                }
-
-                _wordNetText!.text = FormatSenses(word, senses);
-                Plugin.Logger.LogInfo($"WordNet: {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\"");
-            }
-
-            _cardWordText!.text = lemma.Length > 0 && lemma != normalized
-                ? word + "  →  " + lemma
-                : word;
-
-            // 2. LLM card, cached per (language, model, line, word).
-            if (Cache == null || Client == null)
-            {
-                _llmText!.text = "LLM client is not initialised.";
-                _statusText!.text = string.Empty;
-                return;
-            }
-
-            var key = ExplanationCache.BuildKey(Settings.TargetLanguage, Settings.Model, line.Key, word);
-            if (Cache.TryGet(key, out var cached))
-            {
-                ShowExplanation(cached, fromCache: true);
-                return;
-            }
-
-            if (!Settings.IsConfigured)
-            {
-                _llmText!.text =
-                    "LLM is not configured. Set Llm.ApiKey (and BaseUrl / Model if needed) in " +
-                    "BepInEx/config/" + Plugin.Guid + ".cfg to get the meaning in this line, a plain-English rephrase and a translation into " +
-                    Settings.TargetLanguage + ".";
-                _statusText!.text = "Offline: WordNet only";
-                return;
-            }
-
-            _llmText!.text = "Asking the LLM…";
-            _statusText!.text = "LLM request…";
-            var requestId = _requestId;
-            var speaker = line.Speaker;
-            var lineText = line.Text;
-            var wordForRequest = word;
-
-            Task.Run(async () =>
-            {
-                try
-                {
-                    var answer = await Client.ExplainAsync(speaker, lineText, wordForRequest).ConfigureAwait(false);
-                    Cache.Set(key, answer);
-                    _pending.Enqueue(() =>
-                    {
-                        if (requestId == _requestId && _isOpen)
-                        {
-                            ShowExplanation(answer, fromCache: false);
-                        }
-                    });
-                }
-                catch (Exception e)
-                {
-                    var message = e.Message;
-                    _pending.Enqueue(() =>
-                    {
-                        if (requestId == _requestId && _isOpen)
-                        {
-                            _llmText!.text = "LLM error: " + message;
-                            _statusText!.text = "LLM error";
-                        }
-                    });
-                }
-            });
-        }
-
-        private static string FormatSenses(string word, IReadOnlyList<WordNetSense> senses)
-        {
-            if (senses.Count == 0)
-            {
-                return "WordNet: no entry for \"" + word + "\".";
-            }
-
-            var lines = new List<string>();
-            var shown = 0;
-            foreach (var sense in senses)
-            {
-                if (shown >= MaxSensesShown)
-                {
-                    break;
-                }
-
-                var line = (shown + 1) + ". (" + sense.PartOfSpeech + ") " + sense.Gloss;
-                if (sense.Synonyms.Count > 0)
-                {
-                    line += "  [syn: " + string.Join(", ", sense.Synonyms) + "]";
-                }
-
-                lines.Add(line);
-                shown++;
-            }
-
-            return string.Join("\n", lines);
-        }
-
-        private void ShowExplanation(LlmExplanation explanation, bool fromCache)
-        {
-            var language = Settings.TargetLanguage;
-            _llmText!.text =
-                "MEANING IN " + language.ToUpperInvariant() + ":\n" + explanation.MeaningHere + "\n\n" +
-                "PLAIN ENGLISH:\n" + explanation.Rephrase + "\n\n" +
-                "TRANSLATION (" + language.ToUpperInvariant() + "):\n" + explanation.Translation;
-            _statusText!.text = fromCache ? "LLM answer (cache)" : "LLM answer";
-            Plugin.Logger.LogInfo($"LLM card shown (cache={fromCache}, language={language}): " +
-                                  $"meaning=\"{Clip(explanation.MeaningHere, 60)}\" rephrase=\"{Clip(explanation.Rephrase, 60)}\" translation=\"{Clip(explanation.Translation, 60)}\"");
-        }
-
-        private static string Clip(string value, int max)
-        {
-            if (string.IsNullOrEmpty(value))
-            {
-                return string.Empty;
-            }
-
-            return value.Length <= max ? value : value.Substring(0, max) + "…";
         }
     }
 }

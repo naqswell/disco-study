@@ -40,10 +40,24 @@ scripts/                   install-macos.sh, install-windows.ps1
 
 Pure logic with no game references so it builds and is unit-tested in CI:
 
+- MVI layer (`Mvi/Store.cs`) — generic `Store<TState, TIntent, TAction, TLabel>`,
+  `Reducer<TState, TAction>`, `IStoreContext`, `IStore`: unidirectional data flow with a
+  thread-safe `Dispatch`, pure reducers, executor callbacks for side effects, one-off labels
+  and an injectable callback scheduler (immediate in tests, main-thread queue in the plugin).
+  See [docs/mvi.md](mvi.md).
+- `StudyStore` (`StudyStore.cs`, `StudyReducer.cs`, `StudyState.cs`, `StudyFormat.cs`) — the
+  study panel model and business logic: intents (`Open`, `Close`, `WordTapped`), actions,
+  pure reducer, immutable `StudyState` (open flag, line, reply options, card, lookup
+  generation), WordNet/LLM/cache orchestration, and log labels. `IExplainer` is the thin seam
+  over `OpenAiCompatibleClient`; `StudyDependencies` carries the dictionary, settings, cache,
+  explainer and config path from the plugin.
 - `DialogueTokenizer` — splits a dialogue line into word / whitespace /
   punctuation tokens with spans into the original string (used to render
   tappable words).
-- Lookup, language packs, prompt building, cache, Anki export (later steps).
+- `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
+- `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient` (implements `IExplainer`),
+  `ExplanationCache` — prompt building, response parsing, HTTP client, disk cache.
+- Lookup, language packs, Anki export (later steps).
 
 ### Plugin
 
@@ -52,8 +66,37 @@ assemblies generated from the user's own game folder; never built in CI.
 
 - Capture: Harmony patches on the dialogue / localisation text path (probe
   first: log line + speaker + entry id).
-- UI: Unity UGUI canvas created at runtime; tappable words + lookup card.
-- Lookup: Core library; optional LLM over HTTPS with the user's own key.
+- UI: Unity UGUI canvas created at runtime; tappable words + lookup card. The view
+  (`StudyPanelBehaviour`) is thin: it dispatches intents, renders `StudyState` and logs
+  labels.
+- Lookup: Core library (`StudyStore`); optional LLM over HTTPS with the user's own key.
+
+## MVI architecture
+
+The study panel follows MVI in the spirit of
+[MVIKotlin](https://github.com/arkivanov/MVIKotlin); the concept-by-concept mapping is in
+[docs/mvi.md](mvi.md). Data flows one way:
+
+```
+StudyPanelBehaviour (view)
+  -- Dispatch(StudyIntent) -->  StudyStore
+                                   |  executeIntent: side effects, WordNet, cache, async LLM
+                                   v  Send(StudyAction)
+                                StudyReducer (pure) --> new StudyState
+                                   |
+                                   +--> Observe(state)            -> view renders
+                                   +--> ObserveLabels(StudyLabel) -> view logs
+```
+
+- All state and panel logic live in Core (`StudyStore`, `StudyReducer`, `StudyState`,
+  `StudyFormat`) and are unit-tested with a fake `IExplainer` and a temp-directory
+  `ExplanationCache`.
+- Async LLM results re-enter the store as actions from a background thread
+  (`context.Send`); `StudyState.LookupId` is bumped on open, close and every word tap, so a
+  late answer for an older lookup is ignored by the reducer and produces no log label.
+- The store calls observers through a `post` callback. The plugin's `Post` runs callbacks
+  inline on the Unity main thread (same-frame UI updates for input) and queues callbacks
+  posted from background threads for the next `Update`.
 
 ## macOS native modding
 
@@ -71,11 +114,11 @@ patched loader from NonVisualCalculus:
 
 ```
 game shows dialogue line
-  -> Hook (I2 Localization / Dialogue System state)
-  -> Study panel (tokens from Core)
-  -> word click
-       -> offline pack (WordNet definitions + Wiktionary EN->XX)
-       -> LLM (meaning in context, rephrase, translation)  [cached by line+word]
+  -> Hook (Dialogue System state -> DialogueCapture)
+  -> Study panel view (tokens from Core)
+  -> Dispatch(StudyIntent.WordTapped)
+       -> StudyStore: offline pack (WordNet definitions + Wiktionary EN->XX)
+       -> StudyStore: LLM (meaning in context, rephrase, translation)  [cached by line+word]
   -> Save (SQLite) -> Anki export
 ```
 
@@ -88,7 +131,10 @@ game shows dialogue line
 
 ## Study panel (in-game, macOS verified)
 
-- Injected MonoBehaviour `StudyPanelBehaviour` (ClassInjector) drives everything from `Update`.
+- Injected MonoBehaviour `StudyPanelBehaviour` (ClassInjector) is a thin view over `StudyStore`:
+  it builds the UI once, maps input in `Update` to `StudyIntent`s (`Open`, `Close`,
+  `WordTapped`), renders state changes and logs labels. Plugin.Load wires `StudyDependencies`
+  (dictionary, settings, cache, `OpenAiCompatibleClient` as `IExplainer`, config path).
 - Hotkey: `Study.Hotkey` (default `H`; function keys need Fn on Mac keyboards). Toggle key or
   Backspace closes the panel; Esc is left to the game (pause menu).
 - The panel is a runtime Unity UI canvas (CanvasScaler 1920x1080 reference) anchored bottom-right:
@@ -101,13 +147,16 @@ game shows dialogue line
   the destination entry (e.g. `29:582`, speaker `You`), so the card context and the cache key are
   per option. Spoken player lines and skill-voice lines also arrive through the same
   subtitle/entry hooks as NPC lines.
-- Clicking a word chip (main line or reply option): WordNet senses (lemma via `WordForms`
-  candidates + exception lists), then an OpenAI-compatible LLM call cached in
-  `BepInEx/plugins/DiscoStudy/cache/<sha256>.json`.
+- Clicking a word chip (main line or reply option) dispatches `StudyIntent.WordTapped`; the
+  store computes WordNet senses (lemma via `WordForms` candidates + exception lists), then
+  drives the LLM card state (`Loading` / `Success` / `Cached` / `NotConfigured` /
+  `NotInitialised` / `Error`) and caches answers in
+  `BepInEx/plugins/DiscoStudy/cache/<sha256>.json`. `StudyFormat` turns the card state into the
+  exact card strings.
 - Fonts: `Font.CreateDynamicFontFromOSFont` currently throws inside Il2CppInterop
   (`Font..ctor(Il2CppStringArray, Int32)` not found), so the built-in dynamic Arial is used.
 - The game destroys our canvas on scene load even with `DontDestroyOnLoad`; the panel detects
-  `_root == null` in `Update` and rebuilds itself.
+  `_root == null` in `Update`, rebuilds itself and re-renders the current store state.
 - WordNet data: `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv`, built locally with
   `tools/wordnet/build_wordnet.py` from the WordNet 3.1 dict (207k senses, 148k lemmas, ~250 ms load).
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
