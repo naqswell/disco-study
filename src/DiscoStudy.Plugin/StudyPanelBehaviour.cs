@@ -81,6 +81,12 @@ namespace DiscoStudy.Plugin
         private Text? _wordNetText;
         private Text? _llmText;
         private Text? _statusText;
+        private RectTransform? _hudButtonRect;
+        private Image? _hudBackground;
+        private Image? _hudUnderline;
+        private bool _hudHovered;
+        private bool _panelOpen;
+        private bool _hintHovered;
 
         private bool _built;
         private int _hovered = -1;
@@ -166,6 +172,8 @@ namespace DiscoStudy.Plugin
                 {
                     return;
                 }
+
+                UpdateHudButton();
 
                 if (Input.GetKeyDown(ToggleKey))
                 {
@@ -358,6 +366,8 @@ namespace DiscoStudy.Plugin
             statusRect.anchoredPosition = new Vector2(Pad, 16f);
             statusRect.sizeDelta = new Vector2(ContentWidth, 24f);
             _statusText.text = string.Empty;
+
+            BuildHudButton(canvasGo.transform);
 
             _root.SetActive(false);
             _built = true;
@@ -555,6 +565,8 @@ namespace DiscoStudy.Plugin
                 _llmText!.text = StudyFormat.Llm(card.Llm, dependencies.Settings.TargetLanguage, dependencies.ConfigFilePath);
                 _statusText!.text = StudyFormat.Status(card.Llm);
             }
+
+            RefreshHudVisuals(state.IsOpen);
         }
 
         // ------------------------------------------------------------------ line layout
@@ -694,10 +706,182 @@ namespace DiscoStudy.Plugin
                 }
             }
 
+            if (_hintText != null)
+            {
+                var hintOver = RectTransformUtility.RectangleContainsScreenPoint(_hintText.rectTransform, mouse, null);
+                if (hintOver != _hintHovered)
+                {
+                    _hintHovered = hintOver;
+                    _hintText.color = hintOver ? HighlightColor : DimColor;
+                }
+
+                if (hintOver && hover < 0 && Input.GetMouseButtonDown(0))
+                {
+                    _store!.Dispatch(StudyIntent.Close.Instance);
+                    return;
+                }
+            }
+
             if (hover >= 0 && Input.GetMouseButtonDown(0))
             {
                 var chip = _chips[hover];
                 _store!.Dispatch(new StudyIntent.WordTapped(chip.Line, chip.Word));
+            }
+        }
+
+        // ------------------------------------------------------------------ HUD entry point
+
+        private const float HudButtonRight = 731f;
+        private const float HudButtonBottom = 40f;
+
+        private static readonly string[] HudIconRows =
+        {
+            "................",
+            "..cccccc.cccccc.",
+            ".cccccccccccccc.",
+            ".cddddccccddddc.",
+            ".cccccccccccccc.",
+            ".cdddddcccddddc.",
+            ".cccccccccccccc.",
+            ".cdddddcccccccc.",
+            ".cccccccccccccc.",
+            ".cddddccccddddc.",
+            ".cccccccccccccc.",
+            ".cdddddcccccccc.",
+            ".cccccccccccccc.",
+            ".gggggg..gggggg.",
+            "..gggg....gggg..",
+            "................",
+        };
+
+        /// <summary>Small pixel-art book icon for the HUD button, generated in code (no game assets).</summary>
+        private static Sprite BuildIconSprite()
+        {
+            const int size = 16;
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Point;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[size * size];
+            var ink = new Color32(20, 22, 28, 225);
+            var cream = new Color32(242, 235, 221, 255);
+            var gold = new Color32(232, 194, 106, 255);
+            for (var row = 0; row < size; row++)
+            {
+                var pattern = HudIconRows[row];
+                for (var col = 0; col < size; col++)
+                {
+                    var color = ink;
+                    switch (pattern[col])
+                    {
+                        case 'c':
+                            color = cream;
+                            break;
+                        case 'd':
+                            color = ink;
+                            break;
+                        case 'g':
+                            color = gold;
+                            break;
+                    }
+
+                    // Texture rows start at the bottom; pattern row 0 is the top row.
+                    pixels[(size - 1 - row) * size + col] = color;
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            return Sprite.Create(texture, new Rect(0f, 0f, size, size), new Vector2(0.5f, 0.5f), size, 0, SpriteMeshType.FullRect);
+        }
+
+        private void BuildHudButton(Transform canvas)
+        {
+            var go = new GameObject("StudyHudButton");
+            var background = go.AddComponent<Image>();
+            background.color = new Color(0.065f, 0.075f, 0.095f, 0.94f);
+            background.raycastTarget = true;
+            var rect = background.rectTransform;
+            rect.SetParent(canvas, false);
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(1f, 0f);
+            rect.anchoredPosition = new Vector2(-HudButtonRight, HudButtonBottom);
+            rect.sizeDelta = new Vector2(64f, 64f);
+            _hudButtonRect = rect;
+            _hudBackground = background;
+
+            var iconGo = new GameObject("Icon");
+            var icon = iconGo.AddComponent<Image>();
+            icon.sprite = BuildIconSprite();
+            icon.color = Color.white;
+            icon.raycastTarget = false;
+            var iconRect = icon.rectTransform;
+            iconRect.SetParent(rect, false);
+            iconRect.anchorMin = new Vector2(0.5f, 0.5f);
+            iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRect.pivot = new Vector2(0.5f, 0.5f);
+            iconRect.anchoredPosition = new Vector2(0f, 2f);
+            iconRect.sizeDelta = new Vector2(44f, 44f);
+
+            var lineGo = new GameObject("Underline");
+            var line = lineGo.AddComponent<Image>();
+            line.color = GoldColor;
+            line.raycastTarget = false;
+            var lineRect = line.rectTransform;
+            lineRect.SetParent(rect, false);
+            lineRect.anchorMin = new Vector2(0f, 0f);
+            lineRect.anchorMax = new Vector2(1f, 0f);
+            lineRect.pivot = new Vector2(0.5f, 0f);
+            lineRect.anchoredPosition = new Vector2(0f, 0f);
+            lineRect.sizeDelta = new Vector2(0f, 4f);
+            _hudUnderline = line;
+
+            RefreshHudVisuals(false);
+        }
+
+        private void RefreshHudVisuals(bool panelOpen)
+        {
+            _panelOpen = panelOpen;
+            if (_hudBackground == null || _hudUnderline == null)
+            {
+                return;
+            }
+
+            _hudBackground.color = _hudHovered
+                ? new Color(0.12f, 0.14f, 0.18f, 0.97f)
+                : new Color(0.065f, 0.075f, 0.095f, 0.94f);
+            _hudUnderline.color = _hudHovered
+                ? HighlightColor
+                : (_panelOpen ? GoldColor : new Color(0.45f, 0.38f, 0.24f, 0.9f));
+        }
+
+        /// <summary>Hover highlight and click-to-toggle for the HUD book button (always active).</summary>
+        private void UpdateHudButton()
+        {
+            if (_hudButtonRect == null || _store == null)
+            {
+                return;
+            }
+
+            var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+            var over = RectTransformUtility.RectangleContainsScreenPoint(_hudButtonRect, mouse, null);
+            if (over != _hudHovered)
+            {
+                _hudHovered = over;
+                RefreshHudVisuals(_store.State.IsOpen);
+            }
+
+            if (over && Input.GetMouseButtonDown(0))
+            {
+                Plugin.Logger.LogInfo("HUD button clicked");
+                if (_store.State.IsOpen)
+                {
+                    _store.Dispatch(StudyIntent.Close.Instance);
+                }
+                else
+                {
+                    OpenPanel();
+                }
             }
         }
     }

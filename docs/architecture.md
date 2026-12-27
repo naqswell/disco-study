@@ -149,6 +149,13 @@ game shows dialogue line
   `StudyState.Line/Options` in place, clears the card and bumps `LookupId` when the line
   changed (so late LLM answers for the old line are dropped), and keeps the card when only
   reply options changed. The view rebuilds chips from the new state.
+- HUD entry point: `StudyHudButton` on the same canvas — a 64x64 dark tile with a code-generated
+  16x16 pixel-art open-book icon (Texture2D -> Sprite, no game assets), anchored bottom-right just
+  left of the game's HUD icon bar (`HudButtonRight/HudButtonBottom`). It is always active (also
+  while the panel is hidden), hover-highlights, and toggles the panel (Open/Close) on click; the
+  gold underline shows whether the panel is open. The header hint text ("H / Backspace — hide")
+  is clickable too and hides the panel. The chat-history research doc suggests a top-left tile
+  instead for 16:9/16:10 safety; revisit when the split dock lands.
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is
