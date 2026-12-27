@@ -71,7 +71,7 @@ namespace DiscoStudy.Plugin
         private const float HudStripBottom = 0f;
         private const float HudStripTop = 82f;
         private const float HudIconCenterRight = 739f;
-        private const float HudIconCenterBottom = 43.5f;
+        private const float HudIconCenterBottom = 40f;
         private const float HudIconSize = 60f;
         private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
         private static readonly Color HudIconHoverColor = new Color(0.78f, 0.74f, 0.67f, 1f);
