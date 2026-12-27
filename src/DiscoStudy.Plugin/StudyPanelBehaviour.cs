@@ -606,24 +606,156 @@ namespace DiscoStudy.Plugin
             return sum / norm;
         }
 
+        private static float SegDistance(float px, float py, float x1, float y1, float x2, float y2)
+        {
+            var dx = x2 - x1;
+            var dy = y2 - y1;
+            var len2 = (dx * dx) + (dy * dy);
+            var t = len2 <= 0f ? 0f : Mathf.Clamp01((((px - x1) * dx) + ((py - y1) * dy)) / len2);
+            var qx = x1 + (t * dx);
+            var qy = y1 + (t * dy);
+            var ex = px - qx;
+            var ey = py - qy;
+            return Mathf.Sqrt((ex * ex) + (ey * ey));
+        }
+
+        private static void BlendOver(Color32[] pixels, int w, int h, int x, int y, Color color, float strength)
+        {
+            if (x < 0 || y < 0 || x >= w || y >= h)
+            {
+                return;
+            }
+
+            var i = (y * w) + x;
+            var c = pixels[i];
+            if (c.a == 0)
+            {
+                return;
+            }
+
+            var t = Mathf.Clamp01(strength);
+            pixels[i] = new Color32(
+                (byte)Mathf.Clamp(c.r + ((color.r - c.r) * t), 0f, 255f),
+                (byte)Mathf.Clamp(c.g + ((color.g - c.g) * t), 0f, 255f),
+                (byte)Mathf.Clamp(c.b + ((color.b - c.b) * t), 0f, 255f),
+                c.a);
+        }
+
+        private static void DrawLine(Color32[] pixels, int w, int h, float x1, float y1, float x2, float y2, float radius, Color color, float strength)
+        {
+            var minX = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(x1, x2) - radius - 1f));
+            var maxX = Mathf.Min(w - 1, Mathf.CeilToInt(Mathf.Max(x1, x2) + radius + 1f));
+            var minY = Mathf.Max(0, Mathf.FloorToInt(Mathf.Min(y1, y2) - radius - 1f));
+            var maxY = Mathf.Min(h - 1, Mathf.CeilToInt(Mathf.Max(y1, y2) + radius + 1f));
+            for (var y = minY; y <= maxY; y++)
+            {
+                for (var x = minX; x <= maxX; x++)
+                {
+                    var d = SegDistance(x + 0.5f, y + 0.5f, x1, y1, x2, y2);
+                    if (d <= radius)
+                    {
+                        BlendOver(pixels, w, h, x, y, color, strength * (1f - (d / (radius + 0.4f))));
+                    }
+                }
+            }
+        }
+
         /// <summary>
         /// Procedural "painted" background in the game's noir palette: mottled dark clouds with
-        /// diagonal brush streaks, a soft vignette, faint dust/snow flecks and translucency built
-        /// into the alpha, so the world shows through like it does behind the game's own log.
+        /// diagonal brush streaks, a soft vignette, faint dust/snow flecks, torn/rough cut edges
+        /// with nicks and clipped corners, a worn light outline following the cut edge, a few
+        /// scratches and a faint chalk sketch - generated entirely in code (no game assets).
         /// </summary>
         private static Sprite BuildPanelSprite()
         {
-            const int w = 256;
-            const int h = 512;
+            const int w = 320;
+            const int h = 640;
             var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
             texture.filterMode = FilterMode.Bilinear;
             texture.wrapMode = TextureWrapMode.Clamp;
             var pixels = new Color32[w * h];
+            var inside = new bool[w * h];
+
+            // Rough cut edges: inset per row/column from fractal noise, with occasional nicks.
+            var leftEdge = new int[h];
+            var rightEdge = new int[h];
+            for (var y = 0; y < h; y++)
+            {
+                var t = y / (float)h;
+                leftEdge[y] = 1 + (int)(Fractal(t * 9f, 1.3f, 3, 3) * 5.5f);
+                if (Hash(y, 5, 44) > 0.93f)
+                {
+                    leftEdge[y] += 3;
+                }
+
+                rightEdge[y] = 1 + (int)(Fractal(t * 11f, 7.7f, 13, 3) * 5f);
+                if (Hash(y, 9, 71) > 0.94f)
+                {
+                    rightEdge[y] += 3;
+                }
+            }
+
+            var bottomEdge = new int[w];
+            var topEdge = new int[w];
+            for (var x = 0; x < w; x++)
+            {
+                var t = x / (float)w;
+                bottomEdge[x] = 1 + (int)(Fractal(t * 12f, 3.1f, 29, 3) * 4.5f);
+                if (Hash(x, 3, 83) > 0.9f)
+                {
+                    bottomEdge[x] += 4;
+                }
+
+                topEdge[x] = 1 + (int)(Fractal(t * 10f, 5.5f, 41, 3) * 3.5f);
+            }
+
+            // Clipped (torn-off) corners.
+            var cutBL = 12 + (int)(Hash(1, 1, 3) * 12f);
+            var cutBR = 12 + (int)(Hash(2, 2, 3) * 12f);
+            var cutTL = 10 + (int)(Hash(3, 3, 3) * 10f);
+            var cutTR = 10 + (int)(Hash(4, 4, 3) * 10f);
+
             for (var y = 0; y < h; y++)
             {
                 var fy = y / (float)h;
                 for (var x = 0; x < w; x++)
                 {
+                    var ok = x >= leftEdge[y] && x < w - rightEdge[y] && y >= bottomEdge[x] && y < h - topEdge[x];
+                    if (ok)
+                    {
+                        if (x + y < cutBL)
+                        {
+                            ok = false;
+                        }
+                        else if (((w - 1 - x) + y) < cutBR)
+                        {
+                            ok = false;
+                        }
+                        else if ((x + (h - 1 - y)) < cutTL)
+                        {
+                            ok = false;
+                        }
+                        else if (((w - 1 - x) + (h - 1 - y)) < cutTR)
+                        {
+                            ok = false;
+                        }
+                    }
+
+                    inside[(y * w) + x] = ok;
+                }
+            }
+
+            for (var y = 0; y < h; y++)
+            {
+                var fy = y / (float)h;
+                for (var x = 0; x < w; x++)
+                {
+                    if (!inside[(y * w) + x])
+                    {
+                        pixels[(y * w) + x] = new Color32(0, 0, 0, 0);
+                        continue;
+                    }
+
                     var fx = x / (float)w;
                     var clouds = Fractal((fx * 5f) + (fy * 2.2f), (fy * 7f) - (fx * 1.2f), 7, 4);
                     var grain = Fractal(fx * 14f, fy * 20f, 23, 3);
@@ -641,10 +773,37 @@ namespace DiscoStudy.Plugin
                     var vig = Mathf.Clamp01(1f - ((dx * dx * 0.55f) + (dy * dy * 0.35f)));
                     var alpha = 0.87f + ((1f - vig) * 0.06f) - (t * 0.03f);
 
-                    var dust = Hash(x, y, 91);
-                    if (dust > 0.9962f)
+                    // Worn outline: pixels next to the torn edge are lighter and more opaque.
+                    var edge = false;
+                    if (x == 0 || y == 0 || x == w - 1 || y == h - 1)
                     {
-                        var k = (dust - 0.9962f) / 0.0038f;
+                        edge = true;
+                    }
+                    else if (!inside[((y - 1) * w) + x] || !inside[((y + 1) * w) + x] || !inside[(y * w) + x - 1] || !inside[(y * w) + x + 1])
+                    {
+                        edge = true;
+                    }
+
+                    if (edge)
+                    {
+                        r += 34f;
+                        g += 33f;
+                        b += 32f;
+                        alpha = Mathf.Min(0.98f, alpha + 0.09f);
+                    }
+                    else if (x > 1 && y > 1 && x < w - 2 && y < h - 2 &&
+                             (!inside[((y - 2) * w) + x] || !inside[(y * w) + x - 2] || !inside[(y * w) + x + 2]))
+                    {
+                        // Soft inner shade under the outline gives it a cut-paper feel.
+                        r -= 1.5f;
+                        g -= 1.5f;
+                        b -= 1.5f;
+                    }
+
+                    var dust = Hash(x, y, 91);
+                    if (dust > 0.9968f)
+                    {
+                        var k = (dust - 0.9968f) / 0.0032f;
                         r += 52f * k;
                         g += 54f * k;
                         b += 58f * k;
@@ -652,7 +811,7 @@ namespace DiscoStudy.Plugin
                     }
 
                     var fleck = Hash(x, y, 57);
-                    if (fleck > 0.9986f)
+                    if (fleck > 0.9988f)
                     {
                         r += 46f;
                         g += 42f;
@@ -667,6 +826,29 @@ namespace DiscoStudy.Plugin
                         (byte)Mathf.Clamp(alpha * 255f, 0f, 255f));
                 }
             }
+
+            // Scratches and a faint chalk sketch (like the hand-drawn marks on the game's log).
+            var rng = new System.Random(1337);
+            var scratch = new Color(205f, 200f, 188f, 255f);
+            for (var i = 0; i < 9; i++)
+            {
+                float x1 = rng.Next(20, w - 20);
+                float y1 = rng.Next(30, h - 30);
+                var len = rng.Next(24, 90);
+                float x2 = x1 + rng.Next(-len / 3, len / 3);
+                float y2 = y1 + rng.Next(-len, len);
+                DrawLine(pixels, w, h, x1, y1, x2, y2, 0.55f, scratch, 0.22f);
+            }
+
+            var chalk = new Color(186f, 180f, 160f, 255f);
+            // Rough arrow doodle: shaft, head and a small tail tick.
+            DrawLine(pixels, w, h, 54f, 300f, 70f, 452f, 0.9f, chalk, 0.20f);
+            DrawLine(pixels, w, h, 70f, 452f, 56f, 420f, 0.9f, chalk, 0.20f);
+            DrawLine(pixels, w, h, 70f, 452f, 86f, 424f, 0.9f, chalk, 0.20f);
+            DrawLine(pixels, w, h, 46f, 322f, 62f, 318f, 0.8f, chalk, 0.14f);
+            // Loose double stroke across the upper area.
+            DrawLine(pixels, w, h, 196f, 506f, 236f, 540f, 0.7f, chalk, 0.12f);
+            DrawLine(pixels, w, h, 200f, 512f, 242f, 548f, 0.6f, chalk, 0.10f);
 
             texture.SetPixels32(pixels);
             texture.Apply(false, false);
