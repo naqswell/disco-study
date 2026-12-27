@@ -241,31 +241,32 @@ game shows dialogue line
   sentence in a blue-bar quote and, when the LLM is configured, GIST / CLAUSES / GRAMMAR /
   WHAT TO NOTICE / TONE / TRANSLATION sections with the same chips as the word card; offline it
   shows the muted chips + config hint. Phrase cards still route through the word-card prompt.
-- Card layout: `CardRoot` holds a dark rounded backdrop (`(0.040,0.045,0.055)` @ 0.62, inset
-  -14/-10 to +14/+9), a `RectMask2D` viewport and `CardContent` (parents all card children), plus
-  a 30-unit bottom fade, a slim right-edge scrollbar, a `▾ more` cue (click = scroll down a step)
-  and a persistent `×` close button (top-right, outside the scrolling content). `SetCardContentHeight`
-  stores the measured content height; the layout in `RebuildTranscript` has three cases:
-  (1) the card fits above the visible log (`total + CardLogGap + content <= space above replies`)
-  -> card above the log; (2) it does not fit with the log but `space above replies - CardLogGap >=
-  CardFullPanelBelow (240)` -> card takes all the space above the replies and the log hides while
-  it is open; (3) cramped panels (short/ultrawide screens with long reply lists) -> card takes the
-  whole panel above the viewport top offset (down to 8 units) and covers the reply mirror
-  (`_cardCoversReplies`; replies and the footer Sentence button return when the card closes;
-  the jump pill is hidden while covered). Only a card taller than its area is clipped and scrolls
-  inside its viewport (`ScrollCardBy`: wheel anywhere over the panel while the card is clipped,
-  or over the log when the card fits with log; Up/Down/PgUp/PgDn/Home/End). The scroll position
-  is reset only when a different card opens (`_renderedCardLookup`), not on rebuilds of the same
-  card (translation/AI answer, earlier-line tag). Card action chips and the `×` are hit-tested
-  only inside the card viewport. Headings keep clear of the `×`: multi-word phrases wrap at 22
-  bold to `ContentWidth - 32` (`- 150` with the earlier-line tag) and skip the word-level
-  DICTIONARY / SYNONYMS block; a single word wider than `ContentWidth - 32` wraps the same way
-  and the `base:` pill is dropped if it would cross. Card text measuring
-  (`MeasureWidth`/`WrapLines`) includes the font style in the width cache key. The jump pill
-  lives on the panel bottom-right just above the replies block and is hidden while a full-panel
-  card covers the replies. `EffectiveRepliesBottom(panelHeight)` keeps the 64-unit gap under the
-  replies but shrinks it on short panels so replies cannot run off the top. The divider is drawn
-  above the card root.
+- Card layout (inline card, chat-flow): the card is a block INSIDE the transcript content
+  (`_cardRoot` is a child of `_contentRect`, and doubles as `_cardContent`): `RebuildTranscript`
+  inserts it directly below the entry it explains - anchored by `CardAnchorSeq` (the clicked
+  entry), else the entry with the same line, else after the last entry (reply-option cards,
+  newest-line cards, stale anchors) - with `CardInlineTopGap` 16 / `CardInlineBottomGap` 18
+  around a 490-wide block whose backdrop overhangs 14/10/14/9. A gold vertical bar marks the
+  owning entry. New lines append after the card, so it stays glued to its line; there is one
+  scroll for everything (wheel anywhere over the panel / arrows / Page keys scroll the log,
+  including the card; `_pendingCardScroll` brings a freshly opened card into view: line + card
+  pinned to the bottom if they fit, else the card top just under the top edge; opening from a
+  scrolled-up line keeps the view). The card root holds: a dark rounded backdrop
+  (`(0.040,0.045,0.055)` @ 0.62), the content children (heading, quote, AI block, dictionary,
+  synonyms, action chips, sentence counter chip), and a persistent `×` close button kept as the
+  last sibling (top-right, outside the text flow). There is no separate card viewport, height
+  cap, inner scrollbar, fade or `▾ more` cue any more. Long cards simply extend the transcript.
+  Card buttons (close, action chips, `next › i / n`) are hit-tested only inside the transcript
+  viewport (`UpdateCardButtons(mouse, overViewport)`). The `FROM AN EARLIER LINE` tag is no
+  longer rendered. `IsChipInCardSpan` keeps the looked-up word or phrase chips gold (transcript
+  and reply options). Headings keep clear of the `×`: multi-word phrases wrap at 22 bold to
+  `ContentWidth - 32` and skip the word-level DICTIONARY / SYNONYMS block; a single word wider
+  than `ContentWidth - 32` wraps the same way and the `base:` pill is dropped if it would cross.
+  Card text measuring includes the font style in the width cache key. The jump pill lives on the
+  panel bottom-right just above the replies block and never shows over an open card just because
+  the log can scroll (it appears with unseen lines or when no card is open).
+  `EffectiveRepliesBottom(panelHeight)` keeps the 64-unit gap under the replies but shrinks it on
+  short panels so replies cannot run off the top.
 - Phrase card by drag: chips carry their token span in the line text. Pressing on a word and
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
