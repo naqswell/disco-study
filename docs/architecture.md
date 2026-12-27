@@ -148,13 +148,21 @@ game shows dialogue line
   replies are the numbered orange list under the log, and a thin scroll-track + thumb sits on
   the log's right edge. There is no title or section labels (only a small clickable `H — hide`
   hint top-right). The lookup card opens as a compact block under the replies. Chips inside
-  every entry stay tappable (gold when active). The strip is 600 px wide (the game's log is
-  ~600 px), the log is bottom-aligned right above the replies (empty space stays at the top),
+  every entry stay tappable (gold when active). Measurements are taken from the game's log
+  (2940x1912 screenshot, 1 ref unit = 1.6465 px): strip 490 px wide and flush left, text inset
+  26 px, replies inset +14 px, history 22/28, current line 26/34, reply 23/30, entry gap 12,
+  hanging indent 20; colours sampled there too (panel #0E0E0E, current line / numerals
+  #F5F4F1, history grey, reply text #94341A). With no card open the replies sit 222 px above
+  the bottom of the strip — the same bottom gap the game's log keeps above its HUD buttons —
+  so both logs line up horizontally. The log is bottom-aligned right above the replies
+  (empty space stays at the top),
   wrapped lines hang-indent 24 px, replies use `1. - "…"` with hanging indent and their block
-  height is measured from the wrapped options, which resizes the transcript viewport. With no
-  card open the replies sit near the bottom of the strip (150 px bottom margin, like the game's
-  option list); opening a card moves the replies and the transcript above it, and the divider
-  shows only while a card is open.
+  height is measured from the wrapped options, which resizes the transcript viewport. Opening a
+  card moves the replies and the transcript above it, and the divider shows only while a card is
+  open. Fonts: the game's log uses a serif face, but OS fonts cannot be created in this
+  IL2CPP interop build (both `Font.Internal_CreateDynamicFont` and `Internal_CreateFontFromPath`
+  yield fonts with no glyphs), so the built-in dynamic font is used with the game's sizes,
+  weights and colours.
   - `DialogueTranscript` (Core) is the append-only history: per-conversation reset, dedupe of
     the two capture hooks (blank ignored; same key as last entry + same text duplicate; same
     key + different text updates in place; same key among last 2 duplicate; same key further

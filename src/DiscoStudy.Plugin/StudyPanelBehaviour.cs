@@ -26,25 +26,27 @@ namespace DiscoStudy.Plugin
         {
         }
 
-        private const float PanelWidth = 600f;
-        private const float Pad = 32f;
+        private const float PanelWidth = 490f;
+        private const float Pad = 26f;
         private const float ContentWidth = PanelWidth - (Pad * 2f);
+        private const float ReplyIndent = 14f;
+        private const float ReplyContentWidth = ContentWidth - ReplyIndent;
 
         // Transcript viewport: from just under the top edge down to the replies block (dynamic).
-        private const float ViewportTopOffset = 50f;
-        private const int HistoryFontSize = 24;
-        private const float HistoryLineHeight = 30f;
-        private const int CurrentFontSize = 28;
+        private const float ViewportTopOffset = 46f;
+        private const int HistoryFontSize = 22;
+        private const float HistoryLineHeight = 28f;
+        private const int CurrentFontSize = 26;
         private const float CurrentLineHeight = 34f;
-        private const float EntryGap = 10f;
-        private const float ContinuationIndent = 24f;
+        private const float EntryGap = 12f;
+        private const float ContinuationIndent = 20f;
         private const float EntryBuffer = 40f;
 
         // Replies block (bottom-anchored above the card block, height measured from the options).
         private const float RepliesBottom = 352f;
-        private const float RepliesBottomNoCard = 150f;
+        private const float RepliesBottomNoCard = 222f;
         private const float RepliesGap = 10f;
-        private const int ReplyFontSize = 24;
+        private const int ReplyFontSize = 23;
         private const float ReplyLineHeight = 30f;
 
         // Card block (bottom-anchored, shown when a word is selected).
@@ -62,17 +64,19 @@ namespace DiscoStudy.Plugin
         private const float HudButtonRight = 731f;
         private const float HudButtonBottom = 40f;
 
-        private static readonly Color PanelColor = new Color(0.043f, 0.046f, 0.052f, 1f);
-        private static readonly Color TextColor = new Color(0.93f, 0.90f, 0.84f, 1f);
-        private static readonly Color CurrentTextColor = new Color(0.95f, 0.92f, 0.87f, 1f);
-        private static readonly Color HistoryColor = new Color(0.56f, 0.57f, 0.59f, 1f);
-        private static readonly Color DimColor = new Color(0.46f, 0.48f, 0.51f, 1f);
+        // Colours sampled from the game's own log panel: near-black #0E0E0E, white #F5F4F1 for
+        // the current line and reply numerals, #94341A for reply text.
+        private static readonly Color PanelColor = new Color(0.051f, 0.051f, 0.055f, 1f);
+        private static readonly Color TextColor = new Color(0.96f, 0.95f, 0.93f, 1f);
+        private static readonly Color CurrentTextColor = new Color(0.97f, 0.96f, 0.94f, 1f);
+        private static readonly Color HistoryColor = new Color(0.56f, 0.56f, 0.55f, 1f);
+        private static readonly Color DimColor = new Color(0.48f, 0.48f, 0.48f, 1f);
         private static readonly Color GoldColor = new Color(0.91f, 0.77f, 0.42f, 1f);
         private static readonly Color HighlightColor = new Color(1f, 0.85f, 0.47f, 1f);
-        private static readonly Color ReplyOrange = new Color(0.86f, 0.36f, 0.20f, 1f);
+        private static readonly Color ReplyOrange = new Color(0.58f, 0.204f, 0.102f, 1f);
         private static readonly Color PillColor = new Color(0.082f, 0.106f, 0.133f, 0.98f);
-        private static readonly Color DividerColor = new Color(0.14f, 0.15f, 0.17f, 1f);
-        private static readonly Color ScrollTrackColor = new Color(0.15f, 0.16f, 0.18f, 1f);
+        private static readonly Color DividerColor = new Color(0.12f, 0.12f, 0.13f, 1f);
+        private static readonly Color ScrollTrackColor = new Color(0.15f, 0.15f, 0.16f, 1f);
 
         private struct Chip
         {
@@ -107,6 +111,7 @@ namespace DiscoStudy.Plugin
         private GameObject? _root;
         private RectTransform? _panelRect;
         private Font? _font;
+        private bool _serifFont;
         private Text? _hintText;
         private RectTransform? _viewportRect;
         private RectTransform? _contentRect;
@@ -388,14 +393,14 @@ namespace DiscoStudy.Plugin
             edgeRect.sizeDelta = new Vector2(1f, 0f);
 
             // Small unobtrusive hide hint, top-right (no title, like the game's log).
-            _hintText = CreateText(panel, "Hint", 16, DimColor, FontStyle.Normal, TextAnchor.UpperRight);
+            _hintText = CreateText(panel, "Hint", 14, DimColor, FontStyle.Normal, TextAnchor.UpperRight);
             _hintText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var hintRect = _hintText.rectTransform;
             hintRect.anchorMin = new Vector2(1f, 1f);
             hintRect.anchorMax = new Vector2(1f, 1f);
             hintRect.pivot = new Vector2(1f, 1f);
-            hintRect.anchoredPosition = new Vector2(-Pad, -16f);
-            hintRect.sizeDelta = new Vector2(160f, 26f);
+            hintRect.anchoredPosition = new Vector2(-Pad, -14f);
+            hintRect.sizeDelta = new Vector2(140f, 22f);
             _hintText.text = ToggleKey + " — hide";
 
             // Transcript viewport: flexible height from ViewportTopOffset down to ViewportBottomOffset.
@@ -424,7 +429,7 @@ namespace DiscoStudy.Plugin
             _measureText.horizontalOverflow = HorizontalWrapMode.Overflow;
             TopLeft(_measureText.rectTransform, 0f, 0f, ContentWidth, 1f);
 
-            _placeholderText = CreateText(_viewportRect, "Placeholder", 24, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _placeholderText = CreateText(_viewportRect, "Placeholder", 20, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
             TopLeft(_placeholderText.rectTransform, 0f, 4f, ContentWidth - 10f, 80f);
             _placeholderText.text = "No dialogue yet — lines appear here as they are spoken.";
 
@@ -455,9 +460,9 @@ namespace DiscoStudy.Plugin
             _scrollThumbRect.sizeDelta = new Vector2(5f, 18f);
 
             // Replies block, pinned near the bottom of the panel (bottom-anchored).
-            _repliesArea = CreateArea(panel, "RepliesArea", Pad, RepliesBottom, ContentWidth, 28f, bottom: true);
+            _repliesArea = CreateArea(panel, "RepliesArea", Pad + ReplyIndent, RepliesBottom, ReplyContentWidth, 28f, bottom: true);
 
-            _repliesPlaceholderText = CreateText(_repliesArea, "RepliesPlaceholder", 22, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _repliesPlaceholderText = CreateText(_repliesArea, "RepliesPlaceholder", 18, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
             TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
             _repliesPlaceholderText.text = "No reply choices on screen.";
 
@@ -472,39 +477,39 @@ namespace DiscoStudy.Plugin
             dividerGo.SetActive(false);
             _cardDividerGo = dividerGo;
 
-            _cardWordText = CreateText(panel, "CardWord", 28, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            _cardWordText = CreateText(panel, "CardWord", 24, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
             _cardWordText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var cardWordRect = _cardWordText.rectTransform;
             cardWordRect.SetParent(panel, false);
-            BottomLeft(cardWordRect, Pad, CardWordBottom, ContentWidth - 200f, 36f);
+            BottomLeft(cardWordRect, Pad, CardWordBottom, ContentWidth - 150f, 34f);
             _cardWordText.text = string.Empty;
 
-            _cardTagText = CreateText(panel, "CardTag", 14, GoldColor, FontStyle.Bold, TextAnchor.LowerRight);
+            _cardTagText = CreateText(panel, "CardTag", 12, GoldColor, FontStyle.Bold, TextAnchor.LowerRight);
             _cardTagText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var tagRect = _cardTagText.rectTransform;
             tagRect.SetParent(panel, false);
             tagRect.anchorMin = new Vector2(0f, 0f);
             tagRect.anchorMax = new Vector2(0f, 0f);
             tagRect.pivot = new Vector2(0f, 0f);
-            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 200f, CardWordBottom + 2f);
-            tagRect.sizeDelta = new Vector2(200f, 22f);
+            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 150f, CardWordBottom + 2f);
+            tagRect.sizeDelta = new Vector2(150f, 20f);
             _cardTagText.text = string.Empty;
 
-            _wordNetText = CreateText(panel, "WordNet", 18, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _wordNetText = CreateText(panel, "WordNet", 17, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
             _wordNetText.lineSpacing = 1.02f;
             var wordNetRect = _wordNetText.rectTransform;
             wordNetRect.SetParent(panel, false);
             BottomLeft(wordNetRect, Pad, WordNetBottom, ContentWidth, WordNetHeight);
             _wordNetText.text = string.Empty;
 
-            _llmText = CreateText(panel, "Llm", 18, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _llmText = CreateText(panel, "Llm", 17, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
             _llmText.lineSpacing = 1.02f;
             var llmRect = _llmText.rectTransform;
             llmRect.SetParent(panel, false);
             BottomLeft(llmRect, Pad, LlmBottom, ContentWidth, LlmHeight);
             _llmText.text = string.Empty;
 
-            _statusText = CreateText(panel, "Status", 15, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
+            _statusText = CreateText(panel, "Status", 14, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
             _statusText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var statusRect = _statusText.rectTransform;
             statusRect.SetParent(panel, false);
@@ -534,11 +539,11 @@ namespace DiscoStudy.Plugin
             background.raycastTarget = true;
             var rect = background.rectTransform;
             rect.SetParent(viewport, false);
-            TopLeft(rect, ContentWidth - 240f, 40f, 224f, 42f);
+            TopLeft(rect, ContentWidth - 214f, 40f, 200f, 40f);
             _pillGo = go;
             _pillRect = rect;
 
-            _pillText = CreateText(rect, "PillText", 18, TextColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            _pillText = CreateText(rect, "PillText", 16, TextColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             _pillText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var textRect = _pillText.rectTransform;
             textRect.anchorMin = new Vector2(0f, 0f);
@@ -571,8 +576,10 @@ namespace DiscoStudy.Plugin
 
         private Font CreateFont()
         {
-            // Dynamic OS fonts cannot be created through this interop build reliably; the built-in
-            // dynamic font renders Latin and Cyrillic and is used for the whole panel.
+            // OS fonts cannot be created reliably in this interop build (both the dynamic and the
+            // from-path native calls yield fonts with no glyphs), so the built-in dynamic font is
+            // used; sizes, colours and spacing follow the game's log measurements.
+            _serifFont = false;
             Font? font = null;
             try
             {
@@ -835,7 +842,7 @@ namespace DiscoStudy.Plugin
             _repliesPlaceholderText!.gameObject.SetActive(false);
 
             const float spaceWidth = ReplyFontSize * 0.30f;
-            const float maxWidth = ContentWidth;
+            const float maxWidth = ReplyContentWidth;
             const float lineHeight = ReplyLineHeight;
             var y = 0f;
 
@@ -906,7 +913,7 @@ namespace DiscoStudy.Plugin
             _repliesHeight = height;
             if (_repliesArea != null)
             {
-                _repliesArea.sizeDelta = new Vector2(ContentWidth, height);
+                _repliesArea.sizeDelta = new Vector2(ReplyContentWidth, height);
             }
 
             ApplyBottomLayout();
@@ -1027,7 +1034,7 @@ namespace DiscoStudy.Plugin
 
             if (_pillRect != null)
             {
-                TopLeft(_pillRect, ContentWidth - 240f, Mathf.Max(8f, viewportHeight - 52f), 224f, 42f);
+                TopLeft(_pillRect, ContentWidth - 214f, Mathf.Max(8f, viewportHeight - 50f), 200f, 40f);
             }
 
             if (count == 0)
@@ -1128,7 +1135,7 @@ namespace DiscoStudy.Plugin
             var y = top;
 
             // Speaker prefix, bold caps, inline like "KIM KITSURAGI — ".
-            var prefix = CreateText(_contentRect!, "Speaker", size, color, FontStyle.Bold, TextAnchor.UpperLeft);
+            var prefix = CreateText(_contentRect!, "Speaker", size, color, _serifFont ? FontStyle.Normal : FontStyle.Bold, TextAnchor.UpperLeft);
             prefix.horizontalOverflow = HorizontalWrapMode.Overflow;
             prefix.text = EntryPrefix(entry);
             var prefixWidth = MeasureWidth(prefix.text, size);
