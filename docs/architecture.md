@@ -148,7 +148,10 @@ game shows dialogue line
   replies are the numbered orange list under the log, and a thin scroll-track + thumb sits on
   the log's right edge. There is no title or section labels (only a small clickable `H — hide`
   hint top-right). The lookup card opens as a compact block under the replies. Chips inside
-  every entry stay tappable (gold when active).
+  every entry stay tappable (gold when active). The strip is 600 px wide (the game's log is
+  ~600 px), the log is bottom-aligned right above the replies (empty space stays at the top),
+  wrapped lines hang-indent 24 px, replies use `1. - "…"` with hanging indent and their block
+  height is measured from the wrapped options, which resizes the transcript viewport.
   - `DialogueTranscript` (Core) is the append-only history: per-conversation reset, dedupe of
     the two capture hooks (blank ignored; same key as last entry + same text duplicate; same
     key + different text updates in place; same key among last 2 duplicate; same key further

@@ -26,25 +26,25 @@ namespace DiscoStudy.Plugin
         {
         }
 
-        private const float PanelWidth = 800f;
-        private const float Pad = 34f;
+        private const float PanelWidth = 600f;
+        private const float Pad = 32f;
         private const float ContentWidth = PanelWidth - (Pad * 2f);
 
-        // Transcript viewport: from just under the top edge down to the replies block.
-        private const float ViewportTopOffset = 54f;
-        private const float ViewportBottomOffset = 552f;
-        private const int HistoryFontSize = 26;
-        private const float HistoryLineHeight = 36f;
-        private const int CurrentFontSize = 30;
-        private const float CurrentLineHeight = 42f;
-        private const float EntryGap = 18f;
+        // Transcript viewport: from just under the top edge down to the replies block (dynamic).
+        private const float ViewportTopOffset = 50f;
+        private const int HistoryFontSize = 24;
+        private const float HistoryLineHeight = 30f;
+        private const int CurrentFontSize = 28;
+        private const float CurrentLineHeight = 34f;
+        private const float EntryGap = 10f;
+        private const float ContinuationIndent = 24f;
         private const float EntryBuffer = 40f;
 
-        // Replies block (bottom-anchored, like the game's numbered options under the log).
-        private const float RepliesBottom = 356f;
-        private const float RepliesHeight = 182f;
-        private const int ReplyFontSize = 26;
-        private const float ReplyLineHeight = 34f;
+        // Replies block (bottom-anchored above the card block, height measured from the options).
+        private const float RepliesBottom = 352f;
+        private const float RepliesGap = 10f;
+        private const int ReplyFontSize = 24;
+        private const float ReplyLineHeight = 30f;
 
         // Card block (bottom-anchored, shown when a word is selected).
         private const float CardDividerBottom = 344f;
@@ -52,7 +52,7 @@ namespace DiscoStudy.Plugin
         private const float WordNetBottom = 206f;
         private const float WordNetHeight = 116f;
         private const float LlmBottom = 32f;
-        private const float LlmHeight = 166f;
+        private const float LlmHeight = 168f;
         private const float StatusBottom = 8f;
 
         private const int MaxSensesShown = 2;
@@ -405,7 +405,7 @@ namespace DiscoStudy.Plugin
             _viewportRect.anchorMin = new Vector2(0f, 0f);
             _viewportRect.anchorMax = new Vector2(0f, 1f);
             _viewportRect.pivot = new Vector2(0f, 1f);
-            _viewportRect.offsetMin = new Vector2(Pad, ViewportBottomOffset);
+            _viewportRect.offsetMin = new Vector2(Pad, RepliesBottom + 28f + RepliesGap);
             _viewportRect.offsetMax = new Vector2(Pad + ContentWidth, -ViewportTopOffset);
 
             var contentGo = new GameObject("Content");
@@ -451,7 +451,7 @@ namespace DiscoStudy.Plugin
             _scrollThumbRect.sizeDelta = new Vector2(5f, 18f);
 
             // Replies block, pinned near the bottom of the panel (bottom-anchored).
-            _repliesArea = CreateArea(panel, "RepliesArea", Pad, RepliesBottom, ContentWidth, RepliesHeight, bottom: true);
+            _repliesArea = CreateArea(panel, "RepliesArea", Pad, RepliesBottom, ContentWidth, 28f, bottom: true);
 
             _repliesPlaceholderText = CreateText(_repliesArea, "RepliesPlaceholder", 22, DimColor, FontStyle.Normal, TextAnchor.UpperLeft);
             TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
@@ -466,32 +466,32 @@ namespace DiscoStudy.Plugin
             dividerRect.SetParent(panel, false);
             BottomLeft(dividerRect, Pad, CardDividerBottom, ContentWidth, 1f);
 
-            _cardWordText = CreateText(panel, "CardWord", 30, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            _cardWordText = CreateText(panel, "CardWord", 28, HighlightColor, FontStyle.Bold, TextAnchor.UpperLeft);
             _cardWordText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var cardWordRect = _cardWordText.rectTransform;
             cardWordRect.SetParent(panel, false);
-            BottomLeft(cardWordRect, Pad, CardWordBottom, ContentWidth - 250f, 38f);
+            BottomLeft(cardWordRect, Pad, CardWordBottom, ContentWidth - 200f, 36f);
             _cardWordText.text = string.Empty;
 
-            _cardTagText = CreateText(panel, "CardTag", 15, GoldColor, FontStyle.Bold, TextAnchor.LowerRight);
+            _cardTagText = CreateText(panel, "CardTag", 14, GoldColor, FontStyle.Bold, TextAnchor.LowerRight);
             _cardTagText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var tagRect = _cardTagText.rectTransform;
             tagRect.SetParent(panel, false);
             tagRect.anchorMin = new Vector2(0f, 0f);
             tagRect.anchorMax = new Vector2(0f, 0f);
             tagRect.pivot = new Vector2(0f, 0f);
-            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 250f, CardWordBottom + 2f);
-            tagRect.sizeDelta = new Vector2(250f, 22f);
+            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 200f, CardWordBottom + 2f);
+            tagRect.sizeDelta = new Vector2(200f, 22f);
             _cardTagText.text = string.Empty;
 
-            _wordNetText = CreateText(panel, "WordNet", 19, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _wordNetText = CreateText(panel, "WordNet", 18, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
             _wordNetText.lineSpacing = 1.02f;
             var wordNetRect = _wordNetText.rectTransform;
             wordNetRect.SetParent(panel, false);
             BottomLeft(wordNetRect, Pad, WordNetBottom, ContentWidth, WordNetHeight);
             _wordNetText.text = string.Empty;
 
-            _llmText = CreateText(panel, "Llm", 19, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+            _llmText = CreateText(panel, "Llm", 18, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
             _llmText.lineSpacing = 1.02f;
             var llmRect = _llmText.rectTransform;
             llmRect.SetParent(panel, false);
@@ -807,6 +807,7 @@ namespace DiscoStudy.Plugin
             if (options.Count == 0)
             {
                 _repliesPlaceholderText!.gameObject.SetActive(true);
+                UpdateRepliesHeight(28f);
                 return;
             }
 
@@ -829,7 +830,17 @@ namespace DiscoStudy.Plugin
                 var markerWidth = marker.preferredWidth;
                 TopLeft(marker.rectTransform, x, y, markerWidth + 2f, lineHeight);
                 _chipObjects.Add(marker.gameObject);
-                x += markerWidth + 12f;
+                x += markerWidth + 8f;
+
+                // Orange "- " before the option text, like the game's reply list.
+                var dash = CreateText(_repliesArea!, "ReplyDash", ReplyFontSize, ReplyOrange, FontStyle.Normal, TextAnchor.UpperLeft);
+                dash.horizontalOverflow = HorizontalWrapMode.Overflow;
+                dash.text = "- ";
+                var dashWidth = dash.preferredWidth;
+                TopLeft(dash.rectTransform, x, y, dashWidth + 2f, lineHeight);
+                _chipObjects.Add(dash.gameObject);
+                x += dashWidth;
+                var indent = x;
 
                 foreach (var token in DialogueTokenizer.Tokenize(line.Text))
                 {
@@ -843,9 +854,9 @@ namespace DiscoStudy.Plugin
                     label.horizontalOverflow = HorizontalWrapMode.Overflow;
                     label.text = token.Text;
                     var width = label.preferredWidth;
-                    if (x > 0f && x + width > maxWidth)
+                    if (x > indent && x + width > maxWidth)
                     {
-                        x = 0f;
+                        x = indent;
                         y += lineHeight;
                     }
 
@@ -865,6 +876,23 @@ namespace DiscoStudy.Plugin
 
                 y += lineHeight;
             }
+
+            UpdateRepliesHeight(Mathf.Max(y, 28f));
+        }
+
+        private void UpdateRepliesHeight(float height)
+        {
+            if (_repliesArea != null)
+            {
+                _repliesArea.sizeDelta = new Vector2(ContentWidth, height);
+            }
+
+            if (_viewportRect != null)
+            {
+                _viewportRect.offsetMin = new Vector2(Pad, RepliesBottom + height + RepliesGap);
+            }
+
+            _transcriptDirty = true;
         }
 
         // ------------------------------------------------------------------ transcript (chat)
@@ -901,8 +929,8 @@ namespace DiscoStudy.Plugin
             var prefixWidth = MeasureWidth(EntryPrefix(entry), size);
             if (prefixWidth > ContentWidth)
             {
-                lines += (int)(prefixWidth / ContentWidth);
-                x = prefixWidth % ContentWidth;
+                lines += (int)(prefixWidth / (ContentWidth - ContinuationIndent));
+                x = prefixWidth % (ContentWidth - ContinuationIndent);
             }
             else
             {
@@ -921,7 +949,7 @@ namespace DiscoStudy.Plugin
                 if (x > 0f && x + width > ContentWidth)
                 {
                     lines++;
-                    x = 0f;
+                    x = ContinuationIndent;
                 }
 
                 x += width;
@@ -991,7 +1019,16 @@ namespace DiscoStudy.Plugin
             }
 
             _contentRect!.sizeDelta = new Vector2(ContentWidth, Math.Max(total, 1f));
-            _contentRect.anchoredPosition = new Vector2(0f, _scrollPos);
+
+            // Short transcript: sit at the bottom of the viewport, right above the replies, like
+            // the game's log (empty space stays at the top, not between log and replies).
+            var contentOffset = _scrollPos;
+            if (total < viewportHeight)
+            {
+                contentOffset = -(viewportHeight - total);
+            }
+
+            _contentRect.anchoredPosition = new Vector2(0f, contentOffset);
 
             var viewTop = _scrollPos;
             var viewBottom = _scrollPos + viewportHeight;
@@ -1055,9 +1092,9 @@ namespace DiscoStudy.Plugin
             var x = 0f;
             if (prefixWidth > ContentWidth)
             {
-                var wraps = (int)(prefixWidth / ContentWidth);
+                var wraps = (int)(prefixWidth / (ContentWidth - ContinuationIndent));
                 y += wraps * lineHeight;
-                x = prefixWidth % ContentWidth;
+                x = prefixWidth % (ContentWidth - ContinuationIndent);
                 TopLeft(prefix.rectTransform, 0f, y, ContentWidth, lineHeight);
             }
             else
@@ -1079,7 +1116,7 @@ namespace DiscoStudy.Plugin
                 var width = MeasureWidth(token.Text, size);
                 if (x > 0f && x + width > ContentWidth)
                 {
-                    x = 0f;
+                    x = ContinuationIndent;
                     y += lineHeight;
                 }
 
