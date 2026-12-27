@@ -1354,12 +1354,166 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
+        /// Sentence card (S key): the sentence in a quoted block, then the AI teacher breakdown -
+        /// gist, clause-by-clause meaning, grammar, what to notice, tone and translation.
+        /// </summary>
+        private void RebuildSentenceCard(StudyCard card, bool earlier, StudyDependencies dependencies)
+        {
+            ClearCardObjects();
+            var y = 0f;
+            var language = dependencies.Settings.TargetLanguage;
+
+            var heading = CreateText(_cardRoot!, "SentenceHeading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            heading.horizontalOverflow = HorizontalWrapMode.Overflow;
+            heading.text = "Sentence";
+            var headingWidth = heading.preferredWidth;
+            TopLeft(heading.rectTransform, 0f, 2f, headingWidth + 4f, 28f);
+            _cardObjects.Add(heading.gameObject);
+
+            if (card.SentenceCount > 1)
+            {
+                CardPill((card.SentenceIndex + 1) + " / " + card.SentenceCount, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, headingWidth + 10f, 5f, 20f, 8f);
+            }
+
+            if (earlier)
+            {
+                var tag = CreateText(_cardRoot!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
+                tag.horizontalOverflow = HorizontalWrapMode.Overflow;
+                tag.text = "FROM AN EARLIER LINE";
+                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth, 16f);
+                _cardObjects.Add(tag.gameObject);
+            }
+
+            y += 34f;
+
+            var quoteLines = WrapLines(card.Sentence, 16, ContentWidth - 14f);
+            var quoteHeight = quoteLines.Count * 20f;
+            var barGo = new GameObject("QuoteBar");
+            var bar = barGo.AddComponent<Image>();
+            bar.color = QuoteBarColor;
+            bar.raycastTarget = false;
+            var barRect = bar.rectTransform;
+            barRect.SetParent(_cardRoot!, false);
+            TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
+            _cardObjects.Add(barGo);
+
+            var quote = CreateText(_cardRoot!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
+            quote.horizontalOverflow = HorizontalWrapMode.Overflow;
+            quote.text = string.Join("\n", quoteLines);
+            TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
+            _cardObjects.Add(quote.gameObject);
+            y += quoteHeight + 10f;
+
+            var aiLabel = CreateText(_cardRoot!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            aiLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
+            aiLabel.text = "✦ AI TUTOR";
+            var aiLabelWidth = aiLabel.preferredWidth;
+            TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
+            _cardObjects.Add(aiLabel.gameObject);
+            CardPill(language, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 20f, 8f);
+            y += 26f;
+
+            switch (card.SentenceStatus ?? LlmStatus.NotConfigured)
+            {
+                case LlmStatus.Success:
+                case LlmStatus.Cached:
+                {
+                    var info = card.SentenceInfo ?? new SentenceExplanation(string.Empty, Array.Empty<string>(), string.Empty, string.Empty, string.Empty, string.Empty);
+                    CardSectionLabel("GIST", 0f, y, SectionLabelColor);
+                    y += 18f;
+                    y += CardBlock(info.Gist, 19, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
+
+                    if (info.Clauses.Count > 0)
+                    {
+                        CardSectionLabel("CLAUSES", 0f, y, SectionLabelColor);
+                        y += 18f;
+                        var shownClauses = 0;
+                        foreach (var clause in info.Clauses)
+                        {
+                            if (shownClauses >= 4)
+                            {
+                                break;
+                            }
+
+                            y += CardBlock("• " + clause, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                            shownClauses++;
+                        }
+
+                        y += 4f;
+                    }
+
+                    if (info.Grammar.Length > 0)
+                    {
+                        CardSectionLabel("GRAMMAR", 0f, y, SectionLabelColor);
+                        y += 18f;
+                        y += CardBlock(info.Grammar, 15, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                    }
+
+                    if (info.Notice.Length > 0)
+                    {
+                        CardSectionLabel("WHAT TO NOTICE", 0f, y, SectionLabelColor);
+                        y += 18f;
+                        y += CardBlock(info.Notice, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                    }
+
+                    if (info.Tone.Length > 0)
+                    {
+                        CardSectionLabel("TONE", 0f, y, SectionLabelColor);
+                        y += 18f;
+                        y += CardBlock(info.Tone, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                    }
+
+                    if (info.Translation.Length > 0)
+                    {
+                        CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
+                        y += 18f;
+                        y += CardBlock(info.Translation, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                    }
+
+                    break;
+                }
+
+                case LlmStatus.Loading:
+                    y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                    break;
+
+                case LlmStatus.Error:
+                    y += CardBlock("AI error: " + card.ErrorMessage, 15, new Color(0.86f, 0.45f, 0.40f, 1f), FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                    break;
+
+                default:
+                {
+                    var w1 = CardPill("Translate to " + language, 14, MutedChipBgColor, SoftTextColor, 0f, y, 28f, 12f);
+                    CardPill("Explain grammar", 14, MutedChipBgColor, SoftTextColor, w1 + 8f, y, 28f, 12f);
+                    y += 36f;
+                    var hint = card.SentenceStatus == LlmStatus.NotInitialised
+                        ? "AI client is not initialised."
+                        : "Add Llm.ApiKey in " + dependencies.ConfigFilePath + " to unlock the sentence breakdown: gist, clauses, grammar and translation.";
+                    y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
+                    break;
+                }
+            }
+
+            _cardHeight = y + 2f;
+            if (_cardRoot != null)
+            {
+                _cardRoot.sizeDelta = new Vector2(ContentWidth, _cardHeight);
+            }
+        }
+
+        /// <summary>
         /// Builds the whole card top-down like a gloss-reader entry: word heading, quoted line,
         /// AI block (chips + meaning/rephrase/translation), DICTIONARY senses with part-of-speech
         /// chips, and SYNONYMS as chips.
         /// </summary>
         private void RebuildCard(StudyCard card, bool earlier, StudyDependencies dependencies)
         {
+            if (card.Scope == StudyCardScope.Sentence)
+            {
+                RebuildSentenceCard(card, earlier, dependencies);
+                return;
+            }
+
             ClearCardObjects();
             var y = 0f;
             var language = dependencies.Settings.TargetLanguage;
@@ -2099,7 +2253,23 @@ namespace DiscoStudy.Plugin
                 {
                     JumpToLatest();
                 }
+                else if (Input.GetKeyDown(KeyCode.S))
+                {
+                    RequestSentence(state);
+                }
             }
+        }
+
+        /// <summary>S key: sentence card for the focused card's line, else the newest line (cycles sentences).</summary>
+        private void RequestSentence(StudyState state)
+        {
+            var line = state.Card != null ? state.Card.Line : state.Line;
+            if (line == null)
+            {
+                return;
+            }
+
+            _store!.Dispatch(new StudyIntent.SentenceRequested(line, state.Card != null ? state.CardAnchorSeq : null));
         }
 
         private void ClickChip(Chip chip)

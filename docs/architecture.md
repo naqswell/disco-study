@@ -202,6 +202,15 @@ game shows dialogue line
   while the panel is hidden), hover-highlights, and toggles the panel (Open/Close) on click; the
   gold underline shows whether the panel is open. The chat-history research doc suggests a top-left tile
   instead for 16:9/16:10 safety; revisit when the split dock lands.
+- Sentence card (S key, pointer over the panel or a card open): `SentenceSplitter` splits the
+  focused card's line (or the newest line) into sentences; pressing S again cycles them.
+  `StudyIntent.SentenceRequested` builds a `StudyCard` with `Scope = Sentence` (same card slot,
+  `LookupId` invalidation); `IExplainer.ExplainSentenceAsync` returns a `SentenceExplanation`
+  (gist, clauses, tone, grammar, notice, translation) parsed from JSON and cached in
+  `SentenceCache`; `StudyAction.SentenceUpdated` applies the result. The card renders the
+  sentence in a blue-bar quote and, when the LLM is configured, GIST / CLAUSES / GRAMMAR /
+  WHAT TO NOTICE / TONE / TRANSLATION sections with the same chips as the word card; offline it
+  shows the muted chips + config hint. Phrase cards still route through the word-card prompt.
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is

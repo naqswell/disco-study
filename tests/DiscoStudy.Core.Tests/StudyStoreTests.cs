@@ -72,6 +72,27 @@ namespace DiscoStudy.Core.Tests
 
             public LlmExplanation Answer { get; set; } = new LlmExplanation("значение", "What do you want?", "Да?");
 
+            public int SentenceCalls { get; private set; }
+
+            public string? LastSentence { get; private set; }
+
+            public SentenceExplanation SentenceAnswer { get; set; } =
+                new SentenceExplanation("Is that so?", new[] { "Yes? - a short question" }, "neutral", "short question", "rising intonation", "Да?");
+
+            public Exception? SentenceError { get; set; }
+
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+            {
+                SentenceCalls++;
+                LastSentence = sentence;
+                if (SentenceError != null)
+                {
+                    return Task.FromException<SentenceExplanation>(SentenceError);
+                }
+
+                return Task.FromResult(SentenceAnswer);
+            }
+
             public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
             {
                 Calls++;

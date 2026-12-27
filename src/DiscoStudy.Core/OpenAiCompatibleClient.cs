@@ -62,6 +62,36 @@ namespace DiscoStudy.Core
 
         public async Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
         {
+            var content = await CompleteAsync(
+                StudyPrompts.System(_settings.TargetLanguage),
+                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word),
+                cancellationToken).ConfigureAwait(false);
+            var explanation = LlmExplanation.FromModelContent(content);
+            if (explanation.IsEmpty && string.IsNullOrEmpty(explanation.Translation))
+            {
+                throw new LlmException("LLM returned an empty answer.");
+            }
+
+            return explanation;
+        }
+
+        public async Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+        {
+            var content = await CompleteAsync(
+                StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel),
+                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence),
+                cancellationToken).ConfigureAwait(false);
+            var explanation = SentenceExplanation.FromModelContent(content);
+            if (explanation.IsEmpty)
+            {
+                throw new LlmException("LLM returned an empty answer.");
+            }
+
+            return explanation;
+        }
+
+        private async Task<string> CompleteAsync(string systemPrompt, string userPrompt, CancellationToken cancellationToken)
+        {
             if (!_settings.IsConfigured)
             {
                 throw new LlmException("LLM is not configured: set BaseUrl, ApiKey and Model in the plugin config.");
@@ -74,8 +104,8 @@ namespace DiscoStudy.Core
                 temperature = 0.2,
                 messages = new[]
                 {
-                    new { role = "system", content = StudyPrompts.System(_settings.TargetLanguage) },
-                    new { role = "user", content = StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word) },
+                    new { role = "system", content = systemPrompt },
+                    new { role = "user", content = userPrompt },
                 },
             };
 
@@ -105,14 +135,7 @@ namespace DiscoStudy.Core
                     throw new LlmException($"LLM returned HTTP {(int)response.StatusCode}: {Clip(body, 200)}");
                 }
 
-                var content = ExtractContent(body);
-                var explanation = LlmExplanation.FromModelContent(content);
-                if (explanation.IsEmpty && string.IsNullOrEmpty(explanation.Translation))
-                {
-                    throw new LlmException("LLM returned an empty answer.");
-                }
-
-                return explanation;
+                return ExtractContent(body);
             }
         }
 

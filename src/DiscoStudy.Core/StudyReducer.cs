@@ -121,12 +121,27 @@ namespace DiscoStudy.Core
                         : state;
 
                 case StudyAction.LlmUpdated updated:
-                    return updated.LookupId == state.LookupId && state.Card != null
+                    return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Word
                         ? state.With(
                             state.IsOpen,
                             state.Line,
                             state.Options,
                             state.Card.WithLlm(updated.Llm),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
+                case StudyAction.SentenceUpdated updated:
+                    return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Sentence
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithSentence(updated.Status, updated.Info, updated.Error),
                             state.LookupId,
                             state.Transcript,
                             state.Follow,

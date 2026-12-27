@@ -80,9 +80,50 @@ namespace DiscoStudy.Core
         public static LlmCard Error(string message) => new LlmCard(LlmStatus.Error, null, message ?? string.Empty);
     }
 
-    /// <summary>The lookup card for one tapped word: WordNet senses plus the LLM answer state.</summary>
+    public enum StudyCardScope
+    {
+        Word,
+        Sentence,
+    }
+
+    /// <summary>
+    /// The lookup card: either a word/phrase lookup (WordNet senses plus the LLM answer state)
+    /// or a sentence card (the teacher-like breakdown of one sentence from the log).
+    /// </summary>
     public sealed class StudyCard
     {
+        private StudyCard(
+            StudyCardScope scope,
+            DialogueLine line,
+            string word,
+            string normalizedWord,
+            string lemma,
+            WordNetStatus wordNetStatus,
+            IReadOnlyList<WordNetSense> senses,
+            LlmCard llm,
+            string sentence,
+            int sentenceIndex,
+            int sentenceCount,
+            SentenceExplanation? sentenceInfo,
+            LlmStatus? sentenceStatus,
+            string errorMessage)
+        {
+            Scope = scope;
+            Line = line ?? throw new ArgumentNullException(nameof(line));
+            Word = word ?? string.Empty;
+            NormalizedWord = normalizedWord ?? string.Empty;
+            Lemma = lemma ?? string.Empty;
+            WordNetStatus = wordNetStatus;
+            Senses = senses ?? Array.Empty<WordNetSense>();
+            Llm = llm ?? throw new ArgumentNullException(nameof(llm));
+            Sentence = sentence ?? string.Empty;
+            SentenceIndex = sentenceIndex;
+            SentenceCount = Math.Max(1, sentenceCount);
+            SentenceInfo = sentenceInfo;
+            SentenceStatus = sentenceStatus;
+            ErrorMessage = errorMessage ?? string.Empty;
+        }
+
         public StudyCard(
             DialogueLine line,
             string word,
@@ -91,19 +132,15 @@ namespace DiscoStudy.Core
             WordNetStatus wordNetStatus,
             IReadOnlyList<WordNetSense> senses,
             LlmCard llm)
+            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty)
         {
-            Line = line ?? throw new ArgumentNullException(nameof(line));
-            Word = word ?? string.Empty;
-            NormalizedWord = normalizedWord ?? string.Empty;
-            Lemma = lemma ?? string.Empty;
-            WordNetStatus = wordNetStatus;
-            Senses = senses ?? Array.Empty<WordNetSense>();
-            Llm = llm ?? throw new ArgumentNullException(nameof(llm));
         }
+
+        public StudyCardScope Scope { get; }
 
         public DialogueLine Line { get; }
 
-        /// <summary>The raw token that was tapped.</summary>
+        /// <summary>The raw token that was tapped (word scope).</summary>
         public string Word { get; }
 
         public string NormalizedWord { get; }
@@ -116,8 +153,51 @@ namespace DiscoStudy.Core
 
         public LlmCard Llm { get; }
 
+        /// <summary>The sentence shown by a sentence card.</summary>
+        public string Sentence { get; }
+
+        /// <summary>Index of the sentence inside its line (for cycling with the S key).</summary>
+        public int SentenceIndex { get; }
+
+        public int SentenceCount { get; }
+
+        public SentenceExplanation? SentenceInfo { get; }
+
+        public LlmStatus? SentenceStatus { get; }
+
+        public string ErrorMessage { get; }
+
+        public static StudyCard CreateSentence(
+            DialogueLine line,
+            string sentence,
+            int index,
+            int count,
+            LlmStatus status,
+            SentenceExplanation? info = null,
+            string errorMessage = "")
+        {
+            return new StudyCard(
+                StudyCardScope.Sentence,
+                line,
+                string.Empty,
+                string.Empty,
+                string.Empty,
+                WordNetStatus.NotFound,
+                Array.Empty<WordNetSense>(),
+                LlmCard.NotInitialised(),
+                sentence,
+                index,
+                count,
+                info,
+                status,
+                errorMessage);
+        }
+
         public StudyCard WithLlm(LlmCard llm) =>
-            new StudyCard(Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage);
+
+        public StudyCard WithSentence(LlmStatus status, SentenceExplanation? info, string errorMessage) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage);
     }
 
     /// <summary>Everything the study panel renders. Immutable: each action produces a new state.</summary>

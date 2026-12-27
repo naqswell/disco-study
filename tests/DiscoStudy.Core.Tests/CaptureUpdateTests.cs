@@ -22,6 +22,9 @@ namespace DiscoStudy.Core.Tests
 
             public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
                 => Pending.Task;
+
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+                => Task.FromResult(new SentenceExplanation("g", new[] { "c" }, "t", "gr", "n", "tr"));
         }
 
         private static LlmSettings Settings(bool configured)

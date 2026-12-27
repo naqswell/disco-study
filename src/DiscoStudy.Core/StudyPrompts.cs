@@ -21,6 +21,32 @@ namespace DiscoStudy.Core
                 "Keep it short and concrete. No markdown, no commentary, JSON only.";
         }
 
+        public static string SystemSentence(string targetLanguage, string learnerLevel)
+        {
+            return
+                "You are an English language teacher helping a learner who is playing the video game Disco Elysium in English. " +
+                "The player's explanation language is " + targetLanguage + ". The learner's English level is " + learnerLevel + ". " +
+                "For one sentence from the game, reply with ONLY a JSON object with exactly these keys:\n" +
+                "{\n" +
+                "  \"gist\": \"the meaning of the whole sentence in plain, simple English at " + learnerLevel + " level\",\n" +
+                "  \"clauses\": [\"the sentence broken into 2-4 short chunks, each with its meaning in simple English\"],\n" +
+                "  \"tone\": \"the tone or register of the sentence in one short line in " + targetLanguage + "\",\n" +
+                "  \"grammar\": \"one grammar point worth noticing in this sentence, in " + targetLanguage + "\",\n" +
+                "  \"notice\": \"one short takeaway line in " + targetLanguage + " about what to notice here\",\n" +
+                "  \"translation\": \"the sentence translated naturally into " + targetLanguage + "\"\n" +
+                "}\n" +
+                "Keep everything short and concrete. No markdown, no commentary, JSON only.";
+        }
+
+        public static string UserSentence(string targetLanguage, string learnerLevel, string speaker, string sentence)
+        {
+            return
+                "Target language: " + targetLanguage + "\n" +
+                "Learner level: " + learnerLevel + "\n" +
+                "Speaker: " + (string.IsNullOrEmpty(speaker) ? "(unknown)" : speaker) + "\n" +
+                "Sentence: " + sentence;
+        }
+
         public static string User(string targetLanguage, string learnerLevel, string speaker, string line, string word)
         {
             return

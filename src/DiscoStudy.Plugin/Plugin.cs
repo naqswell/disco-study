@@ -114,12 +114,23 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("Could not open explanation cache: " + e.Message);
             }
 
+            SentenceCache? sentenceCache = null;
+            try
+            {
+                sentenceCache = new SentenceCache(Path.Combine(pluginDir, "sentence-cache"));
+            }
+            catch (Exception e)
+            {
+                Logger.LogWarning("Could not open sentence cache: " + e.Message);
+            }
+
             StudyPanelBehaviour.Dependencies = new StudyDependencies(
                 settings,
                 dictionary,
                 cache,
                 new OpenAiCompatibleClient(settings),
-                "BepInEx/config/" + Guid + ".cfg");
+                "BepInEx/config/" + Guid + ".cfg",
+                sentenceCache);
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;

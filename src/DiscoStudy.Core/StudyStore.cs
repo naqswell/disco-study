@@ -10,6 +10,9 @@ namespace DiscoStudy.Core
     public interface IExplainer
     {
         Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default);
+
+        /// <summary>Teacher-like breakdown of one sentence (sentence card, S key).</summary>
+        Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default);
     }
 
     /// <summary>Game-free dependencies of the study store, wired once by the plugin.</summary>
@@ -20,13 +23,15 @@ namespace DiscoStudy.Core
             WordNetDictionary? dictionary = null,
             ExplanationCache? cache = null,
             IExplainer? explainer = null,
-            string configFilePath = "")
+            string configFilePath = "",
+            SentenceCache? sentenceCache = null)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
             Cache = cache;
             Explainer = explainer;
             ConfigFilePath = configFilePath ?? string.Empty;
+            SentenceCache = sentenceCache;
         }
 
         public LlmSettings Settings { get; }
@@ -36,6 +41,8 @@ namespace DiscoStudy.Core
         public ExplanationCache? Cache { get; }
 
         public IExplainer? Explainer { get; }
+
+        public SentenceCache? SentenceCache { get; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
@@ -150,6 +157,23 @@ namespace DiscoStudy.Core
             /// <summary>Seq of the transcript entry the word was tapped in (null for a reply option).</summary>
             public int? AnchorSeq { get; }
         }
+
+        /// <summary>
+        /// The S key was pressed for a line: open (or advance to the next sentence of) its
+        /// sentence card.
+        /// </summary>
+        public sealed class SentenceRequested : StudyIntent
+        {
+            public SentenceRequested(DialogueLine line, int? anchorSeq = null)
+            {
+                Line = line ?? throw new ArgumentNullException(nameof(line));
+                AnchorSeq = anchorSeq;
+            }
+
+            public DialogueLine Line { get; }
+
+            public int? AnchorSeq { get; }
+        }
     }
 
     /// <summary>Internal events that the reducer turns into a new state.</summary>
@@ -257,6 +281,25 @@ namespace DiscoStudy.Core
 
             public LlmCard Llm { get; }
         }
+
+        public sealed class SentenceUpdated : StudyAction
+        {
+            public SentenceUpdated(int lookupId, LlmStatus status, SentenceExplanation? info, string error = "")
+            {
+                LookupId = lookupId;
+                Status = status;
+                Info = info;
+                Error = error ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public LlmStatus Status { get; }
+
+            public SentenceExplanation? Info { get; }
+
+            public string Error { get; }
+        }
     }
 
     /// <summary>A one-off effect for the view (currently: a log line). Not part of the state.</summary>
@@ -346,6 +389,10 @@ namespace DiscoStudy.Core
                 case StudyIntent.WordTapped tapped:
                     ExecuteWordTapped(tapped, context);
                     break;
+
+                case StudyIntent.SentenceRequested sentence:
+                    ExecuteSentenceRequested(sentence, context);
+                    break;
             }
         }
 
@@ -359,6 +406,16 @@ namespace DiscoStudy.Core
                 updated.Llm.Explanation != null)
             {
                 context.Publish(new StudyLabel(ShownLog(updated.Llm.Explanation, fromCache: false, _dependencies.Settings.TargetLanguage)));
+            }
+            else if (action is StudyAction.SentenceUpdated sentence &&
+                     sentence.LookupId == context.State.LookupId &&
+                     context.State.IsOpen &&
+                     sentence.Status == LlmStatus.Success &&
+                     sentence.Info != null)
+            {
+                context.Publish(new StudyLabel(
+                    $"Sentence card shown (cache=False, language={_dependencies.Settings.TargetLanguage}): " +
+                    $"gist=\"{StudyFormat.Clip(sentence.Info.Gist, 60)}\" translation=\"{StudyFormat.Clip(sentence.Info.Translation, 60)}\""));
             }
         }
 
@@ -497,6 +554,96 @@ namespace DiscoStudy.Core
                 new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Loading()),
                 anchorSeq));
             _ = RequestExplanationAsync(explainer, cache, key, line, word, lookupId, context);
+        }
+
+        private void ExecuteSentenceRequested(StudyIntent.SentenceRequested intent, IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            var line = intent.Line;
+            var sentences = SentenceSplitter.Split(line.Text);
+            if (sentences.Count == 0)
+            {
+                return;
+            }
+
+            // First press opens sentence 1; pressing S again on the same line cycles the sentences.
+            var index = 0;
+            var current = context.State.Card;
+            if (current != null &&
+                current.Scope == StudyCardScope.Sentence &&
+                StudyReducer.SameLine(current.Line, line) &&
+                sentences.Count > 1)
+            {
+                index = (current.SentenceIndex + 1) % sentences.Count;
+            }
+
+            var sentence = sentences[index];
+            var lookupId = context.State.LookupId + 1;
+            context.Publish(new StudyLabel(
+                $"Sentence card requested: {line.Key} sentence {index + 1}/{sentences.Count} (\"{StudyFormat.Clip(sentence, 80)}\")"));
+
+            var settings = _dependencies.Settings;
+            var cache = _dependencies.SentenceCache;
+            var explainer = _dependencies.Explainer;
+            if (explainer == null)
+            {
+                context.Send(new StudyAction.CardShown(
+                    lookupId,
+                    StudyCard.CreateSentence(line, sentence, index, sentences.Count, LlmStatus.NotInitialised),
+                    intent.AnchorSeq));
+                return;
+            }
+
+            var key = SentenceCache.BuildKey(settings.TargetLanguage, settings.Model, line.Key, index, sentence);
+            if (cache != null && cache.TryGet(key, out var cached))
+            {
+                context.Send(new StudyAction.CardShown(
+                    lookupId,
+                    StudyCard.CreateSentence(line, sentence, index, sentences.Count, LlmStatus.Cached, cached),
+                    intent.AnchorSeq));
+                context.Publish(new StudyLabel(
+                    $"Sentence card shown (cache=True, language={settings.TargetLanguage}): gist=\"{StudyFormat.Clip(cached.Gist, 60)}\""));
+                return;
+            }
+
+            if (!settings.IsConfigured)
+            {
+                context.Send(new StudyAction.CardShown(
+                    lookupId,
+                    StudyCard.CreateSentence(line, sentence, index, sentences.Count, LlmStatus.NotConfigured),
+                    intent.AnchorSeq));
+                return;
+            }
+
+            context.Send(new StudyAction.CardShown(
+                lookupId,
+                StudyCard.CreateSentence(line, sentence, index, sentences.Count, LlmStatus.Loading),
+                intent.AnchorSeq));
+            _ = RequestSentenceAsync(explainer, cache, key, line, sentence, lookupId, context);
+        }
+
+        private static async Task RequestSentenceAsync(
+            IExplainer explainer,
+            SentenceCache? cache,
+            string key,
+            DialogueLine line,
+            string sentence,
+            int lookupId,
+            IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            try
+            {
+                var answer = await explainer.ExplainSentenceAsync(line.Speaker, sentence).ConfigureAwait(false);
+                if (cache != null)
+                {
+                    cache.Set(key, answer);
+                }
+
+                context.Send(new StudyAction.SentenceUpdated(lookupId, LlmStatus.Success, answer));
+            }
+            catch (Exception e)
+            {
+                context.Send(new StudyAction.SentenceUpdated(lookupId, LlmStatus.Error, null, e.Message));
+            }
         }
 
         private static async Task RequestExplanationAsync(
