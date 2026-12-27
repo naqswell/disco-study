@@ -211,6 +211,10 @@ game shows dialogue line
   sentence in a blue-bar quote and, when the LLM is configured, GIST / CLAUSES / GRAMMAR /
   WHAT TO NOTICE / TONE / TRANSLATION sections with the same chips as the word card; offline it
   shows the muted chips + config hint. Phrase cards still route through the word-card prompt.
+- Phrase card by drag: chips carry their token span in the line text. Pressing on a word and
+  dragging to another word of the same line highlights the range; releasing opens the word-card
+  prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
+  phrase). Releasing on the same word is a normal click; dragging off the words cancels.
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is

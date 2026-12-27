@@ -106,6 +106,11 @@ namespace DiscoStudy.Plugin
 
             /// <summary>Transcript entry Seq for history chips; 0 for reply-option chips.</summary>
             public int Seq;
+
+            /// <summary>Span of the word inside its line text (for drag-selecting a phrase).</summary>
+            public int Start;
+
+            public int End;
         }
 
         // Filled once by Plugin.Load before the first frame.
@@ -162,6 +167,9 @@ namespace DiscoStudy.Plugin
         private bool _built;
         private int _hovered = -1;
         private int _tHovered = -1;
+        private int _dragList = -1;
+        private int _dragAnchor = -1;
+        private int _dragCurrent = -1;
         private bool _pillHovered;
         private int _pollCounter;
         private IReadOnlyList<DialogueLine>? _renderedOptions;
@@ -1707,11 +1715,23 @@ namespace DiscoStudy.Plugin
             rect.sizeDelta = new Vector2(width, height);
         }
 
+        private bool InDragRange(int list, int index)
+        {
+            if (_dragList != list || _dragCurrent < 0 || _dragAnchor < 0)
+            {
+                return false;
+            }
+
+            var lo = Mathf.Min(_dragAnchor, _dragCurrent);
+            var hi = Mathf.Max(_dragAnchor, _dragCurrent);
+            return index >= lo && index <= hi;
+        }
+
         private void RefreshChipColors(StudyState state)
         {
             for (var i = 0; i < _chips.Count; i++)
             {
-                _chips[i].Label.color = i == _hovered ? HighlightColor : ReplyOrange;
+                _chips[i].Label.color = InDragRange(1, i) || i == _hovered ? HighlightColor : ReplyOrange;
             }
 
             var card = state.Card;
@@ -1720,7 +1740,7 @@ namespace DiscoStudy.Plugin
             {
                 var chip = _tChips[i];
                 Color color;
-                if (i == _tHovered)
+                if (InDragRange(0, i) || i == _tHovered)
                 {
                     color = HighlightColor;
                 }
@@ -1751,6 +1771,9 @@ namespace DiscoStudy.Plugin
 
             _chipObjects.Clear();
             _chips.Clear();
+            _dragList = -1;
+            _dragAnchor = -1;
+            _dragCurrent = -1;
 
             if (options.Count == 0)
             {
@@ -1811,7 +1834,7 @@ namespace DiscoStudy.Plugin
                     if (token.Kind == TokenKind.Word)
                     {
                         TopLeft(label.rectTransform, x, y, width + 8f, lineHeight);
-                        _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text, Line = line, Seq = 0 });
+                        _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text, Line = line, Seq = 0, Start = token.Start, End = token.Start + token.Length });
                     }
                     else
                     {
@@ -1943,6 +1966,9 @@ namespace DiscoStudy.Plugin
             _transcriptDirty = false;
             ClearTranscriptObjects();
             _tHovered = -1;
+            _dragList = -1;
+            _dragAnchor = -1;
+            _dragCurrent = -1;
 
             var entries = state.Transcript;
             var count = entries.Count;
@@ -2134,6 +2160,8 @@ namespace DiscoStudy.Plugin
                         Word = token.Text,
                         Line = entry.Line,
                         Seq = entry.Seq,
+                        Start = token.Start,
+                        End = token.Start + token.Length,
                     });
                 }
                 else
@@ -2201,18 +2229,77 @@ namespace DiscoStudy.Plugin
                 RefreshChipColors(state);
             }
 
+            // Click = word card; drag from one word to another in the same line = phrase card.
+            // A press is resolved on mouse-up so both gestures share the same detection.
             if (Input.GetMouseButtonDown(0))
             {
                 if (tHover >= 0)
                 {
-                    ClickChip(_tChips[tHover]);
-                    return;
+                    _dragList = 0;
+                    _dragAnchor = tHover;
+                    _dragCurrent = tHover;
+                }
+                else if (rHover >= 0)
+                {
+                    _dragList = 1;
+                    _dragAnchor = rHover;
+                    _dragCurrent = rHover;
+                }
+                else
+                {
+                    _dragList = -1;
+                    _dragAnchor = -1;
+                    _dragCurrent = -1;
+                }
+            }
+
+            if (_dragList >= 0 && Input.GetMouseButton(0))
+            {
+                var cur = _dragList == 0 ? tHover : rHover;
+                var next = _dragCurrent;
+                if (cur < 0)
+                {
+                    next = -1; // dragged off the words: cancel
+                }
+                else if (cur == _dragAnchor)
+                {
+                    next = _dragAnchor;
+                }
+                else
+                {
+                    var a = _dragList == 0 ? _tChips[_dragAnchor] : _chips[_dragAnchor];
+                    var b = _dragList == 0 ? _tChips[cur] : _chips[cur];
+                    next = StudyReducer.SameLine(a.Line, b.Line) ? cur : -1;
                 }
 
-                if (rHover >= 0)
+                if (next != _dragCurrent)
                 {
-                    ClickChip(_chips[rHover]);
-                    return;
+                    _dragCurrent = next;
+                    RefreshChipColors(state);
+                }
+            }
+
+            if (_dragList >= 0 && Input.GetMouseButtonUp(0))
+            {
+                var list = _dragList;
+                var anchor = _dragAnchor;
+                var current = _dragCurrent;
+                _dragList = -1;
+                _dragAnchor = -1;
+                _dragCurrent = -1;
+                RefreshChipColors(state);
+
+                if (anchor >= 0 && current >= 0)
+                {
+                    var chips = list == 0 ? _tChips : _chips;
+                    if (current == anchor)
+                    {
+                        ClickChip(chips[anchor]);
+                    }
+                    else
+                    {
+                        SelectRange(chips[anchor], chips[current]);
+                    }
                 }
             }
 
@@ -2270,6 +2357,27 @@ namespace DiscoStudy.Plugin
             }
 
             _store!.Dispatch(new StudyIntent.SentenceRequested(line, state.Card != null ? state.CardAnchorSeq : null));
+        }
+
+        private void SelectRange(Chip a, Chip b)
+        {
+            if (!StudyReducer.SameLine(a.Line, b.Line))
+            {
+                return;
+            }
+
+            var text = a.Line.Text;
+            var start = Mathf.Clamp(Mathf.Min(a.Start, b.Start), 0, text.Length);
+            var end = Mathf.Clamp(Mathf.Max(a.End, b.End), start, text.Length);
+            var phrase = text.Substring(start, end - start).Trim();
+            if (phrase.Length == 0 || phrase.IndexOf(' ') < 0)
+            {
+                ClickChip(a);
+                return;
+            }
+
+            Plugin.Logger.LogInfo($"Phrase selected: \"{phrase}\" in {a.Line.Key}");
+            _store!.Dispatch(new StudyIntent.WordTapped(a.Line, phrase, a.Seq > 0 ? a.Seq : (int?)null));
         }
 
         private void ClickChip(Chip chip)
