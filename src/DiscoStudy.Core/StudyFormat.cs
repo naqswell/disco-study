@@ -7,6 +7,11 @@ namespace DiscoStudy.Core
     {
         public const int MaxSensesShown = 2;
 
+        /// <summary>Keep each sense short so two senses always fit the card's WordNet box.</summary>
+        public const int MaxGlossChars = 110;
+
+        public const int MaxSynonymsShown = 3;
+
         public const string WordNetUnavailableMessage =
             "WordNet data is not loaded. Put wordnet-en.tsv into BepInEx/plugins/DiscoStudy/data/.";
 
@@ -45,10 +50,18 @@ namespace DiscoStudy.Core
                     break;
                 }
 
-                var line = (shown + 1) + ". (" + sense.PartOfSpeech + ") " + sense.Gloss;
+                var gloss = Clip(sense.Gloss, MaxGlossChars);
+                var line = (shown + 1) + ". (" + sense.PartOfSpeech + ") " + gloss;
                 if (sense.Synonyms.Count > 0)
                 {
-                    line += "  [syn: " + string.Join(", ", sense.Synonyms) + "]";
+                    var synonyms = new List<string>();
+                    for (var i = 0; i < sense.Synonyms.Count && i < MaxSynonymsShown; i++)
+                    {
+                        synonyms.Add(sense.Synonyms[i]);
+                    }
+
+                    var more = sense.Synonyms.Count > MaxSynonymsShown ? ", …" : string.Empty;
+                    line += "  [syn: " + string.Join(", ", synonyms) + more + "]";
                 }
 
                 lines.Add(line);

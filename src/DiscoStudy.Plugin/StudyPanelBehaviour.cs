@@ -54,8 +54,11 @@ namespace DiscoStudy.Plugin
         private const float CardWordBottom = 330f;
         private const float WordNetBottom = 206f;
         private const float WordNetHeight = 116f;
-        private const float LlmBottom = 32f;
+        private const float LlmBottom = 30f;
         private const float LlmHeight = 168f;
+        private const float WordNetTopBottom = 320f;
+        private const float WordNetMaxHeight = 150f;
+        private const float WordNetLlmGap = 8f;
         private const float StatusBottom = 8f;
 
         private const int MaxSensesShown = 2;
@@ -66,7 +69,9 @@ namespace DiscoStudy.Plugin
 
         // Colours sampled from the game's own log panel: near-black #0E0E0E, white #F5F4F1 for
         // the current line and reply numerals, #94341A for reply text.
-        private static readonly Color PanelColor = new Color(0.051f, 0.051f, 0.055f, 1f);
+        // The game's log panel is a dark translucent overlay (world and snowflakes show through
+        // faintly); ~68% opacity over a near-black tint reproduces it.
+        private static readonly Color PanelColor = new Color(0.035f, 0.035f, 0.04f, 0.68f);
         private static readonly Color TextColor = new Color(0.96f, 0.95f, 0.93f, 1f);
         private static readonly Color CurrentTextColor = new Color(0.97f, 0.96f, 0.94f, 1f);
         private static readonly Color HistoryColor = new Color(0.56f, 0.56f, 0.55f, 1f);
@@ -785,6 +790,24 @@ namespace DiscoStudy.Plugin
             _wordNetText!.text = StudyFormat.WordNet(card);
             _llmText!.text = StudyFormat.Llm(card.Llm, dependencies.Settings.TargetLanguage, dependencies.ConfigFilePath);
             _statusText!.text = StudyFormat.Status(card.Llm);
+
+            // Layout the card from the top down: WordNet sized to its own text (capped), then the
+            // LLM answer in the remaining space, so long senses can never overlap the LLM text.
+            var wordNetHeight = Mathf.Clamp(_wordNetText.preferredHeight, 20f, WordNetMaxHeight);
+            TopFromBottom(_wordNetText.rectTransform, Pad, WordNetTopBottom, ContentWidth, wordNetHeight);
+            var llmTop = WordNetTopBottom - wordNetHeight - WordNetLlmGap;
+            var llmHeight = Mathf.Max(40f, llmTop - LlmBottom);
+            TopFromBottom(_llmText.rectTransform, Pad, llmTop, ContentWidth, llmHeight);
+        }
+
+        /// <summary>Anchor a rect's top edge at a given height above the panel bottom.</summary>
+        private static void TopFromBottom(RectTransform rect, float x, float topAboveBottom, float width, float height)
+        {
+            rect.anchorMin = new Vector2(0f, 0f);
+            rect.anchorMax = new Vector2(0f, 0f);
+            rect.pivot = new Vector2(0f, 1f);
+            rect.anchoredPosition = new Vector2(x, topAboveBottom);
+            rect.sizeDelta = new Vector2(width, height);
         }
 
         private void RefreshChipColors(StudyState state)
@@ -1034,7 +1057,8 @@ namespace DiscoStudy.Plugin
 
             if (_pillRect != null)
             {
-                TopLeft(_pillRect, ContentWidth - 214f, Mathf.Max(8f, viewportHeight - 50f), 200f, 40f);
+                // Top-right corner of the transcript, so it never covers the newest line.
+                TopLeft(_pillRect, ContentWidth - 214f, 4f, 200f, 40f);
             }
 
             if (count == 0)
