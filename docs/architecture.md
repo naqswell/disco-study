@@ -149,10 +149,12 @@ game shows dialogue line
   the log's right edge. There is no title or section labels (only a small clickable `H — hide`
   hint top-right). The lookup card opens as a compact block under the replies. Chips inside
   every entry stay tappable (gold when active). The strip is translucent like the game's panel:
-  rgba(9,9,10) at 68% opacity, so the world and snow show through faintly. The card is laid out
-  top-down each time: WordNet senses are clipped (110 chars per gloss, 3 synonyms) and the LLM
-  block starts right under their measured height, so a sense-heavy word like "think" (14 senses)
-  can never overlap the LLM text. The jump pill sits at the transcript's top-right. Measurements
+  rgba(9,9,10) at 78% opacity, so the world and snow show through faintly. The lookup card
+  appears ON TOP of the log (definition header over the dialogue): word, WordNet senses
+  (clipped: 110 chars per gloss, 3 synonyms), then the LLM help text, followed by a divider and
+  the log below; the log viewport starts under the card and the newest line stays visible above
+  the replies. Sizes are measured top-down each render, so a sense-heavy word like "think"
+  (14 senses) can never overlap the LLM text. The jump pill sits at the transcript's top-right. Measurements
   are taken from the game's log
   (2940x1912 screenshot, 1 ref unit = 1.6465 px): strip 490 px wide and flush left, text inset
   26 px, replies inset +14 px, history 22/28, current line 26/34, reply 23/30, entry gap 12,

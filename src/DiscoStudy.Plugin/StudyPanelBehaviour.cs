@@ -71,7 +71,7 @@ namespace DiscoStudy.Plugin
         // the current line and reply numerals, #94341A for reply text.
         // The game's log panel is a dark translucent overlay (world and snowflakes show through
         // faintly); ~68% opacity over a near-black tint reproduces it.
-        private static readonly Color PanelColor = new Color(0.035f, 0.035f, 0.04f, 0.68f);
+        private static readonly Color PanelColor = new Color(0.035f, 0.035f, 0.04f, 0.78f);
         private static readonly Color TextColor = new Color(0.96f, 0.95f, 0.93f, 1f);
         private static readonly Color CurrentTextColor = new Color(0.97f, 0.96f, 0.94f, 1f);
         private static readonly Color HistoryColor = new Color(0.56f, 0.56f, 0.55f, 1f);
@@ -127,6 +127,8 @@ namespace DiscoStudy.Plugin
         private GameObject? _cardDividerGo;
         private bool _cardVisible;
         private float _repliesHeight = 28f;
+        private float _viewportTop = ViewportTopOffset;
+        private float _cardBottom;
         private Text? _cardWordText;
         private Text? _cardTagText;
         private Text? _wordNetText;
@@ -478,7 +480,7 @@ namespace DiscoStudy.Plugin
             divider.raycastTarget = false;
             var dividerRect = divider.rectTransform;
             dividerRect.SetParent(panel, false);
-            BottomLeft(dividerRect, 0f, 0f, PanelWidth, 1f);
+            TopLeft(dividerRect, 0f, 0f, PanelWidth, 1f);
             dividerGo.SetActive(false);
             _cardDividerGo = dividerGo;
 
@@ -486,32 +488,28 @@ namespace DiscoStudy.Plugin
             _cardWordText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var cardWordRect = _cardWordText.rectTransform;
             cardWordRect.SetParent(panel, false);
-            BottomLeft(cardWordRect, Pad, CardWordBottom, ContentWidth - 150f, 34f);
+            TopLeft(cardWordRect, Pad, 12f, ContentWidth - 140f, 30f);
             _cardWordText.text = string.Empty;
 
-            _cardTagText = CreateText(panel, "CardTag", 12, GoldColor, FontStyle.Bold, TextAnchor.LowerRight);
+            _cardTagText = CreateText(panel, "CardTag", 12, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
             _cardTagText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var tagRect = _cardTagText.rectTransform;
             tagRect.SetParent(panel, false);
-            tagRect.anchorMin = new Vector2(0f, 0f);
-            tagRect.anchorMax = new Vector2(0f, 0f);
-            tagRect.pivot = new Vector2(0f, 0f);
-            tagRect.anchoredPosition = new Vector2(Pad + ContentWidth - 150f, CardWordBottom + 2f);
-            tagRect.sizeDelta = new Vector2(150f, 20f);
+            TopLeft(tagRect, Pad, 16f, ContentWidth, 20f);
             _cardTagText.text = string.Empty;
 
             _wordNetText = CreateText(panel, "WordNet", 17, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
             _wordNetText.lineSpacing = 1.02f;
             var wordNetRect = _wordNetText.rectTransform;
             wordNetRect.SetParent(panel, false);
-            BottomLeft(wordNetRect, Pad, WordNetBottom, ContentWidth, WordNetHeight);
+            TopLeft(wordNetRect, Pad, 46f, ContentWidth, 20f);
             _wordNetText.text = string.Empty;
 
             _llmText = CreateText(panel, "Llm", 17, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
             _llmText.lineSpacing = 1.02f;
             var llmRect = _llmText.rectTransform;
             llmRect.SetParent(panel, false);
-            BottomLeft(llmRect, Pad, LlmBottom, ContentWidth, LlmHeight);
+            TopLeft(llmRect, Pad, 70f, ContentWidth, 20f);
             _llmText.text = string.Empty;
 
             _statusText = CreateText(panel, "Status", 14, DimColor, FontStyle.Normal, TextAnchor.LowerLeft);
@@ -761,43 +759,59 @@ namespace DiscoStudy.Plugin
         private void RenderCard(StudyState state)
         {
             var cardOpen = state.Card != null;
-            if (cardOpen != _cardVisible)
+            var changed = cardOpen != _cardVisible;
+            _cardVisible = cardOpen;
+            if (_cardDividerGo != null)
             {
-                _cardVisible = cardOpen;
-                if (_cardDividerGo != null)
-                {
-                    _cardDividerGo.SetActive(cardOpen);
-                }
-
-                ApplyBottomLayout();
-                _transcriptDirty = true;
+                _cardDividerGo.SetActive(cardOpen);
             }
 
-            if (state.Card == null)
+            if (!cardOpen)
             {
                 _cardWordText!.text = string.Empty;
                 _cardTagText!.text = string.Empty;
                 _wordNetText!.text = string.Empty;
                 _llmText!.text = string.Empty;
                 _statusText!.text = string.Empty;
-                return;
+                _viewportTop = ViewportTopOffset;
+            }
+            else
+            {
+                var card = state.Card!;
+                var dependencies = Dependencies!;
+                _cardWordText!.text = StudyFormat.CardWord(card);
+                _cardTagText!.text = IsCardFromEarlierLine(state) ? "FROM AN EARLIER LINE" : string.Empty;
+                _wordNetText!.text = StudyFormat.WordNet(card);
+                _llmText!.text = StudyFormat.Llm(card.Llm, dependencies.Settings.TargetLanguage, dependencies.ConfigFilePath);
+                _statusText!.text = StudyFormat.Status(card.Llm);
+
+                // The card sits on top of the log, like a definition header over the dialogue:
+                // word, WordNet senses (capped), then the LLM help text; the log starts under it.
+                var wordNetHeight = Mathf.Clamp(_wordNetText.preferredHeight, 20f, 130f);
+                TopLeft(_wordNetText.rectTransform, Pad, 46f, ContentWidth, wordNetHeight);
+                var llmTop = 46f + wordNetHeight + 6f;
+                var llmHeight = Mathf.Clamp(_llmText.preferredHeight, 20f, 200f);
+                TopLeft(_llmText.rectTransform, Pad, llmTop, ContentWidth, llmHeight);
+
+                _cardBottom = llmTop + llmHeight + 10f;
+                if (_cardDividerGo != null)
+                {
+                    TopLeft(_cardDividerGo.GetComponent<RectTransform>(), 0f, _cardBottom, PanelWidth, 1f);
+                }
+
+                _viewportTop = _cardBottom + 8f;
             }
 
-            var card = state.Card;
-            var dependencies = Dependencies!;
-            _cardWordText!.text = StudyFormat.CardWord(card);
-            _cardTagText!.text = IsCardFromEarlierLine(state) ? "FROM AN EARLIER LINE" : string.Empty;
-            _wordNetText!.text = StudyFormat.WordNet(card);
-            _llmText!.text = StudyFormat.Llm(card.Llm, dependencies.Settings.TargetLanguage, dependencies.ConfigFilePath);
-            _statusText!.text = StudyFormat.Status(card.Llm);
+            if (changed || cardOpen)
+            {
+                if (state.Follow || state.CardHeld)
+                {
+                    _scrollPos = float.MaxValue; // keep the newest line visible while the card resizes the log
+                }
 
-            // Layout the card from the top down: WordNet sized to its own text (capped), then the
-            // LLM answer in the remaining space, so long senses can never overlap the LLM text.
-            var wordNetHeight = Mathf.Clamp(_wordNetText.preferredHeight, 20f, WordNetMaxHeight);
-            TopFromBottom(_wordNetText.rectTransform, Pad, WordNetTopBottom, ContentWidth, wordNetHeight);
-            var llmTop = WordNetTopBottom - wordNetHeight - WordNetLlmGap;
-            var llmHeight = Mathf.Max(40f, llmTop - LlmBottom);
-            TopFromBottom(_llmText.rectTransform, Pad, llmTop, ContentWidth, llmHeight);
+                ApplyBottomLayout();
+                _transcriptDirty = true;
+            }
         }
 
         /// <summary>Anchor a rect's top edge at a given height above the panel bottom.</summary>
@@ -944,27 +958,23 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
-        /// Replies sit near the panel's bottom edge like the game's option list; when a lookup
-        /// card is open the replies (and the transcript above them) move up to make room for it.
+        /// Replies stay near the panel's bottom edge like the game's option list (222 px bottom
+        /// gap, the same gap the game's log keeps above its HUD buttons). The transcript fills the
+        /// space between the top (below an open card, if any) and the replies block.
         /// </summary>
         private void ApplyBottomLayout()
         {
-            var repliesBottom = _cardVisible ? RepliesBottom : RepliesBottomNoCard;
-            if (_cardDividerGo != null)
-            {
-                var dividerRect = _cardDividerGo.GetComponent<RectTransform>();
-                BottomLeft(dividerRect, 0f, RepliesBottom + _repliesHeight + (RepliesGap * 0.5f), PanelWidth, 1f);
-            }
-
+            const float repliesBottom = RepliesBottomNoCard;
             if (_repliesArea != null)
             {
                 var pos = _repliesArea.anchoredPosition;
-                _repliesArea.anchoredPosition = new Vector2(pos.x, repliesBottom);
+                _repliesArea.anchoredPosition = new Vector2(Pad + ReplyIndent, repliesBottom);
             }
 
             if (_viewportRect != null)
             {
                 _viewportRect.offsetMin = new Vector2(Pad, repliesBottom + _repliesHeight + RepliesGap);
+                _viewportRect.offsetMax = new Vector2(Pad + ContentWidth, -_viewportTop);
             }
         }
 
