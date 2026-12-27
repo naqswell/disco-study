@@ -41,6 +41,13 @@ namespace DiscoStudy.Core
         public string ConfigFilePath { get; }
     }
 
+    public enum BrowseReason
+    {
+        ScrollUp,
+        ScrollbarDrag,
+        Anchor,
+    }
+
     /// <summary>Inputs from the view (the study panel).</summary>
     public abstract class StudyIntent
     {
@@ -51,15 +58,18 @@ namespace DiscoStudy.Core
         /// <summary>Show the panel with a snapshot of the captured dialogue state; clears the card.</summary>
         public sealed class Open : StudyIntent
         {
-            public Open(DialogueLine? line, IReadOnlyList<DialogueLine>? options)
+            public Open(DialogueLine? line, IReadOnlyList<DialogueLine>? options, IReadOnlyList<TranscriptEntry>? transcript = null)
             {
                 Line = line;
                 Options = options;
+                Transcript = transcript;
             }
 
             public DialogueLine? Line { get; }
 
             public IReadOnlyList<DialogueLine>? Options { get; }
+
+            public IReadOnlyList<TranscriptEntry>? Transcript { get; }
         }
 
         /// <summary>
@@ -68,15 +78,49 @@ namespace DiscoStudy.Core
         /// </summary>
         public sealed class CaptureChanged : StudyIntent
         {
-            public CaptureChanged(DialogueLine? line, IReadOnlyList<DialogueLine>? options)
+            public CaptureChanged(DialogueLine? line, IReadOnlyList<DialogueLine>? options, IReadOnlyList<TranscriptEntry>? transcript = null)
             {
                 Line = line;
                 Options = options;
+                Transcript = transcript;
             }
 
             public DialogueLine? Line { get; }
 
             public IReadOnlyList<DialogueLine>? Options { get; }
+
+            public IReadOnlyList<TranscriptEntry>? Transcript { get; }
+        }
+
+        /// <summary>The reader scrolled by hand: stop following the newest entry.</summary>
+        public sealed class BrowseStarted : StudyIntent
+        {
+            public BrowseStarted(BrowseReason reason)
+            {
+                Reason = reason;
+            }
+
+            public BrowseReason Reason { get; }
+        }
+
+        /// <summary>Jump to the newest entry (the pill, End, or reaching the bottom) and follow again.</summary>
+        public sealed class FollowLatest : StudyIntent
+        {
+            public static readonly FollowLatest Instance = new FollowLatest();
+
+            private FollowLatest()
+            {
+            }
+        }
+
+        /// <summary>Close the open card (same word again, the card's close control, Backspace).</summary>
+        public sealed class DismissCard : StudyIntent
+        {
+            public static readonly DismissCard Instance = new DismissCard();
+
+            private DismissCard()
+            {
+            }
         }
 
         /// <summary>Hide the panel and invalidate any lookup in flight.</summary>
@@ -92,15 +136,19 @@ namespace DiscoStudy.Core
         /// <summary>A word chip was tapped: look up WordNet senses and start the LLM card.</summary>
         public sealed class WordTapped : StudyIntent
         {
-            public WordTapped(DialogueLine line, string word)
+            public WordTapped(DialogueLine line, string word, int? anchorSeq = null)
             {
                 Line = line ?? throw new ArgumentNullException(nameof(line));
                 Word = word ?? string.Empty;
+                AnchorSeq = anchorSeq;
             }
 
             public DialogueLine Line { get; }
 
             public string Word { get; }
+
+            /// <summary>Seq of the transcript entry the word was tapped in (null for a reply option).</summary>
+            public int? AnchorSeq { get; }
         }
     }
 
@@ -113,15 +161,18 @@ namespace DiscoStudy.Core
 
         public sealed class PanelOpened : StudyAction
         {
-            public PanelOpened(DialogueLine? line, IReadOnlyList<DialogueLine> options)
+            public PanelOpened(DialogueLine? line, IReadOnlyList<DialogueLine> options, IReadOnlyList<TranscriptEntry>? transcript = null)
             {
                 Line = line;
                 Options = options ?? Array.Empty<DialogueLine>();
+                Transcript = transcript ?? Array.Empty<TranscriptEntry>();
             }
 
             public DialogueLine? Line { get; }
 
             public IReadOnlyList<DialogueLine> Options { get; }
+
+            public IReadOnlyList<TranscriptEntry> Transcript { get; }
         }
 
         public sealed class PanelClosed : StudyAction
@@ -135,28 +186,63 @@ namespace DiscoStudy.Core
 
         public sealed class CaptureChanged : StudyAction
         {
-            public CaptureChanged(DialogueLine? line, IReadOnlyList<DialogueLine> options)
+            public CaptureChanged(DialogueLine? line, IReadOnlyList<DialogueLine> options, IReadOnlyList<TranscriptEntry>? transcript = null)
             {
                 Line = line;
                 Options = options ?? Array.Empty<DialogueLine>();
+                Transcript = transcript;
             }
 
             public DialogueLine? Line { get; }
 
             public IReadOnlyList<DialogueLine> Options { get; }
+
+            /// <summary>The new transcript snapshot, or null when the capture has no transcript.</summary>
+            public IReadOnlyList<TranscriptEntry>? Transcript { get; }
+        }
+
+        public sealed class BrowseStarted : StudyAction
+        {
+            public BrowseStarted(BrowseReason reason)
+            {
+                Reason = reason;
+            }
+
+            public BrowseReason Reason { get; }
+        }
+
+        public sealed class FollowLatest : StudyAction
+        {
+            public static readonly FollowLatest Instance = new FollowLatest();
+
+            private FollowLatest()
+            {
+            }
+        }
+
+        public sealed class CardDismissed : StudyAction
+        {
+            public static readonly CardDismissed Instance = new CardDismissed();
+
+            private CardDismissed()
+            {
+            }
         }
 
         public sealed class CardShown : StudyAction
         {
-            public CardShown(int lookupId, StudyCard card)
+            public CardShown(int lookupId, StudyCard card, int? anchorSeq = null)
             {
                 LookupId = lookupId;
                 Card = card ?? throw new ArgumentNullException(nameof(card));
+                AnchorSeq = anchorSeq;
             }
 
             public int LookupId { get; }
 
             public StudyCard Card { get; }
+
+            public int? AnchorSeq { get; }
         }
 
         public sealed class LlmUpdated : StudyAction
@@ -237,6 +323,26 @@ namespace DiscoStudy.Core
                     ExecuteCaptureChanged(changed, context);
                     break;
 
+                case StudyIntent.BrowseStarted browse:
+                    context.Send(new StudyAction.BrowseStarted(browse.Reason));
+                    context.Publish(new StudyLabel("Follow paused (reason=" + browse.Reason + ")"));
+                    break;
+
+                case StudyIntent.FollowLatest _:
+                    context.Send(StudyAction.FollowLatest.Instance);
+                    context.Publish(new StudyLabel("Follow resumed"));
+                    break;
+
+                case StudyIntent.DismissCard _:
+                    if (context.State.Card == null)
+                    {
+                        break;
+                    }
+
+                    context.Send(StudyAction.CardDismissed.Instance);
+                    context.Publish(new StudyLabel("Card dismissed"));
+                    break;
+
                 case StudyIntent.WordTapped tapped:
                     ExecuteWordTapped(tapped, context);
                     break;
@@ -265,11 +371,28 @@ namespace DiscoStudy.Core
                 options[i] = source[i];
             }
 
+            var transcript = CopyTranscript(intent.Transcript);
             var line = intent.Line;
-            context.Send(new StudyAction.PanelOpened(line, options));
+            context.Send(new StudyAction.PanelOpened(line, options, transcript));
             context.Publish(new StudyLabel(line == null
-                ? $"Panel opened (no line captured yet, replies={options.Length})"
-                : $"Panel opened for line {line.Key} (\"{StudyFormat.Clip(line.Text, 80)}\", replies={options.Length})"));
+                ? $"Panel opened (no line captured yet, replies={options.Length}, history={transcript.Length})"
+                : $"Panel opened for line {line.Key} (\"{StudyFormat.Clip(line.Text, 80)}\", replies={options.Length}, history={transcript.Length})"));
+        }
+
+        private static TranscriptEntry[] CopyTranscript(IReadOnlyList<TranscriptEntry>? source)
+        {
+            if (source == null || source.Count == 0)
+            {
+                return Array.Empty<TranscriptEntry>();
+            }
+
+            var copy = new TranscriptEntry[source.Count];
+            for (var i = 0; i < copy.Length; i++)
+            {
+                copy[i] = source[i];
+            }
+
+            return copy;
         }
 
         private static void ExecuteCaptureChanged(StudyIntent.CaptureChanged intent, IStoreContext<StudyState, StudyAction, StudyLabel> context)
@@ -286,22 +409,26 @@ namespace DiscoStudy.Core
                 options[i] = source[i];
             }
 
+            var transcript = intent.Transcript != null ? CopyTranscript(intent.Transcript) : context.State.Transcript;
             var line = intent.Line;
-            if (StudyReducer.SameLine(context.State.Line, line) && StudyReducer.SameOptions(context.State.Options, options))
+            if (StudyReducer.SameLine(context.State.Line, line) &&
+                StudyReducer.SameOptions(context.State.Options, options) &&
+                StudyReducer.SameTranscript(context.State.Transcript, transcript))
             {
                 return;
             }
 
-            context.Send(new StudyAction.CaptureChanged(line, options));
+            context.Send(new StudyAction.CaptureChanged(line, options, transcript));
             context.Publish(new StudyLabel(line == null
-                ? $"Panel updated (no line, replies={options.Length})"
-                : $"Panel updated for line {line.Key} (\"{StudyFormat.Clip(line.Text, 80)}\", replies={options.Length})"));
+                ? $"Panel updated (no line, replies={options.Length}, history={transcript.Count})"
+                : $"Panel updated for line {line.Key} (\"{StudyFormat.Clip(line.Text, 80)}\", replies={options.Length}, history={transcript.Count})"));
         }
 
         private void ExecuteWordTapped(StudyIntent.WordTapped intent, IStoreContext<StudyState, StudyAction, StudyLabel> context)
         {
             var line = intent.Line;
             var word = intent.Word;
+            var anchorSeq = intent.AnchorSeq;
             if (string.IsNullOrEmpty(word))
             {
                 return;
@@ -340,7 +467,8 @@ namespace DiscoStudy.Core
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotInitialised())));
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotInitialised()),
+                    anchorSeq));
                 return;
             }
 
@@ -349,7 +477,8 @@ namespace DiscoStudy.Core
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Cached(cached))));
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Cached(cached)),
+                    anchorSeq));
                 context.Publish(new StudyLabel(ShownLog(cached, fromCache: true, settings.TargetLanguage)));
                 return;
             }
@@ -358,13 +487,15 @@ namespace DiscoStudy.Core
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotConfigured())));
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotConfigured()),
+                    anchorSeq));
                 return;
             }
 
             context.Send(new StudyAction.CardShown(
                 lookupId,
-                new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Loading())));
+                new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Loading()),
+                anchorSeq));
             _ = RequestExplanationAsync(explainer, cache, key, line, word, lookupId, context);
         }
 

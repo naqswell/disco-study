@@ -203,7 +203,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Null(h.State.Line);
             Assert.Empty(h.State.Options);
             Assert.Equal("Disco Study", StudyFormat.Title(h.State));
-            Assert.Contains("Panel opened (no line captured yet, replies=0)", h.Labels);
+            Assert.Contains("Panel opened (no line captured yet, replies=0, history=0)", h.Labels);
         }
 
         [Fact]
@@ -419,7 +419,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Close_invalidates_a_pending_lookup_and_reopen_clears_the_card()
+        public async Task Close_invalidates_a_pending_lookup_and_reopen_clears_the_card()
         {
             var explainer = new FakeExplainer { Pending = new TaskCompletionSource<LlmExplanation>() };
             using var cache = new TempCache();
@@ -431,9 +431,11 @@ namespace DiscoStudy.Core.Tests
 
             h.Store.Dispatch(StudyIntent.Close.Instance);
             explainer.Pending!.SetResult(new LlmExplanation("дело", "a case", "Дело"));
+            await Task.Delay(30);
 
+            // Hiding closes the card and invalidates the lookup in flight.
             Assert.False(h.State.IsOpen);
-            Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
+            Assert.Null(h.State.Card);
             Assert.DoesNotContain(h.Labels, l => l.StartsWith("LLM card shown", StringComparison.Ordinal));
 
             h.Store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));

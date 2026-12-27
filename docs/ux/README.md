@@ -83,6 +83,16 @@ resolved choice.
 8. Easy English generator (`Q` toggle), built-in SRS when Anki is absent, audio/TTS, controller /
    Steam Deck focus map, CJK / RTL fonts (TextMeshPro OS font fallback).
 
+## Implementation status (chat transcript P0)
+
+Done (commits after `87acecc`): rolling transcript with dedupe/cap/reset; chat-style panel in the
+left dock with current line highlight, speaker eyebrows + time, orange `YOU` replies, pinned
+reply options with count; tappable history words; card survives new lines and shows
+`FROM AN EARLIER LINE`; follow paused on scroll-up / card hold, `↓ n new lines` pill, `End` and
+pill resume; wheel + Up/Down/PgUp/PgDn/Home/End scrolling; Backspace closes the card then hides;
+hidden panel keeps history. Later: object pooling, draggable scrollbar, hover-hold, `LATEST`
+tag, top-left HUD tile per the doc, sentence/phrase/replies cards from history (P1).
+
 ## Open choices for the user
 
 - Start P0 with the **split dock layout first** or with **sentence/phrase cards on the current

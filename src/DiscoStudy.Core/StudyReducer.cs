@@ -1,5 +1,5 @@
 using System.Collections.Generic;
-using System;
+
 namespace DiscoStudy.Core
 {
     /// <summary>Pure state transitions for <see cref="StudyStore"/>.</summary>
@@ -10,20 +10,31 @@ namespace DiscoStudy.Core
             switch (action)
             {
                 case StudyAction.PanelOpened opened:
-                    return state.With(
-                        isOpen: true,
-                        line: opened.Line,
-                        options: opened.Options,
-                        card: null,
-                        lookupId: state.LookupId + 1);
+                    return new StudyState(
+                        true,
+                        opened.Line,
+                        opened.Options,
+                        null,
+                        state.LookupId + 1,
+                        opened.Transcript,
+                        follow: true,
+                        cardHeld: false,
+                        unseen: 0,
+                        cardAnchorSeq: null);
 
                 case StudyAction.PanelClosed _:
+                    // Hiding closes the card and invalidates lookups in flight; the transcript stays.
                     return state.With(
-                        isOpen: false,
-                        line: state.Line,
-                        options: state.Options,
-                        card: state.Card,
-                        lookupId: state.LookupId + 1);
+                        false,
+                        state.Line,
+                        state.Options,
+                        null,
+                        state.LookupId + 1,
+                        state.Transcript,
+                        follow: true,
+                        cardHeld: false,
+                        unseen: 0,
+                        cardAnchorSeq: null);
 
                 case StudyAction.CaptureChanged changed:
                     if (!state.IsOpen)
@@ -33,39 +44,116 @@ namespace DiscoStudy.Core
 
                     var lineChanged = !SameLine(state.Line, changed.Line);
                     var optionsChanged = !SameOptions(state.Options, changed.Options);
-                    if (!lineChanged && !optionsChanged)
+                    var transcript = changed.Transcript ?? state.Transcript;
+                    var transcriptChanged = !ReferenceEquals(transcript, state.Transcript);
+                    if (!lineChanged && !optionsChanged && !transcriptChanged)
                     {
                         return state;
                     }
 
-                    // A new spoken line invalidates the open card (and any LLM request in flight);
-                    // only the reply options changing keeps the card you are reading.
+                    // While following, new entries scroll into view and nothing is unseen.
+                    // While browsing or holding a card, count the appended spoken entries for the pill.
+                    var unseen = state.Follow ? 0 : state.Unseen + (transcriptChanged ? CountAppended(state.Transcript, transcript) : 0);
+
+                    // A new line never clears the card or bumps LookupId: the card belongs to its entry.
                     return state.With(
-                        isOpen: true,
-                        line: changed.Line,
-                        options: changed.Options,
-                        card: lineChanged ? null : state.Card,
-                        lookupId: lineChanged ? state.LookupId + 1 : state.LookupId);
+                        true,
+                        changed.Line,
+                        changed.Options,
+                        state.Card,
+                        state.LookupId,
+                        transcript,
+                        state.Follow,
+                        state.CardHeld,
+                        unseen,
+                        state.CardAnchorSeq);
+
+                case StudyAction.BrowseStarted _:
+                    if (!state.IsOpen || (!state.Follow && !state.CardHeld))
+                    {
+                        return state;
+                    }
+
+                    // The reader scrolled by hand: stop following and release a card's hold.
+                    return state.With(
+                        state.IsOpen,
+                        state.Line,
+                        state.Options,
+                        state.Card,
+                        state.LookupId,
+                        state.Transcript,
+                        follow: false,
+                        cardHeld: false,
+                        state.Unseen,
+                        state.CardAnchorSeq);
+
+                case StudyAction.FollowLatest _:
+                    if (state.Follow && state.Unseen == 0)
+                    {
+                        return state;
+                    }
+
+                    return state.With(
+                        state.IsOpen,
+                        state.Line,
+                        state.Options,
+                        state.Card,
+                        state.LookupId,
+                        state.Transcript,
+                        follow: true,
+                        state.CardHeld,
+                        0,
+                        state.CardAnchorSeq);
 
                 case StudyAction.CardShown shown:
                     return shown.LookupId > state.LookupId
                         ? state.With(
-                            isOpen: state.IsOpen,
-                            line: state.Line,
-                            options: state.Options,
-                            card: shown.Card,
-                            lookupId: shown.LookupId)
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            shown.Card,
+                            shown.LookupId,
+                            state.Transcript,
+                            follow: false,
+                            cardHeld: true,
+                            state.Unseen,
+                            shown.AnchorSeq ?? state.CardAnchorSeq)
                         : state;
 
                 case StudyAction.LlmUpdated updated:
                     return updated.LookupId == state.LookupId && state.Card != null
                         ? state.With(
-                            isOpen: state.IsOpen,
-                            line: state.Line,
-                            options: state.Options,
-                            card: state.Card.WithLlm(updated.Llm),
-                            lookupId: state.LookupId)
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithLlm(updated.Llm),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
                         : state;
+
+                case StudyAction.CardDismissed _:
+                    if (state.Card == null)
+                    {
+                        return state;
+                    }
+
+                    // Dismissing a card that was holding the view resumes following the newest line.
+                    var resumeFollow = state.CardHeld;
+                    return state.With(
+                        state.IsOpen,
+                        state.Line,
+                        state.Options,
+                        null,
+                        state.LookupId + 1,
+                        state.Transcript,
+                        follow: resumeFollow || state.Follow,
+                        cardHeld: false,
+                        unseen: resumeFollow ? 0 : state.Unseen,
+                        cardAnchorSeq: null);
 
                 default:
                     return state;
@@ -113,6 +201,72 @@ namespace DiscoStudy.Core
             }
 
             return true;
+        }
+
+        /// <summary>Value equality for two transcript snapshots (order, identity and text).</summary>
+        public static bool SameTranscript(IReadOnlyList<TranscriptEntry> a, IReadOnlyList<TranscriptEntry> b)
+        {
+            if (ReferenceEquals(a, b))
+            {
+                return true;
+            }
+
+            if (a == null || b == null || a.Count != b.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < a.Count; i++)
+            {
+                if (a[i].Seq != b[i].Seq ||
+                    a[i].ConversationId != b[i].ConversationId ||
+                    a[i].EntryId != b[i].EntryId ||
+                    a[i].Kind != b[i].Kind ||
+                    a[i].Line.Speaker != b[i].Line.Speaker ||
+                    a[i].Line.Text != b[i].Line.Text)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        /// <summary>
+        /// Number of entries in <paramref name="next"/> that were appended after
+        /// <paramref name="previous"/> (a conversation reset counts everything in the new one).
+        /// </summary>
+        public static int CountAppended(IReadOnlyList<TranscriptEntry> previous, IReadOnlyList<TranscriptEntry> next)
+        {
+            if (next == null || next.Count == 0)
+            {
+                return 0;
+            }
+
+            if (previous == null || previous.Count == 0)
+            {
+                return next.Count;
+            }
+
+            var last = previous[previous.Count - 1];
+            if (next[0].ConversationId != last.ConversationId)
+            {
+                return next.Count; // the conversation changed: everything is new
+            }
+
+            var appended = 0;
+            for (var i = next.Count - 1; i >= 0; i--)
+            {
+                var entry = next[i];
+                if (entry.ConversationId == last.ConversationId && entry.Seq <= last.Seq)
+                {
+                    break;
+                }
+
+                appended++;
+            }
+
+            return appended;
         }
     }
 }

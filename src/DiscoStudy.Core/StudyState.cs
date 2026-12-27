@@ -123,13 +123,28 @@ namespace DiscoStudy.Core
     /// <summary>Everything the study panel renders. Immutable: each action produces a new state.</summary>
     public sealed class StudyState
     {
-        public StudyState(bool isOpen, DialogueLine? line, IReadOnlyList<DialogueLine> options, StudyCard? card, int lookupId)
+        public StudyState(
+            bool isOpen,
+            DialogueLine? line,
+            IReadOnlyList<DialogueLine> options,
+            StudyCard? card,
+            int lookupId,
+            IReadOnlyList<TranscriptEntry>? transcript = null,
+            bool follow = true,
+            bool cardHeld = false,
+            int unseen = 0,
+            int? cardAnchorSeq = null)
         {
             IsOpen = isOpen;
             Line = line;
             Options = options ?? Array.Empty<DialogueLine>();
             Card = card;
             LookupId = lookupId;
+            Transcript = transcript ?? Array.Empty<TranscriptEntry>();
+            Follow = follow;
+            CardHeld = cardHeld;
+            Unseen = unseen;
+            CardAnchorSeq = cardAnchorSeq;
         }
 
         public static StudyState Initial { get; } =
@@ -137,7 +152,7 @@ namespace DiscoStudy.Core
 
         public bool IsOpen { get; }
 
-        /// <summary>The current spoken line, or null if nothing was captured yet.</summary>
+        /// <summary>The newest spoken line, or null if nothing was captured yet.</summary>
         public DialogueLine? Line { get; }
 
         /// <summary>The player's current reply options, each treated as a line.</summary>
@@ -147,12 +162,44 @@ namespace DiscoStudy.Core
         public StudyCard? Card { get; }
 
         /// <summary>
-        /// Generation of the current lookup. Bumped when the panel opens or closes and on every
-        /// word tap, so late LLM results for an older lookup can be ignored.
+        /// Generation of the current lookup. Bumped on open/close and on every word tap or card
+        /// dismissal, so late LLM results for an older lookup can be ignored. New spoken lines do
+        /// NOT bump it: a card belongs to its entry and survives new lines.
         /// </summary>
         public int LookupId { get; }
 
-        public StudyState With(bool isOpen, DialogueLine? line, IReadOnlyList<DialogueLine> options, StudyCard? card, int lookupId) =>
-            new StudyState(isOpen, line, options, card, lookupId);
+        /// <summary>The rolling chat transcript of the current conversation, oldest first.</summary>
+        public IReadOnlyList<TranscriptEntry> Transcript { get; }
+
+        /// <summary>
+        /// True while the view follows the newest entry. Scrolling up, opening a card or holding
+        /// a card pauses following; the jump pill / End / reaching the bottom resumes it.
+        /// </summary>
+        public bool Follow { get; }
+
+        /// <summary>True while a card opened from the bottom is holding the view (not scrolled by hand).</summary>
+        public bool CardHeld { get; }
+
+        /// <summary>Entries appended while the reader was not following (drives the jump pill).</summary>
+        public int Unseen { get; }
+
+        /// <summary>Seq of the transcript entry the open card was opened from (when known).</summary>
+        public int? CardAnchorSeq { get; }
+
+        /// <summary>True when the card's line is not the newest spoken line.</summary>
+        public bool CardFromEarlierLine => Card != null && !StudyReducer.SameLine(Line, Card.Line);
+
+        public StudyState With(
+            bool isOpen,
+            DialogueLine? line,
+            IReadOnlyList<DialogueLine> options,
+            StudyCard? card,
+            int lookupId,
+            IReadOnlyList<TranscriptEntry>? transcript = null,
+            bool follow = true,
+            bool cardHeld = false,
+            int unseen = 0,
+            int? cardAnchorSeq = null) =>
+            new StudyState(isOpen, line, options, card, lookupId, transcript, follow, cardHeld, unseen, cardAnchorSeq);
     }
 }

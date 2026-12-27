@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using DiscoStudy.Core;
 using PixelCrushers.DialogueSystem;
 
 namespace DiscoStudy.Plugin
@@ -51,22 +52,39 @@ namespace DiscoStudy.Plugin
     }
 
     /// <summary>
-    /// Holds the latest spoken line and the player's current reply options, so the study panel
-    /// can show both on demand.
+    /// Holds the rolling dialogue transcript (every spoken line of the current conversation, with
+    /// the dedupe rules from <see cref="DialogueTranscript"/>) and the player's current reply
+    /// options, so the study panel can show the chat history and follow the dialogue live.
     /// </summary>
     internal static class DialogueCapture
     {
+        private const int TranscriptCapacity = 60;
+
         private static readonly object Gate = new object();
-        private static CapturedLine? _current;
+        private static readonly DialogueTranscript Transcript = new DialogueTranscript(TranscriptCapacity);
         private static CapturedOption[] _options = Array.Empty<CapturedOption>();
 
+        /// <summary>The newest spoken line, or null if nothing was captured yet.</summary>
         internal static CapturedLine? Current
         {
             get
             {
                 lock (Gate)
                 {
-                    return _current;
+                    var last = Transcript.Last;
+                    return last == null ? null : new CapturedLine(last.Line.Speaker, last.Line.Text, last.ConversationId, last.EntryId);
+                }
+            }
+        }
+
+        /// <summary>Snapshot of the transcript, oldest first.</summary>
+        internal static IReadOnlyList<TranscriptEntry> Entries
+        {
+            get
+            {
+                lock (Gate)
+                {
+                    return Transcript.ToArray();
                 }
             }
         }
@@ -84,14 +102,19 @@ namespace DiscoStudy.Plugin
 
         internal static void Set(string? speaker, string? text, int conversationId, int entryId)
         {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                return; // root entries and other silent callbacks
-            }
-
             lock (Gate)
             {
-                _current = new CapturedLine(speaker ?? string.Empty, text!.Trim(), conversationId, entryId);
+                Transcript.Append(speaker, text, conversationId, entryId, DateTime.Now, out _);
+            }
+        }
+
+        /// <summary>Forgets the transcript (scene teardown, new game).</summary>
+        internal static void ResetTranscript()
+        {
+            lock (Gate)
+            {
+                Transcript.Reset();
+                _options = Array.Empty<CapturedOption>();
             }
         }
 

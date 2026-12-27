@@ -101,21 +101,23 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void New_line_clears_the_open_card_and_bumps_the_lookup_id()
+        public void New_line_keeps_the_open_card_and_lookup_id()
         {
-            var labels = new List<string>();
-            var store = CreateStore(false, out _, labels);
+            var store = CreateStore(false, out _, labels: new List<string>());
             store.Dispatch(new StudyIntent.Open(LineA, new[] { Reply }));
             store.Dispatch(new StudyIntent.WordTapped(LineA, "case"));
-            Assert.NotNull(store.State.Card);
+            var card = store.State.Card;
             var lookupBefore = store.State.LookupId;
+            Assert.NotNull(card);
+            Assert.False(store.State.CardFromEarlierLine);
 
             store.Dispatch(new StudyIntent.CaptureChanged(LineB, Array.Empty<DialogueLine>()));
 
-            Assert.Null(store.State.Card);
+            Assert.Same(card, store.State.Card);
+            Assert.Equal(lookupBefore, store.State.LookupId);
             Assert.Equal("29:393", store.State.Line!.Key);
             Assert.Empty(store.State.Options);
-            Assert.True(store.State.LookupId > lookupBefore);
+            Assert.True(store.State.CardFromEarlierLine);
         }
 
         [Fact]
@@ -135,19 +137,26 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Late_llm_answer_for_a_replaced_line_is_dropped()
+        public async Task Late_llm_answer_still_lands_on_a_card_from_an_earlier_line()
         {
             var store = CreateStore(true, out var explainer, labels: new List<string>());
             store.Dispatch(new StudyIntent.Open(LineA, Array.Empty<DialogueLine>()));
-            store.Dispatch(new StudyIntent.WordTapped(LineA, "case"));
+            store.Dispatch(new StudyIntent.WordTapped(LineA, "case", anchorSeq: 1));
             Assert.Equal(LlmStatus.Loading, store.State.Card!.Llm.Status);
+            Assert.Equal(1, store.State.CardAnchorSeq);
 
             store.Dispatch(new StudyIntent.CaptureChanged(LineB, Array.Empty<DialogueLine>()));
             explainer.Pending.SetResult(new LlmExplanation("m", "r", "t"));
-            await Task.Delay(30);
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (store.State.Card!.Llm.Status != LlmStatus.Success && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(5);
+            }
 
-            Assert.Null(store.State.Card);
+            Assert.Equal(LlmStatus.Success, store.State.Card!.Llm.Status);
             Assert.Equal("29:393", store.State.Line!.Key);
+            Assert.True(store.State.CardFromEarlierLine);
+            Assert.Equal("29:121", store.State.Card.Line.Key);
         }
     }
 }

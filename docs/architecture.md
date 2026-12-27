@@ -141,14 +141,29 @@ game shows dialogue line
   title with speaker, line tokens (legacy `Text` chips, one per token, manual wrapping), divider,
   word card. The full-screen dim image has `raycastTarget` on, so clicks on the panel do not reach
   the game dialogue.
-- Docked mode (`Study.Docked`, default true): the panel is visible from startup, docked on the
-  left side of the screen (no full-screen dim/blocker; the panel image is the only raycast
-  target, so the game stays playable on the right). `H` still hides/shows it. While visible,
-  `StudyPanelBehaviour.Update` polls the capture (every 10 frames), and when the spoken line or
-  reply options changed it dispatches `StudyIntent.CaptureChanged`; `StudyReducer` updates
-  `StudyState.Line/Options` in place, clears the card and bumps `LookupId` when the line
-  changed (so late LLM answers for the old line are dropped), and keeps the card when only
-  reply options changed. The view rebuilds chips from the new state.
+- **Chat transcript in the left dock** (`docs/ux/chat-history-panel.md`): the panel is a
+  scrolling chat of the current conversation (NPC lines, skill voices, orange `YOU` replies),
+  newest at the bottom, with the reply options pinned under it.
+  - `DialogueTranscript` (Core) is the append-only history: per-conversation reset, dedupe of
+    the two capture hooks (blank ignored; same key as last entry + same text duplicate; same
+    key + different text updates in place; same key among last 2 duplicate; same key further
+    back appends), `You` lines close a beat, cap 60 entries in RAM. It is engine-free and
+    unit-tested; `DialogueCapture` wraps it with the poll for reply options.
+  - `StudyState` adds `Transcript`, `Follow`, `CardHeld`, `Unseen`, `CardAnchorSeq`;
+    intents `BrowseStarted`, `FollowLatest`, `DismissCard`; `WordTapped` carries `anchorSeq`.
+  - A new spoken line never clears the open card or bumps `LookupId` (the card belongs to its
+    entry and shows `FROM AN EARLIER LINE` once its entry is not the newest); `CaptureChanged`
+    updates `Line`/`Options`/`Transcript` in place, resets `Unseen` while following and counts
+    appended entries while browsing.
+  - View: transcript viewport with `RectMask2D`; only entries intersecting the viewport (+40 px
+    buffer) are built; heights are measured from cached token widths. Wheel over the viewport
+    (3 lines/notch) and Up/Down/PgUp/PgDn/Home/End (while the pointer is over the panel or a
+    card is open) scroll; scrolling up dispatches `BrowseStarted`, reaching the bottom or the
+    `↓ n new lines` / `↓ Jump to latest` pill or `End` dispatches `FollowLatest`. Opening a card
+    holds the view (`CardHeld`); clicking the same word again, Backspace or hiding closes it.
+    Hiding (`H`, Backspace with no card, HUD button, clickable hint) keeps the transcript;
+    scene teardown resets it. Not yet implemented from the doc: object pooling (window is rebuilt
+    on change), draggable scrollbar, hover-hold, `LATEST` tag.
 - HUD entry point: `StudyHudButton` on the same canvas — a 64x64 dark tile with a code-generated
   16x16 pixel-art open-book icon (Texture2D -> Sprite, no game assets), anchored bottom-right just
   left of the game's HUD icon bar (`HudButtonRight/HudButtonBottom`). It is always active (also
