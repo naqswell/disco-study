@@ -45,7 +45,7 @@ namespace DiscoStudy.Plugin
 
         // Replies block (bottom-anchored above the card block, height measured from the options).
         private const float RepliesBottom = 352f;
-        private const float RepliesBottomNoCard = 16f;
+        private const float RepliesBottomNoCard = 64f;
         private const float HudBottomOffset = 292f;
         private const float RepliesGap = 10f;
         private const int ReplyFontSize = 23;
