@@ -32,3 +32,6 @@ __pycache__/
 *.pyc
 .venv/
 venv/
+
+# Local dictionary data (built from WordNet, never committed)
+data/

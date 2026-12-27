@@ -85,3 +85,23 @@ game shows dialogue line
   assemblies in git; all generated locally.
 - LLM calls are optional and go only to the endpoint the user configured with
   their own key (or a local Ollama server). No telemetry.
+
+## Study panel (in-game, macOS verified)
+
+- Injected MonoBehaviour `StudyPanelBehaviour` (ClassInjector) drives everything from `Update`.
+- Hotkey: `Study.Hotkey` (default `H`; function keys need Fn on Mac keyboards). Toggle key or
+  Backspace closes the panel; Esc is left to the game (pause menu).
+- The panel is a runtime Unity UI canvas (CanvasScaler 1920x1080 reference) anchored bottom-right:
+  title with speaker, line tokens (legacy `Text` chips, one per token, manual wrapping), divider,
+  word card. The full-screen dim image has `raycastTarget` on, so clicks on the panel do not reach
+  the game dialogue.
+- Clicking a word chip: WordNet senses (lemma via `WordForms` candidates + exception lists), then an
+  OpenAI-compatible LLM call cached in `BepInEx/plugins/DiscoStudy/cache/<sha256>.json`.
+- Fonts: `Font.CreateDynamicFontFromOSFont` currently throws inside Il2CppInterop
+  (`Font..ctor(Il2CppStringArray, Int32)` not found), so the built-in dynamic Arial is used.
+- The game destroys our canvas on scene load even with `DontDestroyOnLoad`; the panel detects
+  `_root == null` in `Update` and rebuilds itself.
+- WordNet data: `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv`, built locally with
+  `tools/wordnet/build_wordnet.py` from the WordNet 3.1 dict (207k senses, 148k lemmas, ~250 ms load).
+- LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
+  (`BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `TargetLanguage`, `LearnerLevel`).

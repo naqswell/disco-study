@@ -1,8 +1,13 @@
+using System;
+using System.IO;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
+using DiscoStudy.Core;
 using HarmonyLib;
+using Il2CppInterop.Runtime.Injection;
+using UnityEngine;
 
 namespace DiscoStudy.Plugin
 {
@@ -26,11 +31,92 @@ namespace DiscoStudy.Plugin
                 true,
                 "Log the current dialogue line, speaker and entry id when the game shows a new subtitle.");
 
+            var hotkey = Config.Bind(
+                "Study",
+                "Hotkey",
+                "H",
+                "Key that opens the study panel (a Unity KeyCode name, e.g. H, F8, F9). Function keys may need Fn on Mac keyboards.");
+            var targetLanguage = Config.Bind(
+                "Study",
+                "TargetLanguage",
+                "Russian",
+                "Language of the explanations and translations. Any language name the LLM understands, e.g. Russian, Turkish, Polish, Spanish.");
+            var learnerLevel = Config.Bind(
+                "Study",
+                "LearnerLevel",
+                "B1",
+                "Learner level used in the prompt (A1-C2).");
+            var baseUrl = Config.Bind(
+                "Llm",
+                "BaseUrl",
+                "https://api.openai.com/v1",
+                "OpenAI-compatible API base URL (OpenAI, OpenRouter, a local Ollama server, ...).");
+            var apiKey = Config.Bind(
+                "Llm",
+                "ApiKey",
+                string.Empty,
+                "API key for the LLM endpoint. Leave empty to use only the offline WordNet dictionary.");
+            var model = Config.Bind(
+                "Llm",
+                "Model",
+                "gpt-4o-mini",
+                "Model name sent to the LLM endpoint.");
+
             Logger.LogInfo($"{Name} {Version} loading");
 
             var harmony = new Harmony(Guid);
             var applied = SubtitleProbe.Apply(harmony);
             Logger.LogInfo($"Probe hooks applied: {applied}");
+
+            // Offline dictionary and LLM cache live beside the plugin, never in the repository.
+            var pluginDir = Path.Combine(Paths.PluginPath, "DiscoStudy");
+            var wordNetPath = Path.Combine(pluginDir, "data", "wordnet-en.tsv");
+            if (File.Exists(wordNetPath))
+            {
+                try
+                {
+                    var started = DateTime.UtcNow;
+                    StudyPanelBehaviour.Dictionary = WordNetDictionary.LoadFile(wordNetPath);
+                    Logger.LogInfo($"WordNet loaded: {StudyPanelBehaviour.Dictionary.SenseCount} senses, " +
+                                   $"{StudyPanelBehaviour.Dictionary.LemmaCount} lemmas in {(DateTime.UtcNow - started).TotalMilliseconds:F0} ms");
+                }
+                catch (Exception e)
+                {
+                    Logger.LogWarning("Could not load WordNet data: " + e.Message);
+                }
+            }
+            else
+            {
+                Logger.LogWarning("WordNet data not found at " + wordNetPath + " (build it with tools/wordnet/build_wordnet.py)");
+            }
+
+            StudyPanelBehaviour.Settings = new LlmSettings
+            {
+                BaseUrl = baseUrl.Value,
+                ApiKey = apiKey.Value,
+                Model = model.Value,
+                TargetLanguage = targetLanguage.Value,
+                LearnerLevel = learnerLevel.Value,
+            };
+            try
+            {
+                StudyPanelBehaviour.Cache = new ExplanationCache(Path.Combine(pluginDir, "cache"));
+            }
+            catch (Exception e)
+            {
+                Logger.LogWarning("Could not open explanation cache: " + e.Message);
+            }
+
+            StudyPanelBehaviour.Client = new OpenAiCompatibleClient(StudyPanelBehaviour.Settings);
+            StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
+                ? parsedKey
+                : KeyCode.H;
+
+            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, targetLanguage={StudyPanelBehaviour.Settings.TargetLanguage}, " +
+                           $"llm={(StudyPanelBehaviour.Settings.IsConfigured ? StudyPanelBehaviour.Settings.Model : "not configured (offline only)")}");
+
+            ClassInjector.RegisterTypeInIl2Cpp<StudyPanelBehaviour>();
+            AddComponent<StudyPanelBehaviour>();
         }
     }
 }

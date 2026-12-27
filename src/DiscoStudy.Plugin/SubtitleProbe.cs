@@ -107,6 +107,7 @@ namespace DiscoStudy.Plugin
                 var dialogueEntry = entry.entry;
                 var entryId = dialogueEntry != null ? dialogueEntry.id : -1;
                 var conversationId = dialogueEntry != null ? dialogueEntry.conversationID : -1;
+                DialogueCapture.Set(entry.speakerName, entry.spokenLine, conversationId, entryId);
 
                 var report = string.Join(
                     "\n",
@@ -186,6 +187,7 @@ namespace DiscoStudy.Plugin
                 var speaker = subtitle.speakerInfo != null ? subtitle.speakerInfo.Name : null;
                 var entryId = entry != null ? entry.id : -1;
                 var conversationId = entry != null ? entry.conversationID : -1;
+                DialogueCapture.Set(speaker, text, conversationId, entryId);
 
                 var report = string.Join(
                     "\n",

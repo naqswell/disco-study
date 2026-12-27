@@ -11,4 +11,9 @@
     <Description>Game-free logic for the Disco Study English-learning layer.</Description>
   </PropertyGroup>
 
+  <ItemGroup>
+    <!-- Compiled against the 6.x package; the plugin runs on .NET 6 where System.Text.Json is in-box. -->
+    <PackageReference Include="System.Text.Json" Version="6.0.10" />
+  </ItemGroup>
+
 </Project>

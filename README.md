@@ -4,8 +4,10 @@ An English-learning layer for **Disco Elysium: The Final Cut** on Windows and ma
 You bring your own copy of the game; the tool adds an in-game study panel with
 word definitions, plain-English rephrasing and translation into your language.
 
-> Status: early development. The repository layout, the game-free core library and
-> the macOS build pipeline exist; the in-game plugin is next.
+> Status: study-panel MVP working on macOS. `H` opens the panel over the dialogue,
+> words are tappable, WordNet definitions work; the LLM card (meaning in context,
+> rephrase, translation) is wired and unit-tested, and needs an API key to go live.
+> Windows has not been tested yet.
 
 ## What it does (target)
 
@@ -65,6 +67,16 @@ Dictionary data packs are CC BY-SA 4.0 with attribution.
 dotnet test tests/DiscoStudy.Core.Tests      # core library tests
 python3 -m compileall tools                   # tools syntax check
 ```
+
+### Local data the plugin needs
+
+- `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv` — build it from WordNet 3.1:
+  `python3 tools/wordnet/build_wordnet.py <wordnet dict dir> <output tsv>`.
+- LLM (optional): set `[Llm] ApiKey` (and `BaseUrl`/`Model` if not OpenAI) in
+  `BepInEx/config/dev.discostudy.plugin.cfg`, plus `[Study] TargetLanguage` for your language.
+
+`tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
+generator come in later steps.
 
 See [docs/architecture.md](docs/architecture.md),
 [docs/decisions.md](docs/decisions.md) and [docs/roadmap.md](docs/roadmap.md).
