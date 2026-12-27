@@ -106,7 +106,11 @@ namespace DiscoStudy.Core
             int sentenceCount,
             SentenceExplanation? sentenceInfo,
             LlmStatus? sentenceStatus,
-            string errorMessage)
+            string errorMessage,
+            string? translation,
+            LlmStatus? translationStatus,
+            string translationError,
+            string actionHint)
         {
             Scope = scope;
             Line = line ?? throw new ArgumentNullException(nameof(line));
@@ -122,6 +126,10 @@ namespace DiscoStudy.Core
             SentenceInfo = sentenceInfo;
             SentenceStatus = sentenceStatus;
             ErrorMessage = errorMessage ?? string.Empty;
+            Translation = translation ?? string.Empty;
+            TranslationStatus = translationStatus;
+            TranslationError = translationError ?? string.Empty;
+            ActionHint = actionHint ?? string.Empty;
         }
 
         public StudyCard(
@@ -132,7 +140,7 @@ namespace DiscoStudy.Core
             WordNetStatus wordNetStatus,
             IReadOnlyList<WordNetSense> senses,
             LlmCard llm)
-            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty)
+            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty)
         {
         }
 
@@ -167,6 +175,17 @@ namespace DiscoStudy.Core
 
         public string ErrorMessage { get; }
 
+        /// <summary>Plain translation of the line (word card) or sentence (sentence card).</summary>
+        public string Translation { get; }
+
+        /// <summary>Null until a translation was requested; then Loading / Success / Error.</summary>
+        public LlmStatus? TranslationStatus { get; }
+
+        public string TranslationError { get; }
+
+        /// <summary>A short UI hint shown under the action chips (e.g. "needs an API key").</summary>
+        public string ActionHint { get; }
+
         public static StudyCard CreateSentence(
             DialogueLine line,
             string sentence,
@@ -190,14 +209,24 @@ namespace DiscoStudy.Core
                 count,
                 info,
                 status,
-                errorMessage);
+                errorMessage,
+                string.Empty,
+                null,
+                string.Empty,
+                string.Empty);
         }
 
         public StudyCard WithLlm(LlmCard llm) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint);
 
         public StudyCard WithSentence(LlmStatus status, SentenceExplanation? info, string errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint);
+
+        public StudyCard WithTranslation(LlmStatus status, string? translation, string? errorMessage) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint);
+
+        public StudyCard WithHint(string? hint) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty);
     }
 
     /// <summary>Everything the study panel renders. Immutable: each action produces a new state.</summary>

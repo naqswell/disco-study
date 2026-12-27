@@ -130,7 +130,8 @@ namespace DiscoStudy.Plugin
                 cache,
                 new OpenAiCompatibleClient(settings),
                 "BepInEx/config/" + Guid + ".cfg",
-                sentenceCache);
+                sentenceCache,
+                new FreeWebTranslator());
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;

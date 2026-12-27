@@ -196,12 +196,21 @@ game shows dialogue line
     Hiding (`H`, Backspace with no card, HUD button, clickable hint) keeps the transcript;
     scene teardown resets it. Not yet implemented from the doc: object pooling (window is rebuilt
     on change), draggable scrollbar, hover-hold, `LATEST` tag.
-- HUD entry point: `StudyHudButton` on the same canvas — a 64x64 dark tile with a code-generated
-  16x16 pixel-art open-book icon (Texture2D -> Sprite, no game assets), anchored bottom-right just
-  left of the game's HUD icon bar (`HudButtonRight/HudButtonBottom`). It is always active (also
-  while the panel is hidden), hover-highlights, and toggles the panel (Open/Close) on click; the
-  gold underline shows whether the panel is open. The chat-history research doc suggests a top-left tile
-  instead for 16:9/16:10 safety; revisit when the split dock lands.
+- HUD entry point: `StudyHudButton` mimics the game's own bottom-right HUD strip. A procedural
+  strip piece (`BuildHudStripSprite`, 165x135: near-black translucent fill sampled from the game
+  strip, slightly rising ragged top edge, lighter top/bottom rims, faint noise and scratches)
+  extends the game's strip to the left (100x82 units, anchored `-HudStripRight/-HudStripBottom`,
+  overlapping the game's strip left edge at ~715 units from the right). On it sits a line-art open
+  book glyph (`BuildBookIconSprite`, 144 px alpha mask from signed distances to strokes, 44 units)
+  in the same warm grey as the game's icons (149,139,127), on the game's icon pitch (~111 units
+  left of the first game icon at `-HudIconCenterRight/-HudIconCenterBottom = 739/66.5`). Hover
+  brightens the icon; while the panel is open the icon turns gold with a short gold underline.
+  Visibility follows the game's HUD strip: `IsGameHudMenuVisible()` checks
+  `HudMenuController.Current != null && activeInHierarchy && canvasGroup.alpha > 0.05`
+  (`HudMenuController` stays active for the strip in the character-sheet views while
+  `HudController` goes inactive), polled every 10 frames in `UpdateHudVisibility()`; the button is
+  hidden in the main menu, loading screens, pause menu and other pages that hide the strip, and
+  shows again in the world, in dialogue and in the character sheet. Clicking toggles the panel.
 - Sentence card (S key, pointer over the panel or a card open): `SentenceSplitter` splits the
   focused card's line (or the newest line) into sentences; pressing S again cycles them.
   `StudyIntent.SentenceRequested` builds a `StudyCard` with `Scope = Sentence` (same card slot,
@@ -215,6 +224,15 @@ game shows dialogue line
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
   phrase). Releasing on the same word is a normal click; dragging off the words cancels.
+- Translation and grammar chips: `StudyIntent.TranslateTapped` / `ExplainGrammarTapped` (the
+  card's `Translate to <language>` / `Explain grammar` action chips, or the `T` key). Translation
+  uses `ITranslator` (`FreeWebTranslator`: keyless Google Translate web endpoint with
+  `client=dict-chrome-ex`, since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON
+  responses), translates the card's line or sentence with surrounding quotes trimmed, and reports
+  `StudyAction.TranslationUpdated` (loading / answer / error) shown under `TRANSLATION · <LANG>`.
+  `Explain grammar` on a word/phrase card opens the sentence card for its line; on an offline
+  sentence card it shows a hint (`StudyAction.HintShown`). The jump pill is a rounded chip shown
+  only when there are unseen lines or the log overflows.
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is

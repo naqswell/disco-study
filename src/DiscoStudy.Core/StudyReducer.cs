@@ -150,6 +150,36 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
+                case StudyAction.TranslationUpdated updated:
+                    return updated.LookupId == state.LookupId && state.Card != null
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithTranslation(updated.Status, updated.Translation, updated.Error),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
+                case StudyAction.HintShown hint:
+                    return hint.LookupId == state.LookupId && state.Card != null
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithHint(hint.Text),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
                 case StudyAction.CardDismissed _:
                     if (state.Card == null)
                     {

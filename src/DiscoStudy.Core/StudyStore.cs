@@ -24,7 +24,8 @@ namespace DiscoStudy.Core
             ExplanationCache? cache = null,
             IExplainer? explainer = null,
             string configFilePath = "",
-            SentenceCache? sentenceCache = null)
+            SentenceCache? sentenceCache = null,
+            ITranslator? translator = null)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
@@ -32,6 +33,7 @@ namespace DiscoStudy.Core
             Explainer = explainer;
             ConfigFilePath = configFilePath ?? string.Empty;
             SentenceCache = sentenceCache;
+            Translator = translator;
         }
 
         public LlmSettings Settings { get; }
@@ -43,6 +45,9 @@ namespace DiscoStudy.Core
         public IExplainer? Explainer { get; }
 
         public SentenceCache? SentenceCache { get; }
+
+        /// <summary>Keyless plain-text translator (e.g. <see cref="FreeWebTranslator"/>) for the Translate chips.</summary>
+        public ITranslator? Translator { get; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
@@ -116,6 +121,29 @@ namespace DiscoStudy.Core
             public static readonly FollowLatest Instance = new FollowLatest();
 
             private FollowLatest()
+            {
+            }
+        }
+
+        /// <summary>The "Translate to …" chip was tapped: translate the card's line or sentence.</summary>
+        public sealed class TranslateTapped : StudyIntent
+        {
+            public static readonly TranslateTapped Instance = new TranslateTapped();
+
+            private TranslateTapped()
+            {
+            }
+        }
+
+        /// <summary>
+        /// The "Explain grammar" chip was tapped: on a word/phrase card open the sentence card for
+        /// its line (the LLM breakdown includes grammar); on a sentence card without AI, show a hint.
+        /// </summary>
+        public sealed class ExplainGrammarTapped : StudyIntent
+        {
+            public static readonly ExplainGrammarTapped Instance = new ExplainGrammarTapped();
+
+            private ExplainGrammarTapped()
             {
             }
         }
@@ -242,6 +270,38 @@ namespace DiscoStudy.Core
             private FollowLatest()
             {
             }
+        }
+
+        public sealed class TranslationUpdated : StudyAction
+        {
+            public TranslationUpdated(int lookupId, LlmStatus status, string? translation, string? error)
+            {
+                LookupId = lookupId;
+                Status = status;
+                Translation = translation ?? string.Empty;
+                Error = error ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public LlmStatus Status { get; }
+
+            public string Translation { get; }
+
+            public string Error { get; }
+        }
+
+        public sealed class HintShown : StudyAction
+        {
+            public HintShown(int lookupId, string text)
+            {
+                LookupId = lookupId;
+                Text = text ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public string Text { get; }
         }
 
         public sealed class CardDismissed : StudyAction
@@ -393,6 +453,14 @@ namespace DiscoStudy.Core
                 case StudyIntent.SentenceRequested sentence:
                     ExecuteSentenceRequested(sentence, context);
                     break;
+
+                case StudyIntent.TranslateTapped _:
+                    ExecuteTranslate(context);
+                    break;
+
+                case StudyIntent.ExplainGrammarTapped _:
+                    ExecuteExplainGrammar(context);
+                    break;
             }
         }
 
@@ -406,6 +474,13 @@ namespace DiscoStudy.Core
                 updated.Llm.Explanation != null)
             {
                 context.Publish(new StudyLabel(ShownLog(updated.Llm.Explanation, fromCache: false, _dependencies.Settings.TargetLanguage)));
+            }
+            else if (action is StudyAction.TranslationUpdated translation &&
+                     translation.LookupId == context.State.LookupId &&
+                     context.State.IsOpen &&
+                     translation.Status == LlmStatus.Success)
+            {
+                context.Publish(new StudyLabel($"Translation shown (language={_dependencies.Settings.TargetLanguage}): \"{StudyFormat.Clip(translation.Translation, 90)}\""));
             }
             else if (action is StudyAction.SentenceUpdated sentence &&
                      sentence.LookupId == context.State.LookupId &&
@@ -621,6 +696,83 @@ namespace DiscoStudy.Core
             _ = RequestSentenceAsync(explainer, cache, key, line, sentence, lookupId, context);
         }
 
+        private void ExecuteTranslate(IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            var card = context.State.Card;
+            if (card == null)
+            {
+                return;
+            }
+
+            var lookupId = context.State.LookupId;
+            var text = TrimQuotes(card.Scope == StudyCardScope.Word ? card.Line.Text : card.Sentence);
+            var translator = _dependencies.Translator;
+            if (translator == null)
+            {
+                context.Send(new StudyAction.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, "Translator is not available."));
+                return;
+            }
+
+            var language = _dependencies.Settings.TargetLanguage;
+            context.Publish(new StudyLabel($"Translating {card.Scope.ToString().ToLowerInvariant()} text into {language}…"));
+            context.Send(new StudyAction.TranslationUpdated(lookupId, LlmStatus.Loading, string.Empty, string.Empty));
+            _ = TranslateAsync(translator, text, language, lookupId, context);
+        }
+
+        private static string TrimQuotes(string text)
+        {
+            var trimmed = (text ?? string.Empty).Trim();
+            if (trimmed.Length >= 2 && trimmed[0] == '"' && trimmed[trimmed.Length - 1] == '"')
+            {
+                return trimmed.Substring(1, trimmed.Length - 2).Trim();
+            }
+
+            return trimmed;
+        }
+
+        private static async Task TranslateAsync(
+            ITranslator translator,
+            string text,
+            string targetLanguage,
+            int lookupId,
+            IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            try
+            {
+                var translated = await translator.TranslateAsync(text, "English", targetLanguage).ConfigureAwait(false);
+                context.Send(new StudyAction.TranslationUpdated(lookupId, LlmStatus.Success, translated, string.Empty));
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("Translation failed: " + e.Message));
+                context.Send(new StudyAction.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, e.Message));
+            }
+        }
+
+        private void ExecuteExplainGrammar(IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            var card = context.State.Card;
+            if (card == null)
+            {
+                return;
+            }
+
+            if (card.Scope == StudyCardScope.Word)
+            {
+                // The sentence card is the explanation surface (gist, grammar, notice…).
+                ExecuteSentenceRequested(new StudyIntent.SentenceRequested(card.Line, context.State.CardAnchorSeq), context);
+                return;
+            }
+
+            var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
+            if (status == LlmStatus.NotConfigured || status == LlmStatus.NotInitialised)
+            {
+                context.Send(new StudyAction.HintShown(
+                    context.State.LookupId,
+                    "Grammar explanation needs Llm.ApiKey in " + _dependencies.ConfigFilePath + "."));
+            }
+        }
+
         private static async Task RequestSentenceAsync(
             IExplainer explainer,
             SentenceCache? cache,
@@ -642,6 +794,7 @@ namespace DiscoStudy.Core
             }
             catch (Exception e)
             {
+                context.Publish(new StudyLabel("Sentence card failed: " + e.Message));
                 context.Send(new StudyAction.SentenceUpdated(lookupId, LlmStatus.Error, null, e.Message));
             }
         }

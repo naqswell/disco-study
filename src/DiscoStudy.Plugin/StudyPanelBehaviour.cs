@@ -67,8 +67,18 @@ namespace DiscoStudy.Plugin
         private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
         private const float FollowBottomThreshold = 24f;
-        private const float HudButtonRight = 731f;
-        private const float HudButtonBottom = 40f;
+        // HUD book button: mimics the game's bottom-right HUD strip. The strip piece extends the
+        // game's strip to the left (measured: strip top ~105 units, bottom ~23 units above screen
+        // bottom, left edge ~715 units from the right, icon slot pitch ~111 units).
+        private const float HudStripLeft = 800f;
+        private const float HudStripRight = 700f;
+        private const float HudStripBottom = 23f;
+        private const float HudStripTop = 105f;
+        private const float HudIconCenterRight = 739f;
+        private const float HudIconCenterBottom = 66.5f;
+        private const float HudIconSize = 44f;
+        private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
+        private static readonly Color HudIconHoverColor = new Color(0.84f, 0.80f, 0.73f, 1f);
 
         // Colours sampled from the game's own log panel: near-black #0E0E0E, white #F5F4F1 for
         // the current line and reply numerals, #94341A for reply text.
@@ -160,9 +170,11 @@ namespace DiscoStudy.Plugin
         private GameObject? _scrollTrackGo;
 
         private RectTransform? _hudButtonRect;
-        private Image? _hudBackground;
+        private GameObject? _hudButtonGo;
+        private Image? _hudIcon;
         private Image? _hudUnderline;
         private bool _hudHovered;
+        private bool _hudButtonVisible = true;
 
         private bool _built;
         private int _hovered = -1;
@@ -170,6 +182,18 @@ namespace DiscoStudy.Plugin
         private int _dragList = -1;
         private int _dragAnchor = -1;
         private int _dragCurrent = -1;
+        private struct CardActionButton
+        {
+            public RectTransform Rect;
+            public Image Background;
+            public Color Normal;
+            public Color Hover;
+            public Action OnClick;
+        }
+
+        private readonly List<CardActionButton> _cardButtons = new List<CardActionButton>();
+        private int _cardButtonHover = -1;
+        private float _pillWidth = 150f;
         private bool _pillHovered;
         private int _pollCounter;
         private IReadOnlyList<DialogueLine>? _renderedOptions;
@@ -226,6 +250,7 @@ namespace DiscoStudy.Plugin
                     DialogueCapture.PollOptions();
                     SyncCapture();
                     UpdateAutoVisibility();
+                    UpdateHudVisibility();
                 }
 
                 if (!_built)
@@ -307,6 +332,57 @@ namespace DiscoStudy.Plugin
                 {
                     Plugin.Logger.LogError("Study panel update failed: " + e);
                 }
+            }
+        }
+
+        /// <summary>
+        /// True while the game's own HUD icon strip is on screen (in the world, in dialogue, in the
+        /// character sheet). False in the main menu, loading screens, pause menu and other pages
+        /// that hide the strip. HudMenuController stays active for the strip in the character sheet
+        /// views while HudController goes inactive, so the menu controller is the right signal.
+        /// </summary>
+        private static bool IsGameHudMenuVisible()
+        {
+            try
+            {
+                var menu = HudMenuController.Current;
+                if (menu == null)
+                {
+                    return false;
+                }
+
+                var go = menu.gameObject;
+                if (go == null || !go.activeInHierarchy)
+                {
+                    return false;
+                }
+
+                var cg = menu.canvasGroup;
+                return cg == null || cg.alpha > 0.05f;
+            }
+            catch (Exception)
+            {
+                // If the game API ever fails, keep the button available rather than losing it.
+                return true;
+            }
+        }
+
+        /// <summary>Shows the HUD book button only while the game's HUD strip is visible.</summary>
+        private void UpdateHudVisibility()
+        {
+            if (_hudButtonGo == null)
+            {
+                return;
+            }
+
+            var visible = IsGameHudMenuVisible();
+            if (visible != _hudButtonVisible)
+            {
+                _hudButtonVisible = visible;
+                _hudButtonGo.SetActive(visible);
+                _hudHovered = false;
+                Plugin.Logger.LogInfo(visible ? "Game HUD visible: showing study HUD button" : "Game HUD hidden: hiding study HUD button");
+                RefreshHudVisuals(_store != null && _store.State.IsOpen);
             }
         }
 
@@ -527,23 +603,39 @@ namespace DiscoStudy.Plugin
         private void BuildJumpPill(Transform viewport)
         {
             var go = new GameObject("JumpPill");
-            var background = go.AddComponent<Image>();
-            background.color = PillColor;
-            background.raycastTarget = true;
-            var rect = background.rectTransform;
+            var border = go.AddComponent<Image>();
+            border.sprite = RoundedSprite();
+            border.type = Image.Type.Sliced;
+            border.color = new Color(0.91f, 0.77f, 0.42f, 0.85f);
+            border.raycastTarget = true;
+            var rect = border.rectTransform;
             rect.SetParent(viewport, false);
-            TopLeft(rect, ContentWidth - 214f, 40f, 200f, 40f);
+            TopLeft(rect, ContentWidth - 150f, 0f, 150f, 30f);
             _pillGo = go;
             _pillRect = rect;
 
-            _pillText = CreateText(rect, "PillText", 16, TextColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var innerGo = new GameObject("Fill");
+            var inner = innerGo.AddComponent<Image>();
+            inner.sprite = RoundedSprite();
+            inner.type = Image.Type.Sliced;
+            inner.color = new Color(0.07f, 0.085f, 0.105f, 0.97f);
+            inner.raycastTarget = false;
+            var innerRect = inner.rectTransform;
+            innerRect.SetParent(rect, false);
+            innerRect.anchorMin = new Vector2(0f, 0f);
+            innerRect.anchorMax = new Vector2(1f, 1f);
+            innerRect.offsetMin = new Vector2(1.5f, 1.5f);
+            innerRect.offsetMax = new Vector2(-1.5f, -1.5f);
+
+            _pillText = CreateText(rect, "PillText", 13, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             _pillText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            _pillText.text = "Jump to latest";
             var textRect = _pillText.rectTransform;
             textRect.anchorMin = new Vector2(0f, 0f);
             textRect.anchorMax = new Vector2(1f, 1f);
             textRect.offsetMin = new Vector2(0f, 0f);
             textRect.offsetMax = new Vector2(0f, 0f);
-            _pillText.text = "↓ Jump to latest";
+            _pillWidth = _pillText.preferredWidth + 26f;
             go.SetActive(false);
         }
 
@@ -1106,17 +1198,12 @@ namespace DiscoStudy.Plugin
 
             RenderCard(state);
 
-            var showPill = !state.Follow;
-            if (_pillGo != null && _pillGo.activeSelf != showPill)
-            {
-                _pillGo.SetActive(showPill);
-            }
-
-            if (showPill && _pillText != null)
+            if (_pillText != null)
             {
                 _pillText.text = state.Unseen > 0
-                    ? (state.Unseen == 1 ? "↓ 1 new line" : "↓ " + state.Unseen + " new lines")
-                    : "↓ Jump to latest";
+                    ? (state.Unseen == 1 ? "1 new line" : state.Unseen + " new lines")
+                    : "Jump to latest";
+                _pillWidth = _pillText.preferredWidth + 26f;
             }
 
             if (state.Follow)
@@ -1127,6 +1214,15 @@ namespace DiscoStudy.Plugin
             if (_transcriptDirty || state.Follow)
             {
                 RebuildTranscript(state);
+            }
+
+            // Jump pill: only when there is something to jump to - unseen lines while browsing,
+            // or a log that actually overflows the viewport. Never on a short log just because a
+            // card is open.
+            var showPill = !state.Follow && (state.Unseen > 0 || _maxScroll > 1f);
+            if (_pillGo != null && _pillGo.activeSelf != showPill)
+            {
+                _pillGo.SetActive(showPill);
             }
 
             RefreshChipColors(state);
@@ -1153,6 +1249,17 @@ namespace DiscoStudy.Plugin
                 _cardHeight = 0f;
                 _viewportTop = ViewportTopOffset;
                 _renderedCard = null;
+                if (changed)
+                {
+                    // The log gets the space back: re-layout even while browsing, and keep the
+                    // newest line visible when following or when the card had held the view.
+                    _transcriptDirty = true;
+                    if (state.Follow || state.CardHeld)
+                    {
+                        _scrollPos = float.MaxValue;
+                    }
+                }
+
                 return;
             }
 
@@ -1254,6 +1361,8 @@ namespace DiscoStudy.Plugin
             }
 
             _cardObjects.Clear();
+            _cardButtons.Clear();
+            _cardButtonHover = -1;
         }
 
         private List<string> WrapLines(string? text, int fontSize, float maxWidth)
@@ -1350,6 +1459,83 @@ namespace DiscoStudy.Plugin
             textRect.offsetMax = new Vector2(0f, 0f);
             _cardObjects.Add(label.gameObject);
             return width;
+        }
+
+        /// <summary>A clickable chip on the card (runs an action when clicked).</summary>
+        private float CardActionChip(string text, int fontSize, float x, float y, Action onClick)
+        {
+            var label = CreateText(_cardRoot!, "ChipText", fontSize, ChipFgColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.text = text;
+            var width = label.preferredWidth + 24f;
+
+            var pillGo = new GameObject("ActionChip");
+            var image = pillGo.AddComponent<Image>();
+            image.sprite = RoundedSprite();
+            image.type = Image.Type.Sliced;
+            var normal = new Color(0.17f, 0.19f, 0.24f, 1f);
+            image.color = normal;
+            image.raycastTarget = false;
+            var pillRect = image.rectTransform;
+            pillRect.SetParent(_cardRoot!, false);
+            TopLeft(pillRect, x, y, width, 28f);
+            _cardObjects.Add(pillGo);
+
+            var textRect = label.rectTransform;
+            textRect.SetParent(pillRect, false);
+            textRect.anchorMin = new Vector2(0f, 0f);
+            textRect.anchorMax = new Vector2(1f, 1f);
+            textRect.offsetMin = new Vector2(0f, 0f);
+            textRect.offsetMax = new Vector2(0f, 0f);
+            _cardObjects.Add(label.gameObject);
+
+            _cardButtons.Add(new CardActionButton
+            {
+                Rect = pillRect,
+                Background = image,
+                Normal = normal,
+                Hover = new Color(0.27f, 0.30f, 0.37f, 1f),
+                OnClick = onClick,
+            });
+            return width;
+        }
+
+        /// <summary>
+        /// After the action chips: the plain translation (loading / answer / error) once requested,
+        /// otherwise the hint how to unlock AI, plus any short hint raised by a chip click.
+        /// </summary>
+        private void DrawTranslationAndHint(StudyCard card, string language, string hint, ref float y)
+        {
+            var status = card.TranslationStatus;
+            if (status == null)
+            {
+                if (!string.IsNullOrEmpty(hint))
+                {
+                    y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
+                }
+            }
+            else
+            {
+                CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
+                y += 18f;
+                if (status == LlmStatus.Loading)
+                {
+                    y += CardBlock("Translating…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                }
+                else if (status == LlmStatus.Error)
+                {
+                    y += CardBlock("Translation error: " + card.TranslationError, 14, new Color(0.86f, 0.45f, 0.40f, 1f), FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                }
+                else
+                {
+                    y += CardBlock(card.Translation, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                }
+            }
+
+            if (!string.IsNullOrEmpty(card.ActionHint))
+            {
+                y += CardBlock(card.ActionHint, 14, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
+            }
         }
 
         private void CardSectionLabel(string text, float x, float y, Color color)
@@ -1491,13 +1677,13 @@ namespace DiscoStudy.Plugin
 
                 default:
                 {
-                    var w1 = CardPill("Translate to " + language, 14, MutedChipBgColor, SoftTextColor, 0f, y, 28f, 12f);
-                    CardPill("Explain grammar", 14, MutedChipBgColor, SoftTextColor, w1 + 8f, y, 28f, 12f);
+                    var w1 = CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                    CardActionChip("Explain grammar", 14, w1 + 8f, y, () => _store?.Dispatch(StudyIntent.ExplainGrammarTapped.Instance));
                     y += 36f;
                     var hint = card.SentenceStatus == LlmStatus.NotInitialised
                         ? "AI client is not initialised."
                         : "Add Llm.ApiKey in " + dependencies.ConfigFilePath + " to unlock the sentence breakdown: gist, clauses, grammar and translation.";
-                    y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
+                    DrawTranslationAndHint(card, language, hint, ref y);
                     break;
                 }
             }
@@ -1607,13 +1793,13 @@ namespace DiscoStudy.Plugin
                 default:
                 {
                     // Offline: present the two actions as muted chips plus a hint how to enable them.
-                    var w1 = CardPill("Translate to " + language, 14, MutedChipBgColor, SoftTextColor, 0f, y, 28f, 12f);
-                    CardPill("Explain grammar", 14, MutedChipBgColor, SoftTextColor, w1 + 8f, y, 28f, 12f);
+                    var w1 = CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                    CardActionChip("Explain grammar", 14, w1 + 8f, y, () => _store?.Dispatch(StudyIntent.ExplainGrammarTapped.Instance));
                     y += 36f;
                     var hint = card.Llm.Status == LlmStatus.NotInitialised
                         ? "AI client is not initialised."
-                        : "Add Llm.ApiKey in " + dependencies.ConfigFilePath + " to unlock translation, plain-English rephrase and grammar help.";
-                    y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
+                        : "Add Llm.ApiKey in " + dependencies.ConfigFilePath + " to unlock AI explanation: meaning in context, plain-English rephrase and grammar help.";
+                    DrawTranslationAndHint(card, language, hint, ref y);
                     break;
                 }
             }
@@ -2049,12 +2235,12 @@ namespace DiscoStudy.Plugin
             var contentOffset = bottomAligned ? -(viewportHeight - total) : _scrollPos;
             _contentRect.anchoredPosition = new Vector2(0f, contentOffset);
 
-            // Pill: top-right of the log block (just above its first line), never over the newest line.
+            // Pill: rounded chip right-aligned just above the log block, never over the newest line.
             if (_pillRect != null)
             {
-                var pillTop = bottomAligned ? Mathf.Max(4f, viewportHeight - total + 4f) : 4f;
-                pillTop = Mathf.Min(pillTop, Mathf.Max(4f, viewportHeight - 44f));
-                TopLeft(_pillRect, ContentWidth - 214f, pillTop, 200f, 40f);
+                var pillTop = bottomAligned ? Mathf.Max(4f, viewportHeight - total - 36f) : 4f;
+                pillTop = Mathf.Min(pillTop, Mathf.Max(4f, viewportHeight - 34f));
+                TopLeft(_pillRect, ContentWidth - _pillWidth, pillTop, _pillWidth, 30f);
             }
 
             var viewTop = _scrollPos;
@@ -2180,6 +2366,11 @@ namespace DiscoStudy.Plugin
         {
             var state = _store!.State;
             var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+
+            if (UpdateCardButtons(mouse))
+            {
+                return;
+            }
 
             // Jump pill.
             if (_pillGo != null && _pillGo.activeSelf && _pillRect != null)
@@ -2344,7 +2535,51 @@ namespace DiscoStudy.Plugin
                 {
                     RequestSentence(state);
                 }
+                else if (Input.GetKeyDown(KeyCode.T))
+                {
+                    if (state.Card != null && (state.Card.TranslationStatus == null || state.Card.TranslationStatus == LlmStatus.Error))
+                    {
+                        _store!.Dispatch(StudyIntent.TranslateTapped.Instance);
+                    }
+                }
             }
+        }
+
+        /// <summary>Hover + click for the card's action chips (Translate / Explain grammar).</summary>
+        private bool UpdateCardButtons(Vector2 mouse)
+        {
+            if (!_cardVisible || _cardButtons.Count == 0)
+            {
+                _cardButtonHover = -1;
+                return false;
+            }
+
+            var over = -1;
+            for (var i = 0; i < _cardButtons.Count; i++)
+            {
+                if (RectTransformUtility.RectangleContainsScreenPoint(_cardButtons[i].Rect, mouse, null))
+                {
+                    over = i;
+                    break;
+                }
+            }
+
+            if (over != _cardButtonHover)
+            {
+                _cardButtonHover = over;
+                for (var i = 0; i < _cardButtons.Count; i++)
+                {
+                    _cardButtons[i].Background.color = i == over ? _cardButtons[i].Hover : _cardButtons[i].Normal;
+                }
+            }
+
+            if (over >= 0 && Input.GetMouseButtonDown(0))
+            {
+                _cardButtons[over].OnClick?.Invoke();
+                return true;
+            }
+
+            return false;
         }
 
         /// <summary>S key: sentence card for the focused card's line, else the newest line (cycles sentences).</summary>
@@ -2469,58 +2704,213 @@ namespace DiscoStudy.Plugin
 
         // ------------------------------------------------------------------ HUD entry point
 
-        private static readonly string[] HudIconRows =
+        /// <summary>
+        /// Strip piece that extends the game's dark HUD strip to the left so the study button sits
+        /// in the same strip as the game's own icons: near-black translucent fill, a slightly
+        /// rising ragged top edge, lighter top/bottom rims, faint noise and scratches.
+        /// 100 units wide x 82 units tall at 1.65 px per unit.
+        /// </summary>
+        private static Sprite BuildHudStripSprite()
         {
-            "................",
-            "..cccccc.cccccc.",
-            ".cccccccccccccc.",
-            ".cddddccccddddc.",
-            ".cccccccccccccc.",
-            ".cdddddcccddddc.",
-            ".cccccccccccccc.",
-            ".cdddddcccccccc.",
-            ".cccccccccccccc.",
-            ".cddddccccddddc.",
-            ".cccccccccccccc.",
-            ".cdddddcccccccc.",
-            ".cccccccccccccc.",
-            ".gggggg..gggggg.",
-            "..gggg....gggg..",
-            "................",
-        };
-
-        /// <summary>Small pixel-art book icon for the HUD button, generated in code (no game assets).</summary>
-        private static Sprite BuildIconSprite()
-        {
-            const int size = 16;
-            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
-            texture.filterMode = FilterMode.Point;
+            const int w = 165;
+            const int h = 135;
+            var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
             texture.wrapMode = TextureWrapMode.Clamp;
-            var pixels = new Color32[size * size];
-            var ink = new Color32(20, 22, 28, 225);
-            var cream = new Color32(242, 235, 221, 255);
-            var gold = new Color32(232, 194, 106, 255);
-            for (var row = 0; row < size; row++)
+            var pixels = new Color32[w * h];
+
+            // Top edge height (px above the bottom of the texture) rises slightly to the right,
+            // matching the game's strip whose top edge climbs ~1.5 px across our piece.
+            var rng = new System.Random(20241227);
+            float[] topEdge = new float[w];
+            for (var x = 0; x < w; x++)
             {
-                var pattern = HudIconRows[row];
-                for (var col = 0; col < size; col++)
+                var t = (float)x / (w - 1);
+                topEdge[x] = 133.2f + 1.4f * t + ((float)rng.NextDouble() - 0.5f) * 0.9f;
+            }
+
+            // A couple of small wear nicks on the top edge.
+            for (var i = 0; i < 3; i++)
+            {
+                var cx = rng.Next(12, w - 12);
+                var depth = 1.2f + (float)rng.NextDouble() * 1.6f;
+                for (var dx = -4; dx <= 4; dx++)
                 {
-                    var color = ink;
-                    switch (pattern[col])
+                    topEdge[cx + dx] -= depth * (1f - Mathf.Abs(dx) / 5f);
+                }
+            }
+
+            var cloud = new float[w * h];
+            for (var i = 0; i < cloud.Length; i++)
+            {
+                cloud[i] = (float)rng.NextDouble();
+            }
+
+            // A few faint scratches in the left half, like the game's strip.
+            var scratches = new (float X0, float Y0, float X1, float Y1, float Strength)[]
+            {
+                (14f, 92f, 58f, 74f, 0.50f),
+                (22f, 70f, 62f, 96f, 0.42f),
+                (48f, 40f, 96f, 22f, 0.34f),
+                (8f, 52f, 34f, 44f, 0.30f),
+            };
+
+            for (var y = 0; y < h; y++)
+            {
+                for (var x = 0; x < w; x++)
+                {
+                    var top = topEdge[x];
+                    var coverage = Mathf.Clamp01(top - y + 0.5f);
+                    if (coverage <= 0f)
                     {
-                        case 'c':
-                            color = cream;
-                            break;
-                        case 'd':
-                            color = ink;
-                            break;
-                        case 'g':
-                            color = gold;
-                            break;
+                        pixels[y * w + x] = new Color32(0, 0, 0, 0);
+                        continue;
                     }
 
-                    // Texture rows start at the bottom; pattern row 0 is the top row.
-                    pixels[(size - 1 - row) * size + col] = color;
+                    // Base fill sampled from the game's strip (18, 18, 20).
+                    var r = 18f;
+                    var g = 18f;
+                    var b = 20f;
+
+                    // Subtle cloudy variation.
+                    var n = cloud[y * w + x] * 0.55f + cloud[((y / 3) * w + (x / 3)) % cloud.Length] * 0.45f;
+                    r += (n - 0.5f) * 3.2f;
+                    g += (n - 0.5f) * 3.2f;
+                    b += (n - 0.5f) * 3.4f;
+
+                    // Lighter rim along the top edge and along the bottom edge (observed 24-26).
+                    var fromTop = top - y;
+                    if (fromTop < 3.5f)
+                    {
+                        var k = (1f - fromTop / 3.5f) * 7f;
+                        r += k;
+                        g += k;
+                        b += k;
+                    }
+
+                    if (y < 6)
+                    {
+                        var k = (1f - y / 6f) * 8f;
+                        r += k;
+                        g += k;
+                        b += k;
+                    }
+
+                    // Scratches.
+                    foreach (var sc in scratches)
+                    {
+                        var dx = sc.X1 - sc.X0;
+                        var dy = sc.Y1 - sc.Y0;
+                        var len2 = dx * dx + dy * dy;
+                        var t = Mathf.Clamp01(((x - sc.X0) * dx + (y - sc.Y0) * dy) / len2);
+                        var px = sc.X0 + dx * t;
+                        var py = sc.Y0 + dy * t;
+                        var d = Mathf.Sqrt((x - px) * (x - px) + (y - py) * (y - py));
+                        if (d < 1.2f)
+                        {
+                            var k = (1f - d / 1.2f) * sc.Strength;
+                            r += 46f * k;
+                            g += 45f * k;
+                            b += 42f * k;
+                        }
+                    }
+
+                    var alpha = (byte)Mathf.RoundToInt(251f * coverage);
+                    pixels[y * w + x] = new Color32(
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(r), 0f, 255f),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(g), 0f, 255f),
+                        (byte)Mathf.Clamp(Mathf.RoundToInt(b), 0f, 255f),
+                        alpha);
+                }
+            }
+
+            texture.SetPixels32(pixels);
+            texture.Apply(false, false);
+            return Sprite.Create(texture, new Rect(0f, 0f, w, h), new Vector2(1f, 0f), 1.6465f, 0, SpriteMeshType.FullRect);
+        }
+
+        /// <summary>
+        /// Line-art open book icon in the same thin warm-grey outline style as the game's HUD icons
+        /// (thought cabinet squares, briefcase, journal, diamond). Drawn as a white alpha mask from
+        /// signed distances to strokes, then tinted with Image.color. 144 px for a 44-unit icon.
+        /// </summary>
+        private static Sprite BuildBookIconSprite()
+        {
+            const int size = 144;
+            const float scale = size / 100f; // design space is 0..100
+            const float halfWidth = 2.45f;   // stroke half-width in texture px (~2.5 px on screen)
+
+            var segments = new List<Vector4>();
+            var leftTop = new[] { new Vector2(11f, 31f), new Vector2(28f, 25f), new Vector2(48.5f, 23f) };
+            var leftBottom = new[] { new Vector2(48.5f, 83f), new Vector2(28f, 79f), new Vector2(11f, 85f) };
+            var rightTop = new[] { new Vector2(51.5f, 23f), new Vector2(72f, 25f), new Vector2(89f, 31f) };
+            var rightBottom = new[] { new Vector2(89f, 85f), new Vector2(72f, 79f), new Vector2(51.5f, 83f) };
+
+            void AddLine(Vector2 a, Vector2 b) => segments.Add(new Vector4(a.x, a.y, b.x, b.y));
+            void AddCurve(Vector2[] pts, int steps)
+            {
+                for (var i = 0; i < steps; i++)
+                {
+                    var t0 = (float)i / steps;
+                    var t1 = (float)(i + 1) / steps;
+                    // Quadratic Bezier through the three points.
+                    Vector2 P(float t) => new Vector2(
+                        (1 - t) * (1 - t) * pts[0].x + 2 * (1 - t) * t * pts[1].x + t * t * pts[2].x,
+                        (1 - t) * (1 - t) * pts[0].y + 2 * (1 - t) * t * pts[1].y + t * t * pts[2].y);
+                    AddLine(P(t0), P(t1));
+                }
+            }
+
+            // Left page: outer edge, top and bottom curves, spine.
+            AddLine(new Vector2(11f, 85f), new Vector2(11f, 31f));
+            AddCurve(leftTop, 10);
+            AddLine(new Vector2(48.5f, 23f), new Vector2(48.5f, 83f));
+            AddCurve(leftBottom, 10);
+            // Right page.
+            AddLine(new Vector2(89f, 31f), new Vector2(89f, 85f));
+            AddCurve(rightTop, 10);
+            AddLine(new Vector2(51.5f, 23f), new Vector2(51.5f, 83f));
+            AddCurve(rightBottom, 10);
+
+            // Two lines of text on each page.
+            AddLine(new Vector2(19f, 46f), new Vector2(40f, 43.5f));
+            AddLine(new Vector2(19f, 58f), new Vector2(40f, 55.5f));
+            AddLine(new Vector2(60f, 43.5f), new Vector2(81f, 46f));
+            AddLine(new Vector2(60f, 55.5f), new Vector2(81f, 58f));
+
+            var texture = new Texture2D(size, size, TextureFormat.RGBA32, false);
+            texture.filterMode = FilterMode.Bilinear;
+            texture.wrapMode = TextureWrapMode.Clamp;
+            var pixels = new Color32[size * size];
+            for (var py = 0; py < size; py++)
+            {
+                for (var px = 0; px < size; px++)
+                {
+                    var x = (px + 0.5f) / scale;
+                    var y = (py + 0.5f) / scale;
+                    var best = float.MaxValue;
+                    for (var i = 0; i < segments.Count; i++)
+                    {
+                        var sg = segments[i];
+                        var ax = sg.x;
+                        var ay = sg.y;
+                        var dx = sg.z - ax;
+                        var dy = sg.w - ay;
+                        var len2 = dx * dx + dy * dy;
+                        var t = Mathf.Clamp01(((x - ax) * dx + (y - ay) * dy) / len2);
+                        var cx = ax + dx * t;
+                        var cy = ay + dy * t;
+                        var d = (x - cx) * (x - cx) + (y - cy) * (y - cy);
+                        if (d < best)
+                        {
+                            best = d;
+                        }
+                    }
+
+                    var distPx = Mathf.Sqrt(best) * scale;
+                    var alpha = (byte)Mathf.Clamp(Mathf.RoundToInt((halfWidth + 0.5f - distPx) * 255f), 0, 255);
+                    // Texture rows start at the bottom; design y grows downward.
+                    pixels[py * size + px] = new Color32(255, 255, 255, alpha);
                 }
             }
 
@@ -2532,67 +2922,86 @@ namespace DiscoStudy.Plugin
         private void BuildHudButton(Transform canvas)
         {
             var go = new GameObject("StudyHudButton");
-            var background = go.AddComponent<Image>();
-            background.color = new Color(0.065f, 0.075f, 0.095f, 0.94f);
-            background.raycastTarget = true;
-            var rect = background.rectTransform;
+            var hit = go.AddComponent<Image>();
+            hit.color = new Color(0f, 0f, 0f, 0f);
+            hit.raycastTarget = true;
+            var rect = hit.rectTransform;
             rect.SetParent(canvas, false);
             rect.anchorMin = new Vector2(1f, 0f);
             rect.anchorMax = new Vector2(1f, 0f);
             rect.pivot = new Vector2(1f, 0f);
-            rect.anchoredPosition = new Vector2(-HudButtonRight, HudButtonBottom);
-            rect.sizeDelta = new Vector2(64f, 64f);
+            rect.anchoredPosition = new Vector2(-HudStripRight, HudStripBottom);
+            rect.sizeDelta = new Vector2(HudStripLeft - HudStripRight, HudStripTop - HudStripBottom);
             _hudButtonRect = rect;
-            _hudBackground = background;
+            _hudButtonGo = go;
 
+            // Strip piece that extends the game's HUD strip to the left.
+            var stripGo = new GameObject("Strip");
+            var strip = stripGo.AddComponent<Image>();
+            strip.sprite = BuildHudStripSprite();
+            strip.color = Color.white;
+            strip.raycastTarget = false;
+            var stripRect = strip.rectTransform;
+            stripRect.SetParent(rect, false);
+            stripRect.anchorMin = new Vector2(0f, 0f);
+            stripRect.anchorMax = new Vector2(1f, 1f);
+            stripRect.offsetMin = new Vector2(0f, 0f);
+            stripRect.offsetMax = new Vector2(0f, 0f);
+
+            // Line-art book icon, same size and weight as the game's HUD icons.
             var iconGo = new GameObject("Icon");
             var icon = iconGo.AddComponent<Image>();
-            icon.sprite = BuildIconSprite();
-            icon.color = Color.white;
+            icon.sprite = BuildBookIconSprite();
+            icon.color = HudIconColor;
             icon.raycastTarget = false;
             var iconRect = icon.rectTransform;
             iconRect.SetParent(rect, false);
-            iconRect.anchorMin = new Vector2(0.5f, 0.5f);
-            iconRect.anchorMax = new Vector2(0.5f, 0.5f);
+            iconRect.anchorMin = new Vector2(1f, 0f);
+            iconRect.anchorMax = new Vector2(1f, 0f);
             iconRect.pivot = new Vector2(0.5f, 0.5f);
-            iconRect.anchoredPosition = new Vector2(0f, 2f);
-            iconRect.sizeDelta = new Vector2(44f, 44f);
+            iconRect.anchoredPosition = new Vector2(-(HudIconCenterRight - HudStripRight), HudIconCenterBottom - HudStripBottom);
+            iconRect.sizeDelta = new Vector2(HudIconSize, HudIconSize);
+            _hudIcon = icon;
 
+            // Short gold underline under the icon, shown while the study panel is open.
             var lineGo = new GameObject("Underline");
             var line = lineGo.AddComponent<Image>();
+            line.sprite = RoundedSprite();
+            line.type = Image.Type.Sliced;
             line.color = GoldColor;
             line.raycastTarget = false;
             var lineRect = line.rectTransform;
             lineRect.SetParent(rect, false);
-            lineRect.anchorMin = new Vector2(0f, 0f);
+            lineRect.anchorMin = new Vector2(1f, 0f);
             lineRect.anchorMax = new Vector2(1f, 0f);
-            lineRect.pivot = new Vector2(0.5f, 0f);
-            lineRect.anchoredPosition = new Vector2(0f, 0f);
-            lineRect.sizeDelta = new Vector2(0f, 4f);
+            lineRect.pivot = new Vector2(0.5f, 0.5f);
+            lineRect.anchoredPosition = new Vector2(-(HudIconCenterRight - HudStripRight), 39f - HudStripBottom);
+            lineRect.sizeDelta = new Vector2(24f, 2.5f);
             _hudUnderline = line;
 
+            _hudButtonVisible = true;
             RefreshHudVisuals(false);
+            UpdateHudVisibility();
         }
 
         private void RefreshHudVisuals(bool panelOpen)
         {
-            if (_hudBackground == null || _hudUnderline == null)
+            if (_hudIcon == null || _hudUnderline == null)
             {
                 return;
             }
 
-            _hudBackground.color = _hudHovered
-                ? new Color(0.12f, 0.14f, 0.18f, 0.97f)
-                : new Color(0.065f, 0.075f, 0.095f, 0.94f);
-            _hudUnderline.color = _hudHovered
-                ? HighlightColor
-                : (panelOpen ? GoldColor : new Color(0.45f, 0.38f, 0.24f, 0.9f));
+            _hudIcon.color = _hudHovered
+                ? HudIconHoverColor
+                : (panelOpen ? GoldColor : HudIconColor);
+            _hudUnderline.enabled = panelOpen;
+            _hudUnderline.color = _hudHovered ? HighlightColor : GoldColor;
         }
 
-        /// <summary>Hover highlight and click-to-toggle for the HUD book button (always active).</summary>
+        /// <summary>Hover highlight and click-to-toggle for the HUD book button while the HUD is on screen.</summary>
         private void UpdateHudButton()
         {
-            if (_hudButtonRect == null || _store == null)
+            if (_hudButtonRect == null || _store == null || !_hudButtonVisible)
             {
                 return;
             }
