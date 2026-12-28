@@ -40,9 +40,10 @@ grammar/tone) is simple English at `LearnerLevel`.
 ## Current state
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
-  `https://github.com/naqswell/disco-study` (public; `main`), latest commit **`8577909`** —
-  prompt v5 simple-English sentence explanation + on-demand translation button + panel auto-hide
-  on game menus / other bottom HUD views. Earlier commits: `191160c` sentence-card redesign
+  `https://github.com/naqswell/disco-study` (public; `main`), latest feature commit **`8577909`**
+  (followed by the wrap-up brief commit) — prompt v5 simple-English sentence explanation +
+  on-demand translation button + panel auto-hide on game menus / other bottom HUD views. Earlier
+  commits: `191160c` sentence-card redesign
   (speaker/reply entry, no star, full English at once), `f8471ee` Apple Intelligence default,
   `be189e8` sentence-card Anki notes (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes,
   `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only
