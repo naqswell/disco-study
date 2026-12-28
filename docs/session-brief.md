@@ -58,14 +58,13 @@ WordNet + keyless web translation only).
   text hanging indent 54, bottom lifted HudBottomOffset 292 units above the GameView bottom),
   painted procedural/torn background (calmer 512x1024 texture, softer outline, smaller corners,
   3 faint scratches; caption 11pt alpha .45 x=-14, ticks x=6 w=10 alpha .10 spacing 52),
-  transcript log (history grey 22/28, newest line white 24/32, replies orange 22/30 with gold
-  number chips, RepliesGap 2), and a small gold `✦` star chip at the panel's top-right corner
+  transcript log (history grey 22/28, newest line white 24/32, replies orange 22/30 with white
+  numbers and white `- ` dashes, no number background, RepliesGap 2), and a small gold `✦` star chip at the panel's top-right corner
   (top row reserved by ViewportTopOffset 44) as the mouse control for the sentence card of the
   focused card's line / newest line — no text sits under the log. Hovering the star shows
   `Explain sentence · S` (or `Next sentence · S` on a multi-sentence card) on the top row; a
   refusal notice (`Too short — tap a word`) shows there in gold. Each reply option's number
-  (`1.`, `2.`, …) is a small gold chip
-  button in the marker column that opens that reply's sentence card (reply-first; zero extra
+  (`1.`, `2.`, …) is a white, backgroundless button in the marker column (hover gold) that opens that reply's sentence card (reply-first; zero extra
   rows, so reply-heavy layouts don't shrink the transcript).
 - Transcript scroll: wheel anywhere over the panel, arrows / PgUp / PgDn / Home / End; Follow /
   CardHeld / Unseen logic; "↓ n new lines" / "Jump to latest" pill (panel bottom-right above

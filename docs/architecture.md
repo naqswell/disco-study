@@ -147,7 +147,8 @@ game shows dialogue line
   (dictionary, settings, cache, `OpenAiCompatibleClient` as `IExplainer`, config path).
 - **Mouse first, hotkeys are shortcuts only.** Every function has a visible clickable control:
   panel toggle = HUD book button; word card = click a word; phrase card = drag across words;
-  sentence card = the gold reply-number chip next to each reply option (`1.`, `2.`, …; reply-first:
+  sentence card = the reply number next to each reply option (`1.`, `2.`, …; white, no
+  background, clickable; reply-first:
   two clicks from the screen to that option's card, and it lives in the marker column so it adds
   no rows) and the small gold `✦` star chip at the panel's top-right corner (`_sentenceBtnRect`,
   top row reserved by `ViewportTopOffset = 44`) for the focused card's line / newest line — no
@@ -187,7 +188,7 @@ game shows dialogue line
   dialogue log: each entry reads inline as `SPEAKER — "line"` (bold caps speaker prefix), past
   entries are dim grey, the newest entry is bright white and larger (24/32 vs history 22/28),
   the player's replies are the numbered orange list under the log (22/30; each reply's number is
-  a small gold chip in the marker column and reply text hangs at 54 from the content column,
+  white in the marker column, followed by a white `- ` dash, and reply text hangs at 54 from the content column,
   with 2-digit numbers pushing their first and wrapped lines right together), and
   a subtle scroll indicator (2-unit track + 10-unit round knob) sits in the panel's right margin
   outside the text whenever the log has entries — at the top when everything fits, moving down as
@@ -293,8 +294,8 @@ game shows dialogue line
     (`StudyCard.SentenceContext`) and passed as `Context (do not explain)` (so repeated identical
     sentences still get their own context). Re-requesting the only eligible sentence of the open
     card is a no-op: its reveal progress is kept.
-  - "Explain sentence" is reply-first: each reply option's number (`1.`, `2.`, …) is a small
-    gold chip button in the marker column (`_replySentenceButtons`, hit-tested in
+  - "Explain sentence" is reply-first: each reply option's number (`1.`, `2.`, …) is a white,
+    backgroundless button in the marker column (hover gold; `_replySentenceButtons`, hit-tested in
     `UpdateReplyButtons`); clicking dispatches `SentenceRequested(line, anchorSeq: null,
     replyOption: true)` and the card carries the gold `REPLY OPTION — not chosen yet` tag (word
     cards tapped in a reply option do too, and the prompt marks the line as a reply option). It

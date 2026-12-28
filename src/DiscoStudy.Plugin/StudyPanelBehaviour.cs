@@ -192,11 +192,8 @@ namespace DiscoStudy.Plugin
         private struct ReplySentenceButton
         {
             public RectTransform Rect;
-            public Image Background;
             public Text Label;
             public DialogueLine Line;
-            public Color Normal;
-            public Color Hover;
         }
 
         private readonly List<ReplySentenceButton> _replySentenceButtons = new List<ReplySentenceButton>();
@@ -2779,23 +2776,21 @@ namespace DiscoStudy.Plugin
                 var line = options[i];
                 var x = 0f;
 
-                // "1." number chip: the reply's own button for its sentence card (reply-first,
-                // mouse-only). It lives in the marker column, so it costs no extra vertical space
-                // and long reply lists cannot push the transcript / inline card out of the panel.
-                var markerText = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, GoldColor, FontStyle.Normal, TextAnchor.MiddleCenter);
+                // "1." number: the reply's own button for its sentence card (reply-first,
+                // mouse-only), styled like the game's reply list — white, no background. It lives
+                // in the marker column, so it costs no extra vertical space and long reply lists
+                // cannot push the transcript / inline card out of the panel. A transparent rect
+                // is kept purely as the hit target for UpdateReplyButtons.
+                var markerText = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, TextColor, FontStyle.Normal, TextAnchor.MiddleCenter);
                 markerText.horizontalOverflow = HorizontalWrapMode.Overflow;
                 markerText.text = (i + 1) + ".";
                 var markerWidth = markerText.preferredWidth + 10f;
                 const float markerHeight = 26f;
-                var markerNormal = new Color(0.11f, 0.13f, 0.17f, 0.92f);
-                var markerHover = new Color(0.20f, 0.22f, 0.27f, 0.98f);
                 var markerGo = new GameObject("ReplyNumber");
-                var markerBg = markerGo.AddComponent<Image>();
-                markerBg.sprite = RoundedSprite();
-                markerBg.type = Image.Type.Sliced;
-                markerBg.color = markerNormal;
-                markerBg.raycastTarget = false; // hit-tested in UpdateReplyButtons
-                var markerRect = markerBg.rectTransform;
+                var markerHit = markerGo.AddComponent<Image>();
+                markerHit.color = new Color(0f, 0f, 0f, 0f);
+                markerHit.raycastTarget = false; // hit-tested in UpdateReplyButtons
+                var markerRect = markerHit.rectTransform;
                 markerRect.SetParent(_repliesArea!, false);
                 TopLeft(markerRect, x, y - 2f, markerWidth, markerHeight);
                 var markerTextRect = markerText.rectTransform;
@@ -2809,16 +2804,13 @@ namespace DiscoStudy.Plugin
                 _replySentenceButtons.Add(new ReplySentenceButton
                 {
                     Rect = markerRect,
-                    Background = markerBg,
                     Label = markerText,
                     Line = line,
-                    Normal = markerNormal,
-                    Hover = markerHover,
                 });
                 x += markerWidth + 1f;
 
-                // Orange "- " before the option text, like the game's reply list.
-                var dash = CreateText(_repliesArea!, "ReplyDash", ReplyFontSize, ReplyOrange, FontStyle.Normal, TextAnchor.UpperLeft);
+                // White "- " before the option text, like the game's reply list.
+                var dash = CreateText(_repliesArea!, "ReplyDash", ReplyFontSize, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
                 dash.horizontalOverflow = HorizontalWrapMode.Overflow;
                 dash.text = "- ";
                 var dashWidth = dash.preferredWidth;
@@ -2913,8 +2905,7 @@ namespace DiscoStudy.Plugin
             for (var i = 0; i < _replySentenceButtons.Count; i++)
             {
                 var button = _replySentenceButtons[i];
-                button.Background.color = i == over ? button.Hover : button.Normal;
-                button.Label.color = i == over ? HighlightColor : GoldColor;
+                button.Label.color = i == over ? HighlightColor : TextColor;
             }
         }
 
@@ -3373,7 +3364,7 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
-            // Reply-number chips (each reply's sentence card, reply-first; no extra rows).
+            // Reply-number buttons (each reply's sentence card, reply-first; no extra rows).
             if (UpdateReplyButtons(mouse))
             {
                 return;
