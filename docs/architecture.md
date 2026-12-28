@@ -51,7 +51,7 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   `BrowseStarted`, `FollowLatest`), actions (`CardShown`, `CardRevealed`, `CardSaved`,
   `LlmUpdated`, `SentenceUpdated`, `TranslationUpdated`, `HintShown`, `NoticeShown`, …), pure
   reducer, immutable `StudyState` (open flag, line, reply options, card, lookup generation,
-  transcript scroll flags, footer notice, translation streak), WordNet/LLM/cache orchestration,
+  transcript scroll flags, top-row notice, translation streak), WordNet/LLM/cache orchestration,
   and log labels. `SentenceEligibility` is the pure filter for sentence-card requests.
   `IExplainer` is the thin seam over `OpenAiCompatibleClient`; `StudyDependencies` carries the
   dictionary, settings, cache, explainer, translator, config path, `WordStore` and
@@ -148,10 +148,11 @@ game shows dialogue line
   panel toggle = HUD book button; word card = click a word; phrase card = drag across words;
   sentence card = the gold reply-number chip next to each reply option (`1.`, `2.`, …; reply-first:
   two clicks from the screen to that option's card, and it lives in the marker column so it adds
-  no rows) and the footer `✦ Explain sentence` button
-  for the focused card's line / newest line (label becomes `✦ Next sentence 2/3 ›` while a
-  multi-sentence card is open); cycle sentences = the card's `next › 1 / 2` chip (also the footer
-  button); reveal steps = the card's gold primary chip (`✦ Show me more →` → `Meaning in
+  no rows) and the small gold `✦` star chip at the panel's top-right corner (`_sentenceBtnRect`,
+  top row reserved by `ViewportTopOffset = 44`) for the focused card's line / newest line — no
+  text sits under the log; hovering the star shows `Explain sentence · S` (or `Next sentence · S`
+  on a multi-sentence card) on the top row; cycle sentences = the card's `next › 1 / 2` chip or
+  the star / S; reveal steps = the card's gold primary chip (`✦ Show me more →` → `Meaning in
   <language> ›` → `Translate to <language>` on word/phrase cards; `Show meaning →` → `What to
   notice ›` → `Translate to <language>` on sentence cards); translation = that last chip, or
   the keyless `Translate to <language>` chip when AI is unavailable; save a word/phrase card =
@@ -172,7 +173,7 @@ game shows dialogue line
   picture on unsupported aspect ratios (e.g. 1600x1200 4:3 -> camera pixelRect 1600x1000 at
   y=100; native 2940x1912 -> main camera 2940x1838 at y=37). A `GameView` RectTransform is kept
   equal to the main camera's `pixelRect` in canvas units and all UI lives inside it: the panel,
-  the HUD strip piece and the footer button follow the letterboxed view instead of drawing into
+  the HUD strip piece and the top-right star follow the letterboxed view instead of drawing into
   the black bars. HUD strip constants are relative to the view: strip `0..82` units above the
   view bottom, piece `-800..-700` from the view right edge, icon centre `-739` / `40`, 60-unit
   book glyph, 16-unit underline. The viewport source is the validated `Camera.main` pixelRect
@@ -284,9 +285,9 @@ game shows dialogue line
     (`*burp*`, `(He laughs.)`) → inert, reason `Too short — tap a word`; `I don’t know.` (curly
     apostrophe) is refused like `I don't know.`; a skill-voice speaker (the 24 skills, including
     Visual Calculus and Endurance) with < 10 words → `Short skill line — tap a word`. Ineligible
-    requests open no card, make no call and show the reason in a footer notice next to the
-    `Explain sentence` button (`StudyState.Notice`, cleared by the next card/reveal/open/close
-    or a new spoken line). A multi-sentence line only offers/cycles its eligible sentences; the
+    requests open no card, make no call and show the reason on the top row next to the `✦` star
+    (`StudyState.Notice`, gold; cleared by the next card/reveal/open/close or a new spoken
+    line). A multi-sentence line only offers/cycles its eligible sentences; the
     sentence before the chosen one in the original split is stored on the card
     (`StudyCard.SentenceContext`) and passed as `Context (do not explain)` (so repeated identical
     sentences still get their own context). Re-requesting the only eligible sentence of the open
@@ -297,8 +298,10 @@ game shows dialogue line
     replyOption: true)` and the card carries the gold `REPLY OPTION — not chosen yet` tag (word
     cards tapped in a reply option do too, and the prompt marks the line as a reply option). It
     sits where the plain number used to be, so the replies block grows by nothing and long reply
-    lists cannot push the transcript/card out of the panel. The footer button / `S` opens or
-    cycles the card for the focused card's line or the newest line. A new card's
+    lists cannot push the transcript/card out of the panel. The top-right `✦` star / `S` opens or
+    cycles the card for the focused card's line or the newest line. There is no footer button or
+    persistent control text under the log any more (`RepliesBottomNoCard = 46`); the top row
+    holds only the star, plus a hint (hover) or refusal notice (gold) to its left. A new card's
     `CardAnchorSeq` is taken from the request only (null for reply/latest-line cards), so a
     reply card always sits after the log rather than under an old transcript entry.
   - Steps mirror the word ladder: step 0 attempt line only (`RevealDepth = 0`, **no call**) →

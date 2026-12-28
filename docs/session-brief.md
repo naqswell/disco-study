@@ -46,9 +46,12 @@ WordNet + keyless web translation only).
   painted procedural/torn background (calmer 512x1024 texture, softer outline, smaller corners,
   3 faint scratches; caption 11pt alpha .45 x=-14, ticks x=6 w=10 alpha .10 spacing 52),
   transcript log (history grey 22/28, newest line white 24/32, replies orange 22/30 with gold
-  number chips, RepliesGap 2), footer strip under replies with `✦ Explain sentence` button
-  (becomes `✦ Next sentence i / n ›` for multi-sentence cards) and a short footer notice next to
-  it (`Too short — tap a word`). Each reply option's number (`1.`, `2.`, …) is a small gold chip
+  number chips, RepliesGap 2), and a small gold `✦` star chip at the panel's top-right corner
+  (top row reserved by ViewportTopOffset 44) as the mouse control for the sentence card of the
+  focused card's line / newest line — no text sits under the log. Hovering the star shows
+  `Explain sentence · S` (or `Next sentence · S` on a multi-sentence card) on the top row; a
+  refusal notice (`Too short — tap a word`) shows there in gold. Each reply option's number
+  (`1.`, `2.`, …) is a small gold chip
   button in the marker column that opens that reply's sentence card (reply-first; zero extra
   rows, so reply-heavy layouts don't shrink the transcript).
 - Transcript scroll: wheel anywhere over the panel, arrows / PgUp / PgDn / Home / End; Follow /
@@ -83,7 +86,7 @@ WordNet + keyless web translation only).
   (FreeWebTranslator, `client=dict-chrome-ex`), success reveals rung 4 and counts. Cached word
   answers open at rung 1 too and reveal free. AI error at rung 2 → `✦ Try again` chip + keyless
   fallback. Model `is_name` → skip note only, no further chips. Sentence card (reply number chip /
-  footer button / `S`): heading + optional `REPLY OPTION — not chosen yet` tag + quote; step 0
+  top-right ✦ star / `S`): heading + optional `REPLY OPTION — not chosen yet` tag + quote; step 0
   attempt line + `Show meaning →` (cached opens at step 0 too) → step 1 GIST + BREAKDOWN
   (`“verbatim text” — plain` rows) → `What to notice ›` → step 2 WHAT TO NOTICE / GRAMMAR / TONE →
   `Translate to <lang>` → step 3 TRANSLATION (counted). Offline: note + Translate chip. Errors at
@@ -91,7 +94,7 @@ WordNet + keyless web translation only).
   (streak survives dismiss of translated cards, close/reopen panel, keyless repeats; resets when
   a card is replaced/dismissed before its translation). Sentence card has no Save chip yet.
 - Hit-testing: word chips and card buttons only inside `_viewportRect`; same word click again
-  dismisses card; `×` dismisses; footer chip hidden only if no room.
+  dismisses card; `×` dismisses; star/hint hit-tested on the panel top row.
 - HUD button: `.GameView` rect = main camera pixelRect in canvas units (native 2940x1912 →
   2940x1838 at y=37; 1600x1200 4:3 → 1600x1000 at y=100); CanvasScaler reference (1785.6, 1080)
   match 0 (width) = game's HUD scaling × 1.0754 constant; strip piece 100×82 units
@@ -102,8 +105,8 @@ WordNet + keyless web translation only).
   `UpdateHudVisibility` via `HudMenuController.Current` active + canvas alpha > 0.05; shown only
   when game HUD strip visible. HUD constants relative to GameView.
 - Mouse-first alternatives exist for everything: HUD button (toggle), click word, drag phrase,
-  reply number chip, footer Explain sentence button, card primary reveal chips / Try again /
-  Translate chip / Save chip, card `×`, sentence `next ›` chip, pill, wheel / footer. Hotkeys
+  reply number chip, top-right ✦ star, card primary reveal chips / Try again /
+  Translate chip / Save chip, card `×`, sentence `next ›` chip, pill, wheel / arrows. Hotkeys
   H / Backspace / S (sentence card) / E (reveal next step) / T (translation step) / Ctrl(Cmd)+S
   (save) / arrows mirror them; Esc, digits, Q, O, L never intercepted.
 
@@ -240,7 +243,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   `REPLY OPTION — not chosen yet`, cached cards stay on the attempt step); reply-first: each
   reply's number `1.`, `2.` is a gold chip button in the marker column (no extra rows — replaces
   earlier per-reply text chips that could push the transcript out of the panel) dispatching
-  `SentenceRequested(line, null, replyOption: true)`; footer `✦ Explain sentence` + notice text;
+  `SentenceRequested(line, null, replyOption: true)`; top-right `✦` star + hover hint/notice;
   `E` = reveal next, `T` = translation step; reply word taps/phrases pass `replyOption`.
 - Review fixes applied after the subagent review: cached sentence card at depth 0 now shows Show
   meaning (was leaking the gist with no mouse chip — High); rung-2 / step-1 error retry chip;
@@ -253,7 +256,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   reply number chip opens that reply's sentence card at step 0 (0 calls); Show meaning = 1 call →
   GIST + BREAKDOWN; What to notice → WHAT TO NOTICE/GRAMMAR/TONE; Translate → TRANSLATION
   (1 call total); cached reopen stays at step 0 with Show meaning and reveals free; "Uhm" name
-  skip with no call; "Yes?" footer notice "Too short — tap a word"; offline rung 1 + keyless
+  skip with no call; "Yes?" top-row notice "Too short — tap a word"; offline rung 1 + keyless
   Translate chip; reply numbers are compact gold chips with no extra rows.
   Not live-tested: error retry chip UI (Core-tested), advice line after 3 translations (Core-
   tested), 16:9 long-reply layout (reply rows are back to pre-increment height).
@@ -263,14 +266,14 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 - Geometry, scrollbar, texture, card type scale, gesture feedback, HUD tooltip and gloss polish
   as described under "What the UI does now" (and docs/architecture.md). Deliberately skipped:
   the in-panel `S · sentence` ghost hint button (conflicts with the hard rule "no chrome text
-  on the panel"; the footer `✦ Explain sentence` button + reply number chips cover mouse-first
+  on the panel"; the reply number chips + top-right `✦` star cover mouse-first
   discoverability), real serif font (P2), `S · next (n/m)` cue (chrome text).
 - Tests: 220 Core (StudyFormatTests updated for 3 senses + ClipWords word-boundary/edge tests +
   SavedGloss 3-sense test) + 15 Python. Live-verified (offline config, muted): panel vs game's
   right log geometry, calmer texture, always-visible scrollbar knob, reply number chips +
   hanging indent aligned first/wrapped lines, word card with 3 senses/word-boundary clip/caption,
   sentence card heading 26 + quote 17/24, active-word gold underline + hover fill (persists
-  after wheeling while browsing), HUD hover tooltip above the strip, footer Explain sentence button.
+  after wheeling while browsing), HUD hover tooltip above the strip, top-right `✦` star with hover hint/notice.
 - Review fixes applied after the subagent review: RefreshChipColors called at the end of every
   RebuildTranscript (active gold/underline no longer lost when scrolling while browsing); reply
   hanging indent computed per option and used for first + wrapped lines (54 from content column,
@@ -281,6 +284,16 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   list while dragging; underline moved to y+lineHeight-2; ClipWords breaks at any word boundary,
   trims periods, keeps quotes; StudyFormat.MaxSensesShown used by the panel; unused tooltip
   fields removed; architecture indentation + phrase/indent/skipped-items notes fixed.
+
+### Follow-up 2026-12-28: footer "Explain sentence" text removed (user feedback)
+
+- The user disliked `✦ Explain sentence` showing under the reply text. The footer button and its
+  strip were removed (`RepliesBottomNoCard` 64→46); the sentence-card control for the focused /
+  newest line is now a small gold `✦` star chip at the panel's top-right corner (`ViewportTopOffset`
+  16→44 reserves a top row). Hovering shows `Explain sentence · S` / `Next sentence · S`; refusal
+  notices (`Too short — tap a word`) show in gold on the same top row. Reply number chips still
+  open their own sentence cards; `S` unchanged. Live-verified: clean panel with no text under the
+  replies, star hover hint, "Yes?" notice, star click on a longer line opens the sentence card.
 
 ## Still open / next work
 

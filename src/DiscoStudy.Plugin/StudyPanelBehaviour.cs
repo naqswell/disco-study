@@ -37,7 +37,7 @@ namespace DiscoStudy.Plugin
         private const float ReplyTextIndent = 54f;
 
         // Transcript viewport: from just under the top edge down to the replies block (dynamic).
-        private const float ViewportTopOffset = 16f;
+        private const float ViewportTopOffset = 44f;
         private const int HistoryFontSize = 22;
         private const float HistoryLineHeight = 28f;
         private const int CurrentFontSize = 24;
@@ -48,7 +48,7 @@ namespace DiscoStudy.Plugin
 
         // Replies block (bottom-anchored above the card block, height measured from the options).
         private const float RepliesBottom = 352f;
-        private const float RepliesBottomNoCard = 64f;
+        private const float RepliesBottomNoCard = 46f;
         private const float HudBottomOffset = 292f;
         private const float RepliesGap = 2f;
         private const int ReplyFontSize = 22;
@@ -170,8 +170,8 @@ namespace DiscoStudy.Plugin
         private Image? _sentenceBtnBg;
         private Text? _sentenceBtnText;
         private bool _sentenceBtnHover;
-        private string _sentenceBtnLabel = string.Empty;
-        private RectTransform? _footerNoticeRect;
+        private RectTransform? _sentenceHintRect;
+        private Text? _sentenceHintText;
         private struct PanelTick
         {
             public RectTransform Rect;
@@ -183,7 +183,6 @@ namespace DiscoStudy.Plugin
         private const string EdgeLabelFull = "D I S C O   S T U D Y   ·   W O R D S   O F   M A R T I N A I S E   ·   R E A D   ·   L O O K   U P   ·";
         private const string EdgeLabelMedium = "D I S C O   S T U D Y   ·   R E A D   ·   L O O K   U P   ·";
         private const string EdgeLabelShort = "D I S C O   S T U D Y";
-        private Text? _footerNoticeText;
         private bool _renderedAdvice;
         private const string TranslationAdviceText = "Three translations in a row — try guessing from the English version first next time.";
         private static readonly Color ErrorTextColor = new Color(0.86f, 0.45f, 0.40f, 1f);
@@ -764,42 +763,38 @@ namespace DiscoStudy.Plugin
             TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
             _repliesPlaceholderText.text = "No reply choices on screen.";
 
-            // Footer control: a mouse-first "Explain sentence" button in the free strip under the
-            // replies (the S key is only a shortcut). It opens the sentence card for the focused
-            // line / newest line, and cycles sentences ("Next sentence 2/3 ›") while one is open.
+            // Sentence-card control: a small gold star chip at the panel's top-right corner (no
+            // persistent text under the log). Clicking it opens the sentence card for the focused
+            // card's line / newest line (and cycles sentences); the S key is only a shortcut.
+            // A hint or refusal notice shows on the same top row only on hover / after a refusal.
             var sentenceBtnGo = new GameObject("SentenceButton");
             var sentenceBtnBg = sentenceBtnGo.AddComponent<Image>();
             sentenceBtnBg.sprite = RoundedSprite();
             sentenceBtnBg.type = Image.Type.Sliced;
             sentenceBtnBg.color = new Color(0.11f, 0.13f, 0.17f, 0.92f);
-            sentenceBtnBg.raycastTarget = true;
+            sentenceBtnBg.raycastTarget = false; // hit-tested manually like the reply chips
             var sentenceBtnRect = sentenceBtnBg.rectTransform;
             sentenceBtnRect.SetParent(panel, false);
-            BottomLeft(sentenceBtnRect, Pad, 18f, 150f, 26f);
+            TopLeft(sentenceBtnRect, Pad + ContentWidth - 28f, 9f, 28f, 28f);
             _sentenceBtnRect = sentenceBtnRect;
             _sentenceBtnBg = sentenceBtnBg;
 
-            var sentenceBtnText = CreateText(sentenceBtnRect, "SentenceButtonText", 13, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var sentenceBtnText = CreateText(sentenceBtnRect, "SentenceButtonText", 16, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             sentenceBtnText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            sentenceBtnText.text = "✦ Explain sentence";
+            sentenceBtnText.text = "✦";
             var sentenceBtnTextRect = sentenceBtnText.rectTransform;
             sentenceBtnTextRect.anchorMin = new Vector2(0f, 0f);
             sentenceBtnTextRect.anchorMax = new Vector2(1f, 1f);
             sentenceBtnTextRect.offsetMin = new Vector2(0f, 0f);
             sentenceBtnTextRect.offsetMax = new Vector2(0f, 0f);
             _sentenceBtnText = sentenceBtnText;
-            var initialLabel = "✦ Explain sentence";
-            _sentenceBtnLabel = initialLabel;
-            sentenceBtnRect.sizeDelta = new Vector2(sentenceBtnText.preferredWidth + 26f, 26f);
 
-            // Short footer notice (e.g. "Too short — tap a word" when a sentence card is refused),
-            // shown on the same strip to the right of the Explain sentence button.
-            var noticeText = CreateText(panel, "FooterNotice", 13, SoftTextColor, FontStyle.Normal, TextAnchor.MiddleLeft);
-            noticeText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            noticeText.text = string.Empty;
-            _footerNoticeRect = noticeText.rectTransform;
-            _footerNoticeText = noticeText;
-            noticeText.gameObject.SetActive(false);
+            var hintText = CreateText(panel, "SentenceHint", 13, SoftTextColor, FontStyle.Normal, TextAnchor.MiddleRight);
+            hintText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            hintText.text = string.Empty;
+            TopLeft(hintText.rectTransform, Pad, 13f, ContentWidth - 36f, 20f);
+            _sentenceHintRect = hintText.rectTransform;
+            _sentenceHintText = hintText;
 
             // Inline card: a block inside the transcript content, positioned by RebuildTranscript
             // directly below the entry it explains (and at the end of the log for reply options).
@@ -1504,8 +1499,6 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            UpdateSentenceButtonLabel(state);
-
             if (!ReferenceEquals(_renderedTranscript, state.Transcript))
             {
                 _renderedTranscript = state.Transcript;
@@ -1550,66 +1543,52 @@ namespace DiscoStudy.Plugin
                 _pillGo.SetActive(showPill);
             }
 
-            UpdateFooterNotice(state);
+            UpdateSentenceHint(state);
             RefreshChipColors(state);
             RefreshHudVisuals(state.IsOpen);
         }
 
         /// <summary>
-        /// Footer button label: "✦ Explain sentence" normally; while a multi-sentence card is open
-        /// "✦ Next sentence 2/3 ›" so the mouse-only path to cycling is obvious.
+        /// Top-row hint / notice next to the star: a refusal notice (gold) wins; otherwise a short
+        /// hover hint while the pointer is over the star. Nothing is shown the rest of the time.
         /// </summary>
-        private void UpdateSentenceButtonLabel(StudyState state)
+        private void UpdateSentenceHint(StudyState? state)
         {
-            if (_sentenceBtnText == null || _sentenceBtnRect == null)
+            if (_sentenceHintText == null)
             {
                 return;
             }
 
-            var label = "✦ Explain sentence";
-            var card = state.Card;
-            if (card != null && card.Scope == StudyCardScope.Sentence && card.SentenceCount > 1)
+            string text;
+            Color color;
+            if (state != null && !string.IsNullOrEmpty(state.Notice))
             {
-                label = "✦ Next sentence " + (card.SentenceIndex + 1) + " / " + card.SentenceCount + " ›";
+                text = state.Notice;
+                color = GoldColor;
+            }
+            else if (_sentenceBtnHover && state != null)
+            {
+                var card = state.Card;
+                text = card != null && card.Scope == StudyCardScope.Sentence && card.SentenceCount > 1
+                    ? "Next sentence · S"
+                    : "Explain sentence · S";
+                color = SoftTextColor;
+            }
+            else
+            {
+                text = string.Empty;
+                color = SoftTextColor;
             }
 
-            if (label == _sentenceBtnLabel)
+            if (_sentenceHintText.text != text)
             {
-                return;
+                _sentenceHintText.text = text;
             }
 
-            _sentenceBtnLabel = label;
-            _sentenceBtnText.text = label;
-            _sentenceBtnRect.sizeDelta = new Vector2(_sentenceBtnText.preferredWidth + 26f, 26f);
-        }
-
-        /// <summary>Footer notice next to the Explain sentence button (e.g. "Too short — tap a word").</summary>
-        private void UpdateFooterNotice(StudyState state)
-        {
-            if (_footerNoticeText == null || _footerNoticeRect == null)
+            if (_sentenceHintText.color != color)
             {
-                return;
+                _sentenceHintText.color = color;
             }
-
-            var text = state.Notice ?? string.Empty;
-            var show = text.Length > 0 && _sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf;
-            if (_footerNoticeText.gameObject.activeSelf != show)
-            {
-                _footerNoticeText.gameObject.SetActive(show);
-            }
-
-            if (!show)
-            {
-                return;
-            }
-
-            if (_footerNoticeText.text != text)
-            {
-                _footerNoticeText.text = text;
-            }
-
-            var x = Pad + _sentenceBtnRect!.sizeDelta.x + 12f;
-            BottomLeft(_footerNoticeRect, x, _sentenceBtnRect.anchoredPosition.y + 3f, Mathf.Max(40f, Pad + ContentWidth - x), 20f);
         }
 
         private void RefreshSentenceButtonVisuals()
@@ -1623,6 +1602,7 @@ namespace DiscoStudy.Plugin
                 ? new Color(0.20f, 0.22f, 0.27f, 0.98f)
                 : new Color(0.11f, 0.13f, 0.17f, 0.92f);
             _sentenceBtnText.color = _sentenceBtnHover ? HighlightColor : GoldColor;
+            UpdateSentenceHint(_store != null ? _store.State : null);
         }
 
         private void RenderCard(StudyState state)
@@ -2980,22 +2960,6 @@ namespace DiscoStudy.Plugin
             {
                 _viewportRect.offsetMin = new Vector2(Pad, repliesBottom + _repliesHeight + RepliesGap);
                 _viewportRect.offsetMax = new Vector2(Pad + ContentWidth, -_viewportTop);
-            }
-
-            // Footer button sits in the gap just under the replies; hidden when there is no gap.
-            if (_sentenceBtnRect != null)
-            {
-                var btnY = repliesBottom - 34f;
-                var showBtn = btnY >= 2f;
-                if (_sentenceBtnRect.gameObject.activeSelf != showBtn)
-                {
-                    _sentenceBtnRect.gameObject.SetActive(showBtn);
-                }
-
-                if (showBtn)
-                {
-                    BottomLeft(_sentenceBtnRect, Pad, btnY, _sentenceBtnRect.sizeDelta.x, 26f);
-                }
             }
         }
 

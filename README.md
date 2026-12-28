@@ -25,11 +25,12 @@ word definitions, plain-English rephrasing and translation into your language.
   then on request a plain-English rephrase, the meaning in your language, and
   last the translation (each one click; the first reveal is the only AI call).
   Names and made-up words are skipped with no call.
-- **Sentence card** — click a reply option's number chip (`1.`, …) or the footer
-  `✦ Explain sentence` button (for the newest line): attempt first, then gist +
-  verbatim chunks, what to notice, and the translation last. Too-short lines
-  and short skill-voice lines are refused with a notice; the third translation
-  in a row shows one line of advice.
+- **Sentence card** — click a reply option's number chip (`1.`, …) or the small
+  gold `✦` chip at the panel's top-right corner (for the newest line; hover it
+  for the `Explain sentence · S` hint): attempt first, then gist + verbatim
+  chunks, what to notice, and the translation last. Too-short lines and short
+  skill-voice lines are refused with a notice on the top row; the third
+  translation in a row shows one line of advice.
 - **Your language** — the explanation language defaults to the game's own
   secondary language and can be changed; offline dictionary packs come from
   Wiktionary extracts (any language), with an LLM fallback for the rest.
