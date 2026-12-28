@@ -1767,18 +1767,31 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>A clickable chip on the card (runs an action when clicked).</summary>
-        private float CardActionChip(string text, int fontSize, float x, float y, Action onClick)
+        private float CardActionChip(
+            string text,
+            int fontSize,
+            float x,
+            float y,
+            Action onClick,
+            Color? foreground = null,
+            Color? background = null,
+            Color? backgroundHover = null,
+            bool rightAligned = false)
         {
-            var label = CreateText(_cardContent!, "ChipText", fontSize, ChipFgColor, FontStyle.Bold, TextAnchor.MiddleCenter);
+            var label = CreateText(_cardContent!, "ChipText", fontSize, foreground ?? ChipFgColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.text = text;
             var width = label.preferredWidth + 24f;
+            if (rightAligned)
+            {
+                x -= width;
+            }
 
             var pillGo = new GameObject("ActionChip");
             var image = pillGo.AddComponent<Image>();
             image.sprite = RoundedSprite();
             image.type = Image.Type.Sliced;
-            var normal = new Color(0.17f, 0.19f, 0.24f, 1f);
+            var normal = background ?? new Color(0.17f, 0.19f, 0.24f, 1f);
             image.color = normal;
             image.raycastTarget = false;
             var pillRect = image.rectTransform;
@@ -1799,7 +1812,7 @@ namespace DiscoStudy.Plugin
                 Rect = pillRect,
                 Background = image,
                 Normal = normal,
-                Hover = new Color(0.27f, 0.30f, 0.37f, 1f),
+                Hover = backgroundHover ?? new Color(0.27f, 0.30f, 0.37f, 1f),
                 OnClick = onClick,
             });
             return width;
@@ -2113,7 +2126,25 @@ namespace DiscoStudy.Plugin
             TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
             _cardObjects.Add(aiLabel.gameObject);
             CardPill(language, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 20f, 8f);
-            y += 26f;
+
+            // Explicit Save chip on the same row, right-aligned before the card edge (mouse-first;
+            // Ctrl/Cmd+S is only a shortcut). Gold while unsaved, muted "Saved" once in the word list.
+            CardActionChip(
+                card.Saved ? "✓ Saved" : "Save",
+                13,
+                ContentWidth - 2f,
+                y - 3f,
+                () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
+                card.Saved ? SoftTextColor : GoldColor,
+                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : new Color(0.22f, 0.18f, 0.09f, 1f),
+                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : new Color(0.31f, 0.25f, 0.12f, 1f),
+                rightAligned: true);
+            y += 34f;
+
+            if (!string.IsNullOrEmpty(card.SaveNote))
+            {
+                y += CardBlock(card.SaveNote, 14, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+            }
 
             switch (card.Llm.Status)
             {
@@ -2837,6 +2868,21 @@ namespace DiscoStudy.Plugin
         {
             var state = _store!.State;
             var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+
+            // Ctrl/Cmd+S is the Save shortcut for an open word/phrase card (S alone opens the
+            // sentence card). Any Ctrl/Cmd+S is consumed here, even with no word card open, so a
+            // modified S can never fall through to the plain-S sentence card branch below.
+            if (Input.GetKeyDown(KeyCode.S) &&
+                (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
+                 Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)))
+            {
+                if (state.Card != null && state.Card.Scope == StudyCardScope.Word)
+                {
+                    _store!.Dispatch(StudyIntent.SaveCard.Instance);
+                }
+
+                return;
+            }
 
             // Word chips and card buttons are live only inside the visible transcript viewport
             // (RectMask2D clips rendering, not hit-testing).

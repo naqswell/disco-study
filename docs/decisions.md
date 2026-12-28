@@ -15,8 +15,14 @@ Agreed decisions for the project (from planning rounds).
    EN->XX packs answer instantly; LLM produces contextual meaning, rephrase,
    translation; cached in SQLite per line+word. Cloud key in config by default,
    Ollama as a switch.
-5. **Save looked-up words + Anki export** — local SQLite with line context;
-   CSV/.apkg on demand; AnkiConnect optional; explicit Save key by default.
+5. **Save looked-up words + Anki export** — local word list with line context;
+   CSV/.apkg on demand; AnkiConnect optional; explicit Save by default.
+   *Updated 2026-12-28:* the list is `words.json` beside the caches, not SQLite
+   — the IL2CPP plugin stays free of native libraries on macOS and Windows, and
+   `tools/anki/export_anki.py` (Python stdlib) reads it directly to build the
+   sentence-cloze `.apkg`. Explicit Save only (card `Save` chip or `Ctrl/Cmd+S`;
+   tapping never saves); dedupe per line + word; session caps 8 deck / 12 hard with
+   a recap tray; `CloseAfterSave` on by default; sentence-card notes come later.
 6. **"Easy English" pack** — parallel project; rewrite pack loaded as a
    substitute language, toggled with the game's Q key.
 7. **One repo, three build targets** — shared C# plugin source compiled per

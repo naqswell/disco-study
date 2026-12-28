@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-27, commit `de0f933`)
+# Session brief — Disco Study (state at 2026-12-28, after Save + Anki export increment)
 
 ## What it is
 
@@ -23,16 +23,19 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD `de0f933` (clean working tree).
-- Tests: 135 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`).
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = Save + Anki export increment (clean
+  working tree after commit; previous handoff was `cf286a8`).
+- Tests: 169 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+  + 15 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
 - Deployed to `<game>/BepInEx/plugins/DiscoStudy/` (DiscoStudy.Plugin.dll + DiscoStudy.Core.dll +
   data/wordnet-en.tsv). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
 - Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Hotkey H, Docked true,
-  TargetLanguage Russian, LearnerLevel B1, Llm.BaseUrl https://api.openai.com/v1, Llm.ApiKey empty,
-  Model gpt-4o-mini. No real LLM key yet.
-- Game is running (deployed build = HEAD, dialogue open, world 2940x1912 fullscreen).
+  TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true, Llm.BaseUrl
+  https://api.openai.com/v1, Llm.ApiKey empty, Model gpt-4o-mini. No real LLM key yet.
+- Game is running (deployed build = HEAD, dialogue open, world 2940x1912 fullscreen); the test
+  saves used during verification were removed, so `words.json` starts empty (created on first Save).
 - Nothing pushed to GitHub yet.
 
 ## What the UI does now
@@ -129,12 +132,63 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 - Game can be slow to start (~35-45 s); wait for main menu before Continue click. A macOS
   "Problem Report for Python" dialog from a crashed ctypes helper may pop up; click "Don't Send".
 
+## Done 2026-12-28: Save + Anki export (word/phrase cards)
+
+- Core `WordStore` (`src/DiscoStudy.Core/WordStore.cs`): `words.json` beside the caches (JSON, not
+  SQLite: no native lib in the IL2CPP plugin, Python exporter reads it directly; recorded in
+  `docs/decisions.md` #5). Rows: word, lemma, line, speaker, entryKey, gloss (up to 2 WordNet
+  senses "(pos) gloss" per line), meaning/rephrase/translation (AI fields if fetched; keyless
+  Translate answer kept as translation), language, savedAtUtc, status `learning`|`tray`. Dedupe =
+  entryKey + case-insensitive word. Session = 20-min gap between saves: 1–8 `learning`, 9–12
+  `tray` (recap tray, excluded from Anki export), 13th `SessionFull`. Atomic temp+replace write,
+  rollback on I/O failure, unreadable file moved to `words.json.corrupt-<time>` (`LoadError`).
+- Core `AnkiExporter`: one note per `learning` row deduped word+line; front = speaker + line with
+  one `{{c1::word}}` (first whole-word case-insensitive match; HTML-escaped; appended-cloze
+  fallback); back = meaning (L1) else WordNet gloss, then Plain English rephrase, then
+  Translation · <lang>; tags `disco-study lang::<slug>`. Mirrored in
+  `tools/anki/export_anki.py` (stdlib only): `python3 tools/anki/export_anki.py <words.json>
+  --out DIR` → `disco-study.apkg` (legacy schema-11 package, cloze note type "DiscoStudy
+  Sentence Cloze", deck "Disco Study"; GUID = sha1(entryKey+"\n"+word)) + `disco-study.csv`.
+  Verified by importing the .apkg into Anki's Python backend (25.09.5): cloze renders `[...]`,
+  answer fields render, re-import dedupes.
+- Store/state: `StudyIntent.SaveCard`, `StudyAction.CardSaved`, `StudyCard.Saved`/`SaveNote`,
+  `StudyDependencies.SavedWords`/`CloseAfterSave`; tapping never writes; deck save closes the
+  panel when `CloseAfterSave` is on; tray/duplicate/full keep it open and show the note under the
+  AI header; re-tapping a saved word shows `✓ Saved`.
+- Plugin: `[Study] CloseAfterSave` config (default true); `WordStore` at
+  `BepInEx/plugins/DiscoStudy/words.json`; gold `Save` chip right-aligned in the word/phrase
+  card's AI header row (muted `✓ Saved` after saving; `✓` and `Save` render fine); `Ctrl/Cmd+S`
+  shortcut consumed for any Ctrl/Cmd+S (with a word/phrase card open it saves; on a sentence card
+  or with no card it does nothing — never falls through to plain `S`). Ctrl verified live with
+  synthetic key events; Cmd chord untested live — synthetic Cmd+flag events reached the panel as
+  plain S, likely a harness limitation, check on real keyboard. Sentence card has no Save chip yet.
+- Review fixes applied after the subagent review: saving while the AI card is still loading keeps
+  the panel open and `WordStore.UpdateAnswers` fills the row when `LlmUpdated(Success)` lands
+  (no auto-close while loading); unknown/missing stored statuses preserved (only empty → learning)
+  and non-learning rows never exported; session counts + last-save time restored on reload inside
+  the 20-min window (a game restart continues the session); Python cloze search no longer
+  lowercases the whole line (index-safe with `İ`) and matches C# letter/decimal-digit boundaries;
+  `NormalizeWord` per-char simple lowercase aligned in C# and Python (`İ` stays `İ`); unique
+  corrupt-backup names + copy-before-overwrite fallback; rollback on any write exception and
+  card-level catch-all; CSV header `#columns:Text,Back Extra,Tags`; CLI errors exit 1 with a
+  message (`DISCO_WORDS` used exclusively, empty `--deck` rejected); `Duplicate` marks the card
+  saved. C#↔Python parity checked on a 12-row tricky fixture (9 notes, 0 mismatches).
+- Tests: 169 Core tests pass (34 new in `tests/DiscoStudy.Core.Tests/SaveAnkiTests.cs`) + 15
+  Python tests in `tools/anki/test_export_anki.py`.
+- Live-verified in game (2940x1912): Save chip → row written → panel closed; HUD button reopens;
+  word re-tap shows `✓ Saved`; clicking `✓ Saved` shows `Already saved — not added again.`;
+  Ctrl+S saved "again" and closed the panel; Ctrl+S on a sentence card adds no sentence request;
+  restarting the game within 20 min and saving "case" logged `(2/8 this session)` (session
+  restored); exporter on the real words.json imported into Anki backend as a cloze card.
+  Not live-tested: tray save (9th–12th) UI note, save-while-AI-loading (needs mock LLM; Core tests
+  cover both), Cmd+S on real keyboard.
+
 ## Still open / next work
 
-1. **Save + Anki export** (top recommendation from learning review): `Ctrl/Cmd+S` AND a visible
-   `Save` chip on the card; local `words.db` (word, lemma, line, speaker, entry key, gloss/LLM
-   fields, language, timestamp, status learning); cap 8 soft / 12 hard tray; dedupe word+line;
-   `tools/` exporter to Anki sentence-cloze (.apkg or CSV); no auto-save on tap/read.
+1. **Save follow-ups**: sentence-card notes (`DiscoStudy Sentence` note type, soft 4 / hard 6 per
+   session, one key item clozed), recap screen (triage Keep/Drop/Knew-it promoting tray words to
+   `learning`, stats strip), Ignore/`known` status, optional AnkiConnect. Cmd+S on a real
+   keyboard; tray-save note live check (only Core-tested so far).
 2. **Attempt-first gating + sentence-card design gaps**: eligibility filter (skip <4 words /
    interjections / short skill lines, e.g. "Yes?"); guess-first then reveal; translation last and
    counted; verbatim `{text, plain}` chunks with validation; reply-first `Explain sentence` buttons

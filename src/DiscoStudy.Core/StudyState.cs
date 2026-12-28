@@ -110,7 +110,9 @@ namespace DiscoStudy.Core
             string? translation,
             LlmStatus? translationStatus,
             string translationError,
-            string actionHint)
+            string actionHint,
+            bool saved,
+            string saveNote)
         {
             Scope = scope;
             Line = line ?? throw new ArgumentNullException(nameof(line));
@@ -130,6 +132,8 @@ namespace DiscoStudy.Core
             TranslationStatus = translationStatus;
             TranslationError = translationError ?? string.Empty;
             ActionHint = actionHint ?? string.Empty;
+            Saved = saved;
+            SaveNote = saveNote ?? string.Empty;
         }
 
         public StudyCard(
@@ -139,8 +143,9 @@ namespace DiscoStudy.Core
             string lemma,
             WordNetStatus wordNetStatus,
             IReadOnlyList<WordNetSense> senses,
-            LlmCard llm)
-            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty)
+            LlmCard llm,
+            bool saved = false)
+            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty, saved, string.Empty)
         {
         }
 
@@ -186,6 +191,12 @@ namespace DiscoStudy.Core
         /// <summary>A short UI hint shown under the action chips (e.g. "needs an API key").</summary>
         public string ActionHint { get; }
 
+        /// <summary>True when this word/phrase in this line is already in the local word list.</summary>
+        public bool Saved { get; }
+
+        /// <summary>Short line shown after a save attempt (tray, duplicate, session limit).</summary>
+        public string SaveNote { get; }
+
         public static StudyCard CreateSentence(
             DialogueLine line,
             string sentence,
@@ -213,20 +224,26 @@ namespace DiscoStudy.Core
                 string.Empty,
                 null,
                 string.Empty,
+                string.Empty,
+                false,
                 string.Empty);
         }
 
         public StudyCard WithLlm(LlmCard llm) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote);
 
         public StudyCard WithSentence(LlmStatus status, SentenceExplanation? info, string errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote);
 
         public StudyCard WithTranslation(LlmStatus status, string? translation, string? errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint, Saved, SaveNote);
 
         public StudyCard WithHint(string? hint) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty, Saved, SaveNote);
+
+        /// <summary>After a save attempt: keeps the saved flag once set and replaces the save note.</summary>
+        public StudyCard WithSave(bool saved, string? note) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved || saved, note ?? string.Empty);
     }
 
     /// <summary>Everything the study panel renders. Immutable: each action produces a new state.</summary>

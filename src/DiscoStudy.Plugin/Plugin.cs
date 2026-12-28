@@ -51,6 +51,11 @@ namespace DiscoStudy.Plugin
                 "LearnerLevel",
                 "B1",
                 "Learner level used in the prompt (A1-C2).");
+            var closeAfterSave = Config.Bind(
+                "Study",
+                "CloseAfterSave",
+                true,
+                "Hide the study panel right after a word is saved into the deck (saves that go to the recap tray keep the panel open).");
             var baseUrl = Config.Bind(
                 "Llm",
                 "BaseUrl",
@@ -124,6 +129,26 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("Could not open sentence cache: " + e.Message);
             }
 
+            // Saved words (explicit Save on a card): one small JSON file beside the caches. The
+            // Anki exporter in tools/anki reads it; nothing derived from the game is ever committed.
+            WordStore? wordStore = null;
+            try
+            {
+                wordStore = new WordStore(Path.Combine(pluginDir, "words.json"));
+                if (wordStore.LoadError.Length > 0)
+                {
+                    Logger.LogWarning("Word list was unreadable and was moved aside: " + wordStore.LoadError);
+                }
+                else
+                {
+                    Logger.LogInfo($"Word list loaded: {wordStore.Count} saved word(s)");
+                }
+            }
+            catch (Exception e)
+            {
+                Logger.LogWarning("Could not open the word list: " + e.Message);
+            }
+
             StudyPanelBehaviour.Dependencies = new StudyDependencies(
                 settings,
                 dictionary,
@@ -131,7 +156,9 @@ namespace DiscoStudy.Plugin
                 new OpenAiCompatibleClient(settings),
                 "BepInEx/config/" + Guid + ".cfg",
                 sentenceCache,
-                new FreeWebTranslator());
+                new FreeWebTranslator(),
+                wordStore,
+                closeAfterSave.Value);
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;

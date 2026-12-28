@@ -17,7 +17,7 @@ jobs:
         run: dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release
 
   tools:
-    name: Python tools (syntax check)
+    name: Python tools (syntax check + unit tests)
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -26,3 +26,5 @@ jobs:
           python-version: "3.12"
       - name: Compile check
         run: python -m compileall tools
+      - name: Unit tests
+        run: python -m unittest discover -s tools/anki -p "test_*.py" -v

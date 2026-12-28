@@ -7,7 +7,10 @@
    a word click shows a WordNet definition plus one LLM call on the card.
 4. **Language packs** — `pack-builder` tool, first Wiktionary-based packs,
    target-language setting, LLM fallback.
-5. **Saving + Anki export** — SQLite store of looked-up words with line context.
+5. [done — word/phrase cards] **Saving + Anki export** — explicit `Save` chip / `Ctrl(Cmd)+S` on
+   the card, local `words.json` with line context and the answers shown, session caps (8 deck /
+   12 hard, recap tray, 20-minute session gap), `tools/anki/export_anki.py` builds an Anki
+   sentence-cloze `.apkg` (+ CSV). Sentence-card notes and the recap screen are later steps.
 6. **Easy English generator** — per-user rewrite pack built from the user's own
    game install.
 7. **First public release** — install scripts and zips for Windows and macOS.

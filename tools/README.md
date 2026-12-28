@@ -3,12 +3,40 @@
 Python toolbox for Disco Study. Everything here runs on a normal machine without
 the game (except the extractor step, which reads the user's own game install).
 
+Tools:
+
+- `wordnet/build_wordnet.py` — builds the compact offline WordNet dictionary
+  (`wordnet-en.tsv`) from a local WordNet 3.1 dict directory.
+- `anki/export_anki.py` — turns the plugin's saved words (`words.json`) into an
+  Anki sentence-cloze deck: `disco-study.apkg` (note type "DiscoStudy Sentence
+  Cloze", deck "Disco Study") and a plain `disco-study.csv` fallback. One cloze
+  per note (the saved word in its original line), one note per deck word, no
+  duplicates for word + line; recap-tray words are left out. Stdlib only.
+
+  ```sh
+  python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
+  ```
+
+  Without a path it looks in the default Steam install (`$DISCO_WORDS` first;
+  when set it is used exclusively and a missing file is an error). The CSV
+  starts with `#columns:Text,Back Extra,Tags`, which Anki's text importer reads
+  as a header directive rather than a note. Exit code 0 on success, 1 with a
+  message on stderr for missing/invalid input or empty exports.
+
+  The cloze/back rules mirror `src/DiscoStudy.Core/AnkiExporter.cs`; keep the
+  two in sync (Core tests pin the C# side, `tools/anki/test_export_anki.py`
+  pins the Python side with the same expected strings, and the `.apkg` was
+  checked by importing it with Anki's own backend):
+
+  ```sh
+  python3 -m unittest discover -s tools/anki -p "test_*.py"
+  ```
+
 Planned tools:
 
 - `pack_builder/` — turns public Wiktionary/Kaikki extracts into a compact
   SQLite dictionary pack for one target language (EN → XX).
 - `easy_english/` — generates a plain-English rewrite pack from the user's own
   game text dump (output stays on the user's machine).
-- `anki/` — helpers to turn saved words into an Anki deck.
 
 Nothing generated from the game is committed; see the repository `.gitignore`.

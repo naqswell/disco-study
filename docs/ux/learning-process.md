@@ -49,10 +49,10 @@ Rung-1 copy: *"What does it mean here? Say your guess, then press [Show me more 
 
 ### 1.4 What gets saved, and when
 
-- **Tapping never saves.** Only `Save` (on-card button; optional `S`) writes a row.
-- Save works at any rung. The row keeps: line, speaker, line key (`conversationId:entryId`), word, lemma, WordNet gloss shown, LLM fields already fetched, target language, reveal depth, time, status `learning`.
+- **Tapping never saves.** Only `Save` (on-card button; `Ctrl/Cmd+S` shortcut — plain `S` stays the sentence card) writes a row.
+- Save works at any rung. The row keeps: line, speaker, line key (`conversationId:entryId`), word, lemma, WordNet gloss shown, LLM fields already fetched, target language, reveal depth, time, status `learning`. (Current build: `words.json`, statuses `learning` / `tray`; the row is filled with the AI answers when the reply arrives if saved while loading.)
 - **Cap:** soft 8 per session; extra saves go to a **recap tray**, not the deck; hard 12. Tray words enter the deck only if kept at recap.
-- After `Save` the panel auto-closes (default on).
+- After `Save` the panel auto-closes (default on; tray / duplicate / limit outcomes keep it open with a note).
 - Cards saved at rung 1 export with the WordNet gloss as the answer; if rungs 2–4 were revealed, rephrase and target-language meaning are included.
 
 ### 1.5 End of session: recap and output (2–3 min)
@@ -123,11 +123,11 @@ This adds the two strands reading alone lacks — output and fluency (Nation, 20
 | No-help rate | Share of lines the player left without opening the panel, or using only rungs 1–2 | `DialogueCapture` line events + panel events |
 | Lookup rate | Words tapped per 100 words of dialogue | same |
 | Translation reliance | Share of lookups reaching rung 3 or 4 | panel events |
-| Words mined / kept | Saved this week; still `learning` after 14 days | `words.db` |
+| Words mined / kept | Saved this week; still `learning` after 14 days | `words.json` |
 | Encounters passed | Times a learning word appeared in a line and was not tapped | tokenizer × learning list |
 | Review retention | Correct on first review | AnkiConnect or built-in SRS |
 
-Counters live in local `words.db` beside the explanation cache: no network, no account; viewable, exportable, deletable. The no-help rate is a proxy (skipped lines count as no-help), so show it as a trend, never a score. Progress appears only in the recap strip and one optional weekly card ("This week: 4 sessions, 27 words mined, 19 still learning, 61% of lines read without your language"). No streak to break, no midnight reset, no red dots.
+Counters live in local `words.json` beside the explanation cache: no network, no account; viewable, exportable, deletable. The no-help rate is a proxy (skipped lines count as no-help), so show it as a trend, never a score. Progress appears only in the recap strip and one optional weekly card ("This week: 4 sessions, 27 words mined, 19 still learning, 61% of lines read without your language"). No streak to break, no midnight reset, no red dots.
 
 ## 4. Feature priorities for this codebase
 
@@ -136,7 +136,7 @@ Names below are indicative. Core work already in progress (`StudyState`, `StudyC
 | Increment | Feature | Builds on what exists | Modules |
 |---|---|---|---|
 | **0. Patch** | Progressive reveal: tap shows rung 1; LLM call fires on rung 2; rungs 2–4 gated; rephrase level from `LearnerLevel` | `OnWordClicked` fires the LLM at once and `ShowExplanation` prints all three fields together; cache key and JSON stay unchanged — gating is presentation-only; `StudyPrompts.User` already passes `learnerLevel` | `StudyPanelBehaviour`, `StudyPrompts` |
-| **1. MVP** | Explicit `Save` + local word list + Anki export | Line snapshot from `DialogueCapture.CapturedLine` (`Key`, `Speaker`, `Text`, `ConversationId`, `EntryId`); the cache directory (the "WordCache" slot) sits beside new `words.db`; Anki helper in `tools/` | new Core `WordStore`, `AnkiExporter`; `StudyPanelBehaviour`; `Plugin` |
+| **1. MVP** | Explicit `Save` + local word list + Anki export | Line snapshot from `DialogueCapture.CapturedLine` (`Key`, `Speaker`, `Text`, `ConversationId`, `EntryId`); the cache directory (the "WordCache" slot) sits beside new `words.json`; Anki helper in `tools/anki/` | new Core `WordStore`, `AnkiExporter`; `StudyPanelBehaviour`; `Plugin` |
 | **2. MVP** | Session cap, recap tray, 2-minute recap (triage, retelling, stats) | `DialogueTokenizer` for encounter matching; session timer in Core | new Core `SessionTracker`, `StudyStats`; `StudyPanelBehaviour` |
 | **3. Next** | Study your own reply first; ignore names | `DialogueCapture.Options` + `BuildReplies` already render reply options as tappable lines; add a `Replies first` toggle (replies expanded, NPC line collapsed) and an `Ignore` action with a stop-list | `StudyPanelBehaviour`, `DialogueCapture`, new Core `LexiconFilter` |
 | **4. Next** | Gentle review touchpoints + metrics | optional AnkiConnect due count; one game-start note ("12 cards due — 5 min, or not today"); weekly `StudyStats` card | `Plugin`, Core |

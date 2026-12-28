@@ -182,6 +182,21 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
+                case StudyAction.CardSaved saved:
+                    return saved.LookupId == state.LookupId && state.Card != null
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithSave(saved.Saved, saved.Note),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
                 case StudyAction.CardDismissed _:
                     if (state.Card == null)
                     {

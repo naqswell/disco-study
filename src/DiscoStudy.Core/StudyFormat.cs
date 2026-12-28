@@ -71,6 +71,27 @@ namespace DiscoStudy.Core
             return string.Join("\n", lines);
         }
 
+        /// <summary>
+        /// The WordNet glosses shown on the card, as saved with a word and shown on the Anki back:
+        /// "(pos) gloss" per line, up to <see cref="MaxSensesShown"/> senses. Empty when there is none.
+        /// </summary>
+        public static string SavedGloss(StudyCard card)
+        {
+            if (card == null || card.Senses.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var parts = new List<string>();
+            for (var i = 0; i < card.Senses.Count && i < MaxSensesShown; i++)
+            {
+                var sense = card.Senses[i];
+                parts.Add("(" + sense.PartOfSpeech + ") " + sense.Gloss);
+            }
+
+            return string.Join("\n", parts);
+        }
+
         public static string Llm(LlmCard llm, string targetLanguage, string configFilePath)
         {
             switch (llm.Status)

@@ -25,7 +25,9 @@ namespace DiscoStudy.Core
             IExplainer? explainer = null,
             string configFilePath = "",
             SentenceCache? sentenceCache = null,
-            ITranslator? translator = null)
+            ITranslator? translator = null,
+            WordStore? savedWords = null,
+            bool closeAfterSave = true)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
@@ -34,6 +36,8 @@ namespace DiscoStudy.Core
             ConfigFilePath = configFilePath ?? string.Empty;
             SentenceCache = sentenceCache;
             Translator = translator;
+            SavedWords = savedWords;
+            CloseAfterSave = closeAfterSave;
         }
 
         public LlmSettings Settings { get; }
@@ -48,6 +52,12 @@ namespace DiscoStudy.Core
 
         /// <summary>Keyless plain-text translator (e.g. <see cref="FreeWebTranslator"/>) for the Translate chips.</summary>
         public ITranslator? Translator { get; }
+
+        /// <summary>Local saved-word list (null when it could not be opened: saving is then unavailable).</summary>
+        public WordStore? SavedWords { get; }
+
+        /// <summary>Hide the panel right after a word is saved into the deck (tray saves keep it open).</summary>
+        public bool CloseAfterSave { get; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
@@ -144,6 +154,19 @@ namespace DiscoStudy.Core
             public static readonly ExplainGrammarTapped Instance = new ExplainGrammarTapped();
 
             private ExplainGrammarTapped()
+            {
+            }
+        }
+
+        /// <summary>
+        /// The Save chip / Ctrl(Cmd)+S was used on the open word or phrase card: write it to the
+        /// local word list (deduped, session-capped). Tapping a word never saves by itself.
+        /// </summary>
+        public sealed class SaveCard : StudyIntent
+        {
+            public static readonly SaveCard Instance = new SaveCard();
+
+            private SaveCard()
             {
             }
         }
@@ -360,6 +383,22 @@ namespace DiscoStudy.Core
 
             public string Error { get; }
         }
+
+        public sealed class CardSaved : StudyAction
+        {
+            public CardSaved(int lookupId, bool saved, string note)
+            {
+                LookupId = lookupId;
+                Saved = saved;
+                Note = note ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public bool Saved { get; }
+
+            public string Note { get; }
+        }
     }
 
     /// <summary>A one-off effect for the view (currently: a log line). Not part of the state.</summary>
@@ -446,6 +485,10 @@ namespace DiscoStudy.Core
                     context.Publish(new StudyLabel("Card dismissed"));
                     break;
 
+                case StudyIntent.SaveCard _:
+                    ExecuteSaveCard(context);
+                    break;
+
                 case StudyIntent.WordTapped tapped:
                     ExecuteWordTapped(tapped, context);
                     break;
@@ -474,6 +517,26 @@ namespace DiscoStudy.Core
                 updated.Llm.Explanation != null)
             {
                 context.Publish(new StudyLabel(ShownLog(updated.Llm.Explanation, fromCache: false, _dependencies.Settings.TargetLanguage)));
+
+                // The reader saved this card while the AI reply was still loading: fill the row's
+                // AI answers now so the exported note has them.
+                var savedCard = context.State.Card;
+                var savedWords = _dependencies.SavedWords;
+                if (savedCard != null && savedCard.Saved && savedWords != null)
+                {
+                    try
+                    {
+                        var explanation = updated.Llm.Explanation;
+                        if (savedWords.UpdateAnswers(savedCard.Line.Key, savedCard.Word, explanation.MeaningHere, explanation.Rephrase, explanation.Translation))
+                        {
+                            context.Publish(new StudyLabel($"Saved word \"{savedCard.Word}\" updated with the AI answer"));
+                        }
+                    }
+                    catch (Exception e)
+                    {
+                        context.Publish(new StudyLabel("Could not add the AI answer to the saved word: " + e.Message));
+                    }
+                }
             }
             else if (action is StudyAction.TranslationUpdated translation &&
                      translation.LookupId == context.State.LookupId &&
@@ -595,6 +658,7 @@ namespace DiscoStudy.Core
             var settings = _dependencies.Settings;
             var cache = _dependencies.Cache;
             var explainer = _dependencies.Explainer;
+            var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.Contains(line.Key, word);
             var key = ExplanationCache.BuildKey(
                 settings.TargetLanguage, settings.Model, line.Key, word,
                 StudyPrompts.NormalizeLevel(settings.LearnerLevel), StudyPrompts.Version);
@@ -602,7 +666,7 @@ namespace DiscoStudy.Core
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Cached(cached)),
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Cached(cached), alreadySaved),
                     anchorSeq));
                 context.Publish(new StudyLabel(ShownLog(cached, fromCache: true, settings.TargetLanguage)));
                 return;
@@ -612,7 +676,7 @@ namespace DiscoStudy.Core
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotInitialised()),
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotInitialised(), alreadySaved),
                     anchorSeq));
                 return;
             }
@@ -621,16 +685,85 @@ namespace DiscoStudy.Core
             {
                 context.Send(new StudyAction.CardShown(
                     lookupId,
-                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotConfigured()),
+                    new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.NotConfigured(), alreadySaved),
                     anchorSeq));
                 return;
             }
 
             context.Send(new StudyAction.CardShown(
                 lookupId,
-                new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Loading()),
+                new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, LlmCard.Loading(), alreadySaved),
                 anchorSeq));
             _ = RequestExplanationAsync(explainer, cache, key, line, word, lookupId, context);
+        }
+
+        /// <summary>
+        /// Explicit Save on the open word/phrase card: snapshots what the card shows right now into
+        /// the local word list. Nothing is written by tapping a word or opening a card. A clean save
+        /// into the deck closes the panel when CloseAfterSave is on; tray / duplicate / limit
+        /// outcomes keep it open and show the note under the card header.
+        /// </summary>
+        private void ExecuteSaveCard(IStoreContext<StudyState, StudyAction, StudyLabel> context)
+        {
+            var state = context.State;
+            var card = state.Card;
+            if (card == null || card.Scope != StudyCardScope.Word)
+            {
+                return;
+            }
+
+            var words = _dependencies.SavedWords;
+            if (words == null)
+            {
+                context.Publish(new StudyLabel("Save unavailable: the word list could not be opened"));
+                context.Send(new StudyAction.CardSaved(state.LookupId, card.Saved, "Saving is not available: the word list could not be opened."));
+                return;
+            }
+
+            SaveResult result;
+            try
+            {
+                result = words.Save(SavedWordRequest.FromCard(card, _dependencies.Settings.TargetLanguage));
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("Save failed: " + e.Message));
+                context.Send(new StudyAction.CardSaved(state.LookupId, card.Saved, "Save failed — see the log."));
+                return;
+            }
+
+            var saved = card.Saved || result.Added || result.Outcome == SaveOutcome.Duplicate;
+            var waitingForAi = result.Added && card.Llm.Status == LlmStatus.Loading;
+            var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
+            context.Send(new StudyAction.CardSaved(state.LookupId, saved, note));
+            switch (result.Outcome)
+            {
+                case SaveOutcome.Saved:
+                    context.Publish(new StudyLabel(
+                        $"Saved word \"{card.Word}\" from {card.Line.Key} into the deck ({result.SessionDeckCount}/{WordStore.SoftCap} this session): \"{StudyFormat.Clip(card.Line.Text, 60)}\""));
+                    // Keep the panel open while the AI reply is still loading: its arrival fills
+                    // the row's answers (see ExecuteAction), so closing now would strand a gloss-only row.
+                    if (_dependencies.CloseAfterSave && !waitingForAi)
+                    {
+                        context.Send(StudyAction.PanelClosed.Instance);
+                        context.Publish(new StudyLabel("Panel closed after save"));
+                    }
+
+                    break;
+
+                case SaveOutcome.SavedToTray:
+                    context.Publish(new StudyLabel(
+                        $"Saved word \"{card.Word}\" from {card.Line.Key} to the recap tray ({result.SessionTotalCount}/{WordStore.HardCap} this session)"));
+                    break;
+
+                case SaveOutcome.Duplicate:
+                    context.Publish(new StudyLabel($"Already saved: \"{card.Word}\" in {card.Line.Key}"));
+                    break;
+
+                case SaveOutcome.SessionFull:
+                    context.Publish(new StudyLabel($"Session limit reached ({WordStore.HardCap}): \"{card.Word}\" was not saved"));
+                    break;
+            }
         }
 
         private void ExecuteSentenceRequested(StudyIntent.SentenceRequested intent, IStoreContext<StudyState, StudyAction, StudyLabel> context)

@@ -9,7 +9,9 @@ word definitions, plain-English rephrasing and translation into your language.
 > `H` hides/shows it. The current line and your own reply options are both
 > tappable, WordNet definitions work; the LLM card (meaning in context, rephrase,
 > translation) is wired and unit-tested, and needs an API key to go live.
-> Windows has not been tested yet.
+> Words and phrases can be saved explicitly (card `Save` chip or `Ctrl/Cmd+S`)
+> into a local list and exported to an Anki sentence-cloze deck with
+> `tools/anki/export_anki.py`. Windows has not been tested yet.
 
 ## What it does (target)
 
@@ -20,8 +22,11 @@ word definitions, plain-English rephrasing and translation into your language.
 - **Your language** — the explanation language defaults to the game's own
   secondary language and can be changed; offline dictionary packs come from
   Wiktionary extracts (any language), with an LLM fallback for the rest.
-- **Review** — looked-up words are saved locally with their original line and
-  exported to Anki.
+- **Review** — an explicit `Save` on the word/phrase card writes the word, its
+  original line and the answers shown to a local word list (`words.json`;
+  capped at 8 deck cards per session, 12 with the recap tray); looked-up words
+  are never saved by tapping. `tools/anki/export_anki.py` turns the saved words
+  into an Anki sentence-cloze `.apkg` (and CSV).
 - **Easy English pack** — optional local generator that rewrites dialogue into
   simpler English; toggle it in game with the built-in `Q` language switch.
 
@@ -68,6 +73,7 @@ Dictionary data packs are CC BY-SA 4.0 with attribution.
 ```sh
 dotnet test tests/DiscoStudy.Core.Tests      # core library tests
 python3 -m compileall tools                   # tools syntax check
+python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter tests
 ```
 
 ### Local data the plugin needs
@@ -79,6 +85,22 @@ python3 -m compileall tools                   # tools syntax check
 
 `tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
 generator come in later steps.
+
+### Saved words → Anki
+
+While playing, open a word or phrase card and click `Save` (or press `Ctrl/Cmd+S`).
+Saved words live in `BepInEx/plugins/DiscoStudy/words.json`. To build an Anki deck:
+
+```sh
+python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
+# -> disco-study.apkg  (double-click / File > Import in Anki)
+# -> disco-study.csv   (plain CSV fallback)
+```
+
+One note per saved word: front = speaker + the line with the word clozed; back =
+meaning in your language (or the WordNet gloss), plain-English rephrase, translation.
+Recap-tray words (saves 9–12 of a session) stay out of the deck. Set
+`[Study] CloseAfterSave = false` in the plugin config to keep the panel open after saving.
 
 See [docs/architecture.md](docs/architecture.md),
 [docs/decisions.md](docs/decisions.md) and [docs/roadmap.md](docs/roadmap.md).

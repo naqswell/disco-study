@@ -46,18 +46,22 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   and an injectable callback scheduler (immediate in tests, main-thread queue in the plugin).
   See [docs/mvi.md](mvi.md).
 - `StudyStore` (`StudyStore.cs`, `StudyReducer.cs`, `StudyState.cs`, `StudyFormat.cs`) — the
-  study panel model and business logic: intents (`Open`, `Close`, `WordTapped`), actions,
-  pure reducer, immutable `StudyState` (open flag, line, reply options, card, lookup
-  generation), WordNet/LLM/cache orchestration, and log labels. `IExplainer` is the thin seam
-  over `OpenAiCompatibleClient`; `StudyDependencies` carries the dictionary, settings, cache,
-  explainer and config path from the plugin.
+  study panel model and business logic: intents (`Open`, `Close`, `WordTapped`, `SentenceRequested`,
+  `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`,
+  `FollowLatest`), actions, pure reducer, immutable `StudyState` (open flag, line, reply options,
+  card, lookup generation, transcript scroll flags), WordNet/LLM/cache orchestration, and log
+  labels. `IExplainer` is the thin seam over `OpenAiCompatibleClient`; `StudyDependencies` carries
+  the dictionary, settings, cache, explainer, translator, config path, `WordStore` and
+  `CloseAfterSave` from the plugin.
+- `WordStore` + `AnkiExporter` — saved-word list (explicit Save only) and sentence-cloze note
+  building. See "Save + Anki export" below.
 - `DialogueTokenizer` — splits a dialogue line into word / whitespace /
   punctuation tokens with spans into the original string (used to render
   tappable words).
 - `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
 - `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient` (implements `IExplainer`),
   `ExplanationCache` — prompt building, response parsing, HTTP client, disk cache.
-- Lookup, language packs, Anki export (later steps).
+- Lookup, language packs (later steps).
 
 ### Plugin
 
@@ -119,7 +123,9 @@ game shows dialogue line
   -> Dispatch(StudyIntent.WordTapped)
        -> StudyStore: offline pack (WordNet definitions + Wiktionary EN->XX)
        -> StudyStore: LLM (meaning in context, rephrase, translation)  [cached by line+word]
-  -> Save (SQLite) -> Anki export
+  -> Dispatch(StudyIntent.SaveCard)  [Save chip on the card or Ctrl/Cmd+S; never on tap]
+       -> WordStore: words.json (dedupe line+word, session caps 8 soft / 12 hard, tray)
+  -> tools/anki/export_anki.py words.json -> disco-study.apkg / disco-study.csv (Anki sentence cloze)
 ```
 
 ## Privacy and content rules
@@ -140,11 +146,13 @@ game shows dialogue line
   sentence card = the footer `✦ Sentence card` button (opens the sentence card for the focused
   card's line / newest line, label becomes `✦ Next sentence 2/3 ›` while a multi-sentence card is
   open); cycle sentences = the card's `next › 1 / 2` chip (also the footer button); translation =
-  the `Translate to <language>` chip; scroll = wheel anywhere over the panel + `▾ more` cue
-  (click); jump to latest = the pill; close the card = the card's `×` button (top-right, hidden
-  from the scroll viewport) or click the active word again; close the panel = HUD button.
-  Hotkeys `H`, `Backspace`, `S`, `T`, arrows/PgUp/PgDn/Home/End mirror the same actions; Esc,
-  digits, `Q`, `O`, `L` are never intercepted.
+  the `Translate to <language>` chip; save a word/phrase card = the card's `Save` chip (gold,
+  top-right of the AI header row; becomes a muted `✓ Saved` once in the word list); scroll =
+  wheel anywhere over the panel + the scrollbar; jump to latest = the pill; close the card = the
+  card's `×` button (top-right) or click the active word again; close the panel = HUD button.
+  Hotkeys `H`, `Backspace`, `S`, `T`, `Ctrl/Cmd+S` (save an open word/phrase card; with any
+  other card or none it does nothing and never falls through to `S`), arrows/PgUp/PgDn/Home/End
+  mirror the same actions; Esc, digits, `Q`, `O`, `L` are never intercepted.
 - The panel is a runtime Unity UI canvas (`ScreenSpaceOverlay`, sortingOrder 32000). CanvasScaler
   uses `ScaleWithScreenSize`, reference width 1785.6, `matchWidthOrHeight = 0` (width) - the same
   scaling rule as the game's own HUD canvas (reference 1920x1200, match width; measured from
@@ -287,6 +295,46 @@ game shows dialogue line
   `Explain grammar` on a word/phrase card opens the sentence card for its line; on an offline
   sentence card it shows a hint (`StudyAction.HintShown`). The jump pill is a rounded chip shown
   only when there are unseen lines or the log overflows.
+- **Save + Anki export** (word and phrase cards; sentence-card saving is not wired yet):
+  tapping a word or opening a card never writes anything. `StudyIntent.SaveCard` (the card's
+  `Save` chip, or `Ctrl/Cmd+S` while a word-scope card is open; plain `S` stays the sentence
+  card) snapshots what the card shows right then into `WordStore`:
+  `BepInEx/plugins/DiscoStudy/words.json` (one small JSON file beside `cache/`; chosen over
+  SQLite so the IL2CPP plugin has no native dependency on macOS or Windows and the Python
+  exporter can read it directly). Row fields: `word`, `lemma`, `line`, `speaker`, `entryKey`
+  (`conversationId:entryId`), `gloss` (up to 2 WordNet senses shown, "(pos) gloss" per line),
+  `meaning` / `rephrase` / `translation` (AI fields if the AI block had answered; a keyless
+  `Translate` answer is kept as `translation`), `language`, `savedAtUtc`, `status` (`learning` |
+  `tray`). `SavedWordRequest.FromCard` builds the snapshot; `StudyFormat.SavedGloss` the gloss.
+  Dedupe is `entryKey` + normalised word (`WordStore.NormalizeWord`: trimmed, length-preserving
+  simple lowercase per char, same rule in the Python exporter): saving the same word in the
+  same line again is `Duplicate` ("Already saved — not added again."), the same word in another
+  line is a new row. Session = a block of play; a 20-minute gap since the last save starts a new
+  one; a game restart inside the window continues the session (on load `WordStore` restores the
+  last save time and the deck / tray counts of the trailing block of saves). Saves 1–8 go to the
+  deck (`learning`); saves 9–12 go to the recap tray (`tray`, kept only if kept at the recap,
+  excluded from the Anki export); the 13th is refused (`SessionFull`, note on the card).
+  With `[Study] CloseAfterSave` (default true) a clean deck save hides the panel right away
+  (`PanelClosed`); tray / duplicate / full outcomes keep it open and show the note under the AI
+  header, and a save made while the AI reply is still loading also keeps it open: when
+  `LlmUpdated(Success)` lands for the saved card, `WordStore.UpdateAnswers` fills the row's
+  meaning / rephrase / translation. `StudyCard.Saved` / `SaveNote` carry that state and survive
+  every card update (`WithLlm`, `WithTranslation`, `WithHint`, …); reopening the card for a
+  saved word shows `✓ Saved` (looked up via `WordStore.Contains`). Only an empty status defaults
+  to `learning`; any other stored status is kept verbatim and never exported. `WordStore` writes
+  atomically (temp + replace), rolls back memory on any write failure and moves an unreadable
+  file aside to a unique `words.json.corrupt-<time>-<rand>` (if that move fails, the next save
+  copies the old bytes to such a backup before replacing it; a failed copy aborts the save).
+  `AnkiExporter` (Core, mirrored by `tools/anki/export_anki.py`, pinned by Core tests and
+  `tools/anki/test_export_anki.py`, cross-checked on a shared fixture) builds
+  one note per `learning` row, deduped on line + word: front = speaker + the original line with
+  exactly one `{{c1::…}}` around the first whole-word, case-insensitive match (HTML-escaped;
+  appended cloze fallback if the word is not in the line); back = meaning in the target
+  language, else the WordNet gloss, then `Plain English` rephrase, then `Translation · <lang>`;
+  tags `disco-study lang::<slug>`. The exporter writes `disco-study.apkg` (legacy schema-11
+  package: note type `DiscoStudy Sentence Cloze`, cloze model, deck `Disco Study`) plus a CSV
+  fallback (`#columns:Text,Back Extra,Tags` header line); verified by importing into Anki's
+  backend (cloze renders `[...]`, re-import dedupes by GUID = hash(entryKey + word)).
 - Player's own text: the panel also shows **YOUR REPLIES** — the current reply options from
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is
@@ -306,4 +354,8 @@ game shows dialogue line
 - WordNet data: `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv`, built locally with
   `tools/wordnet/build_wordnet.py` from the WordNet 3.1 dict (207k senses, 148k lemmas, ~250 ms load).
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
-  (`BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `TargetLanguage`, `LearnerLevel`).
+  (`BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `TargetLanguage`, `LearnerLevel`,
+  `CloseAfterSave`).
+- Saved words live in `BepInEx/plugins/DiscoStudy/words.json` (explicit Save only; the game's
+  text stays local and is never committed). Export:
+  `python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>`.

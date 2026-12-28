@@ -10,11 +10,11 @@ The study panel is built on a small MVI (Model-View-Intent) layer modelled on
 |---|---|---|
 | `Store<Intent, State, Label>` | `Store<TState, TIntent, TAction, TLabel>` / `IStore<TState, TIntent, TLabel>`; `StudyStore` is the study-specific store | `Mvi/Store.cs`, `StudyStore.cs` |
 | `State` | `StudyState` (immutable: open flag, line, reply options, card, lookup generation) | `StudyState.cs` |
-| `Intent` | `StudyIntent.Open`, `StudyIntent.Close`, `StudyIntent.WordTapped` | `StudyStore.cs` |
+| `Intent` | `StudyIntent.Open`, `Close`, `WordTapped`, `SentenceRequested`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`, `FollowLatest` (with `CaptureChanged`) | `StudyStore.cs` |
 | `Reducer` | pure `StudyReducer.Reduce(state, action)`; generic `Reducer<TState, TAction>` delegate | `StudyReducer.cs`, `Mvi/Store.cs` |
 | `Executor` / `ActionExecutor` (`executeIntent`, `executeAction`, `dispatch`, `forward`, `publish`) | `executeIntent` / `executeAction` callbacks passed to `Store`; they talk back through `IStoreContext` (`State`, `Send(action)`, `Publish(label)`) | `Mvi/Store.cs`, `StudyStore.cs` |
 | `Msg` (Executor → Reducer) and `Action` (forwarded back to Executor) | merged into one `TAction` (`StudyAction`): `context.Send(action)` runs the optional `executeAction` callback and then the reducer, so an action can both trigger follow-up work and change state | `Mvi/Store.cs` |
-| `Label` (one-off events) | `StudyLabel` — one-off log lines (`Panel opened ...`, `Word clicked ...`, `WordNet: ...`, `LLM card shown ...`) | `StudyStore.cs` |
+| `Label` (one-off events) | `StudyLabel` — one-off log lines (`Panel opened ...`, `Word clicked ...`, `WordNet: ...`, `LLM card shown ...`, `Saved word ...`, `Panel closed after save`) | `StudyStore.cs` |
 | `states(observer)` / `labels(observer)` | `Observe(Action<TState>)` (emits the current state immediately) and `ObserveLabels(Action<TLabel>)`; both return an `IDisposable` subscription | `Mvi/Store.cs` |
 | `accept(intent)` | `Dispatch(intent)` | `Mvi/Store.cs` |
 | `Bootstrapper` | not implemented — the store starts from `StudyState.Initial` and has no startup work, so there is no `init()` step | — |
