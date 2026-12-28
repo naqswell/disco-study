@@ -183,38 +183,32 @@ game shows dialogue line
 - **Chat transcript in the left dock** (`docs/ux/chat-history-panel.md`): the panel is a
   full-height near-black strip flush with the left screen edge, laid out like the game's own
   dialogue log: each entry reads inline as `SPEAKER — "line"` (bold caps speaker prefix), past
-  entries are dim grey, the newest entry is bright and larger (30/42 vs 26/36), the player's
-  replies are the numbered orange list under the log, and a thin scroll-track + thumb sits on
-  the log's right edge. There is no title, no section labels and no on-panel hints or status lines
-  (hiding is `H` / the HUD book button). The lookup card opens as a compact block under the replies. Chips inside
-  every entry stay tappable (gold when active). Panel background: a procedural painted texture
-  generated in code (mottled dark clouds, diagonal brush streaks, vignette, faint dust/snow
-  flecks, translucency in alpha) with decorative left-edge tick marks and a rotated vertical
-  margin label, plus the game's right-edge trim. Auto-visibility: the panel opens by itself
-  only while a conversation is active (`DialogueManager.isConversationActive`, not paused) and
-  hides on the main menu, pause, world view or when dialogue ends; `H` and the HUD book button
-  still open/hide it manually anywhere. The strip is translucent like the game's panel:
-  rgba(9,9,10) at 78% opacity, so the world and snow show through faintly. The lookup card
-  appears ON TOP of the log (definition header over the dialogue): word, WordNet senses
-  (clipped: 110 chars per gloss, 3 synonyms), then the LLM help text, followed by a divider and
-  the log below; the log viewport starts under the card and the newest line stays visible above
-  the replies. Sizes are measured top-down each render, so a sense-heavy word like "think"
-  (14 senses) can never overlap the LLM text. The jump pill sits at the transcript's top-right. Measurements
-  are taken from the game's log
-  (2940x1912 screenshot, 1 ref unit = 1.6465 px): strip 490 px wide and flush left, text inset
-  26 px, replies inset +14 px, history 22/28, current line 26/34, reply 23/30, entry gap 12,
-  hanging indent 20; colours sampled there too (panel #0E0E0E, current line / numerals
-  #F5F4F1, history grey, reply text #94341A). With no card open the replies sit 222 px above
-  the bottom of the strip — the same bottom gap the game's log keeps above its HUD buttons —
-  so both logs line up horizontally. The log is bottom-aligned right above the replies
-  (empty space stays at the top),
-  wrapped lines hang-indent 24 px, replies use `1. - "…"` with hanging indent and their block
-  height is measured from the wrapped options, which resizes the transcript viewport. Opening a
-  card moves the replies and the transcript above it, and the divider shows only while a card is
-  open. Fonts: the game's log uses a serif face, but OS fonts cannot be created in this
-  IL2CPP interop build (both `Font.Internal_CreateDynamicFont` and `Internal_CreateFontFromPath`
-  yield fonts with no glyphs), so the built-in dynamic font is used with the game's sizes,
-  weights and colours.
+  entries are dim grey, the newest entry is bright white and larger (24/32 vs history 22/28),
+  the player's replies are the numbered orange list under the log (22/30; each reply's number is
+  a small gold chip in the marker column and reply text hangs at 54 from the content column,
+  with 2-digit numbers pushing their first and wrapped lines right together), and
+  a subtle scroll indicator (2-unit track + 10-unit round knob) sits in the panel's right margin
+  outside the text whenever the log has entries — at the top when everything fits, moving down as
+  the reader scrolls. There is no title, no section labels and no on-panel hints or status lines
+  (hiding is `H` / the HUD book button). The lookup card is an inline block in the transcript
+  under the entry it explains (see "Card layout" below). Chips inside every entry stay tappable:
+  hover shows an 8% white fill, a drag range a 16% gold fill, and the word/phrase a card explains
+  gold text plus a 2-unit gold underline; a phrase drag needs 4 units of pointer travel first.
+  Panel geometry follows the game's log (2940x1912, 1 ref unit = 1.6465 px): strip 520 wide flush
+  left, text inset 55, content column 410, replies inset +13, current line 24/32 pure white,
+  history 22/28, replies 22/30, entry gap 12, RepliesGap 2 (tight under the newest line), hanging
+  indents 20 / 54; colours sampled there too (panel #0E0E0E, current line / numerals white,
+  history grey, reply text #94341A). Panel background: a calmer procedural painted texture
+  generated in code (512x1024: mottled dark clouds, diagonal brush streaks, vignette, sparse low
+  dust/snow flecks, subtler worn outline, smaller cut corners, 3 faint scratches and a quiet chalk
+  sketch) with decorative left-edge tick marks (x=6, 10 wide, alpha 0.10, spacing 52) and a
+  rotated vertical margin label (11 pt, alpha 0.45, x=-14). Auto-visibility: the panel opens by
+  itself only while a conversation is active (`DialogueManager.isConversationActive`, not paused)
+  and hides on the main menu, pause, world view or when dialogue ends; `H` and the HUD book button
+  still open/hide it manually anywhere. Sizes are measured top-down each render. Fonts: the game's
+  log uses a serif face, but OS fonts cannot be created in this IL2CPP interop build (both
+  `Font.Internal_CreateDynamicFont` and `Internal_CreateFontFromPath` yield fonts with no glyphs),
+  so the built-in dynamic font is used with the game's sizes, weights and colours.
   - `DialogueTranscript` (Core) is the append-only history: per-conversation reset, dedupe of
     the two capture hooks (blank ignored; same key as last entry + same text duplicate; same
     key + different text updates in place; same key among last 2 duplicate; same key further
@@ -250,6 +244,8 @@ game shows dialogue line
   `HudController` goes inactive), polled every 10 frames in `UpdateHudVisibility()`; the button is
   hidden in the main menu, loading screens, pause menu and other pages that hide the strip, and
   shows again in the world, in dialogue and in the character sheet. Clicking toggles the panel.
+  Hovering the HUD piece shows a small tooltip above it (`Study words · H — click a word, drag
+  for a phrase`), hidden again when the HUD strip hides.
 - **Attempt-first, gated word card** (`StudyStore.ExecuteWordTapped` / `ExecuteReveal`):
   - Tapping a word makes **0 LLM calls**. The card opens at `RevealDepth = 1` (WordNet senses,
     lemma, POS, synonyms) plus the attempt line "What does it mean here? Make a guess, then
@@ -326,7 +322,7 @@ game shows dialogue line
   inserts it directly below the entry it explains - anchored by `CardAnchorSeq` (the clicked
   entry), else the entry with the same line, else after the last entry (reply-option cards,
   newest-line cards, stale anchors) - with `CardInlineTopGap` 16 / `CardInlineBottomGap` 18
-  around a 490-wide block whose backdrop overhangs 14/10/14/9. A gold vertical bar marks the
+  around a 410-wide block whose backdrop overhangs 14/10/14/9. A gold vertical bar marks the
   owning entry. New lines append after the card, so it stays glued to its line; there is one
   scroll for everything (wheel anywhere over the panel / arrows / Page keys scroll the log,
   including the card; `_pendingCardScroll` brings a freshly opened card into view: line + card
@@ -339,12 +335,23 @@ game shows dialogue line
   Card buttons (close, action chips, `next › i / n`) are hit-tested only inside the transcript
   viewport (`UpdateCardButtons(mouse, overViewport)`). The `FROM AN EARLIER LINE` tag is no
   longer rendered. `IsChipInCardSpan` keeps the looked-up word or phrase chips gold (transcript
-  and reply options). Headings keep clear of the `×`: multi-word phrases wrap at 22 bold to
-  `ContentWidth - 32` and skip the word-level DICTIONARY / SYNONYMS block; a single word wider
+  and reply options). Headings keep clear of the `×`: multi-word phrases wrap at 24 bold to
+  `ContentWidth - 32` with a two-line cap (shrink to 20, then ellipsis) and skip the word-level
+  DICTIONARY / SYNONYMS block; a single word wider
   than `ContentWidth - 32` wraps the same way and the `base:` pill is dropped if it would cross.
-  Card text measuring includes the font style in the width cache key. The jump pill lives on the
-  panel bottom-right just above the replies block and never shows over an open card just because
-  the log can scroll (it appears with unseen lines or when no card is open).
+  Card text measuring includes the font style in the width cache key. Card type scale (from the
+  UI review polish): section labels 13 in `(0.72, 0.75, 0.78)`, gloss 17/24 with 3 senses
+  (`StudyFormat.MaxSensesShown = 3`, `ClipWords` cuts at a word boundary with an ellipsis),
+  POS pills 13 in 24-high pills at column x=78, body 16/22, hints 15/21, quote 17/24, GIST 20/28,
+  the `Sentence` heading 26, reply-option tag 12, action/reveal chips 14 in 30-high chips,
+  synonyms 15 in 26-high pills (clamped to the column width and ellipsized), phrase headings 24
+  capped at two lines (shrink to 20, then ellipsis), section label→body gap 22. The offline
+  caption is `AI explanation is off — add Llm.ApiKey in the plugin config.` Deliberately not
+  done from ui-review-2 P1: any in-panel keyboard-hint text (`S · sentence`, `S · next`; the
+  "no chrome text" rule), a card/log divider element (none exists), the 18 pt tooltip (15 pt in
+  a 30-high pill is used), and wider paragraph gaps everywhere. The jump pill lives
+  on the panel bottom-right just above the replies block and never shows over an open card just
+  because the log can scroll (it appears with unseen lines or when no card is open).
   `EffectiveRepliesBottom(panelHeight)` keeps the 64-unit gap under the replies but shrinks it on
   short panels so replies cannot run off the top.
 - Phrase card by drag: chips carry their token span in the line text. Pressing on a word and

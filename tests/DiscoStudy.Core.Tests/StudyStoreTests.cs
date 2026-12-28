@@ -648,20 +648,58 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void WordNet_text_shows_at_most_two_senses_with_synonyms()
+        public void WordNet_text_shows_at_most_three_senses_with_synonyms()
         {
             var senses = new[]
             {
                 new WordNetSense("verb", "move fast on foot", Array.Empty<string>()),
                 new WordNetSense("verb", "operate a machine", new[] { "manage", "direct" }),
                 new WordNetSense("noun", "a score in baseball", Array.Empty<string>()),
+                new WordNetSense("noun", "a fourth sense that is not shown", Array.Empty<string>()),
             };
 
             var text = StudyFormat.WordNet(Card(WordNetStatus.Found, senses));
 
             Assert.Equal(
-                "1. (verb) move fast on foot\n2. (verb) operate a machine  [syn: manage, direct]",
+                "1. (verb) move fast on foot\n2. (verb) operate a machine  [syn: manage, direct]\n3. (noun) a score in baseball",
                 text);
+            Assert.Equal(3, StudyFormat.MaxSensesShown);
+        }
+
+        [Fact]
+        public void Gloss_clipping_stops_at_a_word_boundary_and_ellipsizes()
+        {
+            var longGloss = "a comprehensive term for any proceeding in a court of law whereby an individual seeks a legal remedy and more words";
+            var clipped = StudyFormat.ClipWords(longGloss, 60);
+
+            Assert.EndsWith("…", clipped);
+            Assert.True(clipped.Length <= 61);
+            Assert.DoesNotContain("remed", clipped); // no half words like "remed…"
+            Assert.Equal("short gloss", StudyFormat.ClipWords("short gloss", 60));
+            Assert.Equal("short gloss", StudyFormat.ClipWords("short gloss", 11)); // exactly the limit: untouched
+            Assert.Equal("antidisestab…", StudyFormat.ClipWords("antidisestablishmentarianism", 12)); // one long word still clips
+            Assert.Equal("short heading…", StudyFormat.ClipWords("short heading " + new string('x', 50), 60)); // breaks before the half-way point
+            Assert.Equal("one two three…", StudyFormat.ClipWords("one two three. four five", 17)); // sentence period not doubled
+            Assert.Equal("a word", StudyFormat.ClipWords("a word", 20));
+            Assert.Equal(string.Empty, StudyFormat.ClipWords(null, 10));
+            Assert.Equal(string.Empty, StudyFormat.ClipWords(string.Empty, 10));
+        }
+
+        [Fact]
+        public void Saved_gloss_keeps_three_senses_one_per_line()
+        {
+            var senses = new[]
+            {
+                new WordNetSense("verb", "move fast on foot", Array.Empty<string>()),
+                new WordNetSense("verb", "operate a machine", Array.Empty<string>()),
+                new WordNetSense("noun", "a score in baseball", Array.Empty<string>()),
+                new WordNetSense("noun", "a fourth sense that is not saved", Array.Empty<string>()),
+            };
+
+            var gloss = StudyFormat.SavedGloss(Card(WordNetStatus.Found, senses));
+
+            Assert.Equal("(verb) move fast on foot\n(verb) operate a machine\n(noun) a score in baseball", gloss);
+            Assert.Equal(string.Empty, StudyFormat.SavedGloss(Card(WordNetStatus.Found, Array.Empty<WordNetSense>())));
         }
 
         [Fact]

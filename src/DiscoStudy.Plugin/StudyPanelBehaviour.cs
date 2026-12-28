@@ -27,18 +27,21 @@ namespace DiscoStudy.Plugin
         {
         }
 
-        private const float PanelWidth = 490f;
-        private const float Pad = 26f;
+        // Geometry matched to the game's own dialogue log (540..520 wide strip, 55-unit text inset,
+        // 410 content column, replies text hanging at 54 from the content column).
+        private const float PanelWidth = 520f;
+        private const float Pad = 55f;
         private const float ContentWidth = PanelWidth - (Pad * 2f);
-        private const float ReplyIndent = 14f;
+        private const float ReplyIndent = 13f;
         private const float ReplyContentWidth = ContentWidth - ReplyIndent;
+        private const float ReplyTextIndent = 54f;
 
         // Transcript viewport: from just under the top edge down to the replies block (dynamic).
         private const float ViewportTopOffset = 16f;
         private const int HistoryFontSize = 22;
         private const float HistoryLineHeight = 28f;
-        private const int CurrentFontSize = 26;
-        private const float CurrentLineHeight = 34f;
+        private const int CurrentFontSize = 24;
+        private const float CurrentLineHeight = 32f;
         private const float EntryGap = 12f;
         private const float ContinuationIndent = 20f;
         private const float EntryBuffer = 40f;
@@ -47,8 +50,8 @@ namespace DiscoStudy.Plugin
         private const float RepliesBottom = 352f;
         private const float RepliesBottomNoCard = 64f;
         private const float HudBottomOffset = 292f;
-        private const float RepliesGap = 10f;
-        private const int ReplyFontSize = 23;
+        private const float RepliesGap = 2f;
+        private const int ReplyFontSize = 22;
         private const float ReplyLineHeight = 30f;
 
         // Inline card block: inserted into the transcript flow directly below the entry it
@@ -57,7 +60,6 @@ namespace DiscoStudy.Plugin
         private const float CardInlineTopGap = 16f;
         private const float CardInlineBottomGap = 18f;
 
-        private const int MaxSensesShown = 2;
         private const int PollIntervalFrames = 10;
         private const float FollowBottomThreshold = 24f;
         // HUD book button: mimics the game's bottom-right HUD strip. The strip piece extends the
@@ -82,20 +84,23 @@ namespace DiscoStudy.Plugin
         // faintly); ~68% opacity over a near-black tint reproduces it.
         private static readonly Color PanelColor = new Color(0.035f, 0.035f, 0.04f, 0.78f);
         private static readonly Color TextColor = new Color(0.96f, 0.95f, 0.93f, 1f);
-        private static readonly Color CurrentTextColor = new Color(0.97f, 0.96f, 0.94f, 1f);
+        private static readonly Color CurrentTextColor = Color.white;
         private static readonly Color HistoryColor = new Color(0.56f, 0.56f, 0.55f, 1f);
         private static readonly Color DimColor = new Color(0.48f, 0.48f, 0.48f, 1f);
         private static readonly Color GoldColor = new Color(0.91f, 0.77f, 0.42f, 1f);
         private static readonly Color HighlightColor = new Color(1f, 0.85f, 0.47f, 1f);
         private static readonly Color ReplyOrange = new Color(0.58f, 0.204f, 0.102f, 1f);
         private static readonly Color PillColor = new Color(0.082f, 0.106f, 0.133f, 0.98f);
-        private static readonly Color DividerColor = new Color(0.12f, 0.12f, 0.13f, 1f);
-        private static readonly Color ScrollTrackColor = new Color(0.15f, 0.15f, 0.16f, 1f);
+        private static readonly Color DividerColor = new Color(1f, 1f, 1f, 0.14f);
+        private static readonly Color ScrollTrackColor = new Color(0.35f, 0.36f, 0.37f, 0.55f);
+        private static readonly Color ScrollThumbColor = new Color(0.94f, 0.93f, 0.92f, 0.92f);
+        private static readonly Color HoverFillColor = new Color(1f, 1f, 1f, 0.08f);
+        private static readonly Color DragFillColor = new Color(0.91f, 0.77f, 0.42f, 0.16f);
 
         // Card (gloss-reader style): chips, section labels, quoted line with a blue bar.
         private static readonly Color QuoteBarColor = new Color(0.30f, 0.49f, 0.94f, 1f);
         private static readonly Color QuoteTextColor = new Color(0.92f, 0.93f, 0.95f, 1f);
-        private static readonly Color SectionLabelColor = new Color(0.62f, 0.65f, 0.70f, 1f);
+        private static readonly Color SectionLabelColor = new Color(0.72f, 0.75f, 0.78f, 1f);
         private static readonly Color AiAccentColor = new Color(0.78f, 0.49f, 1f, 1f);
         private static readonly Color ChipBgColor = new Color(0.15f, 0.17f, 0.20f, 1f);
         private static readonly Color ChipFgColor = new Color(0.86f, 0.88f, 0.91f, 1f);
@@ -117,6 +122,12 @@ namespace DiscoStudy.Plugin
             public int Start;
 
             public int End;
+
+            /// <summary>Hover / drag-range fill behind the word (disabled unless needed).</summary>
+            public Image? Bg;
+
+            /// <summary>2-unit gold underline under the word a card is explaining.</summary>
+            public Image? Underline;
         }
 
         // Filled once by Plugin.Load before the first frame.
@@ -161,6 +172,17 @@ namespace DiscoStudy.Plugin
         private bool _sentenceBtnHover;
         private string _sentenceBtnLabel = string.Empty;
         private RectTransform? _footerNoticeRect;
+        private struct PanelTick
+        {
+            public RectTransform Rect;
+            public float Y;
+        }
+
+        private readonly List<PanelTick> _panelTicks = new List<PanelTick>();
+        private Text? _edgeLabel;
+        private const string EdgeLabelFull = "D I S C O   S T U D Y   ·   W O R D S   O F   M A R T I N A I S E   ·   R E A D   ·   L O O K   U P   ·";
+        private const string EdgeLabelMedium = "D I S C O   S T U D Y   ·   R E A D   ·   L O O K   U P   ·";
+        private const string EdgeLabelShort = "D I S C O   S T U D Y";
         private Text? _footerNoticeText;
         private bool _renderedAdvice;
         private const string TranslationAdviceText = "Three translations in a row — try guessing from the English version first next time.";
@@ -200,6 +222,7 @@ namespace DiscoStudy.Plugin
         private Image? _hudUnderline;
         private bool _hudHovered;
         private bool _hudButtonVisible = true;
+        private GameObject? _hudTooltipGo;
         private RectTransform? _viewRect;
         private int _vpX = -1;
         private int _vpY = -1;
@@ -214,6 +237,9 @@ namespace DiscoStudy.Plugin
         private int _dragList = -1;
         private int _dragAnchor = -1;
         private int _dragCurrent = -1;
+        private Vector2 _dragStartMouse;
+        private bool _dragMoved;
+        private const float DragThreshold = 4f;
         private struct CardActionButton
         {
             public RectTransform Rect;
@@ -525,6 +551,11 @@ namespace DiscoStudy.Plugin
                 _hudButtonVisible = visible;
                 _hudButtonGo.SetActive(visible);
                 _hudHovered = false;
+                if (_hudTooltipGo != null && _hudTooltipGo.activeSelf)
+                {
+                    _hudTooltipGo.SetActive(false);
+                }
+
                 Plugin.Logger.LogInfo(visible ? "Game HUD visible: showing study HUD button" : "Game HUD hidden: hiding study HUD button");
                 RefreshHudVisuals(_store != null && _store.State.IsOpen);
             }
@@ -709,20 +740,22 @@ namespace DiscoStudy.Plugin
             // the track is parented to the panel and positioned in UpdateScrollbar).
             _scrollTrackRect = track.rectTransform;
             _scrollTrackRect.SetParent(panel, false);
-            TopLeft(_scrollTrackRect, Pad + ContentWidth + 10f, ViewportTopOffset + 26f, 2f, 1f);
+            TopLeft(_scrollTrackRect, Pad + ContentWidth + 8f, ViewportTopOffset + 10f, 2f, 1f);
             _scrollTrackGo = trackGo;
 
             var thumbGo = new GameObject("ScrollThumb");
             var thumb = thumbGo.AddComponent<Image>();
-            thumb.color = TextColor;
+            thumb.sprite = RoundedSprite();
+            thumb.type = Image.Type.Sliced;
+            thumb.color = ScrollThumbColor;
             thumb.raycastTarget = false;
             _scrollThumbRect = thumb.rectTransform;
             _scrollThumbRect.SetParent(_scrollTrackRect, false);
             _scrollThumbRect.anchorMin = new Vector2(0.5f, 1f);
             _scrollThumbRect.anchorMax = new Vector2(0.5f, 1f);
-            _scrollThumbRect.pivot = new Vector2(0.5f, 1f);
-            _scrollThumbRect.anchoredPosition = new Vector2(0f, 0f);
-            _scrollThumbRect.sizeDelta = new Vector2(5f, 18f);
+            _scrollThumbRect.pivot = new Vector2(0.5f, 0.5f);
+            _scrollThumbRect.anchoredPosition = new Vector2(0f, -5f);
+            _scrollThumbRect.sizeDelta = new Vector2(10f, 10f);
 
             // Replies block, pinned near the bottom of the panel (bottom-anchored).
             _repliesArea = CreateArea(panel, "RepliesArea", Pad + ReplyIndent, RepliesBottom, ReplyContentWidth, 28f, bottom: true);
@@ -974,10 +1007,25 @@ namespace DiscoStudy.Plugin
         /// with nicks and clipped corners, a worn light outline following the cut edge, a few
         /// scratches and a faint chalk sketch - generated entirely in code (no game assets).
         /// </summary>
+        private static Sprite? _panelSprite;
+
         private static Sprite BuildPanelSprite()
         {
-            const int w = 320;
-            const int h = 640;
+            // The 512x1024 procedural texture takes tens of ms to paint: keep it across UI
+            // rebuilds; Unity's null check rebuilds it if the texture was destroyed with a scene.
+            if (_panelSprite != null)
+            {
+                return _panelSprite;
+            }
+
+            _panelSprite = BuildPanelSpriteCore();
+            return _panelSprite;
+        }
+
+        private static Sprite BuildPanelSpriteCore()
+        {
+            const int w = 512;
+            const int h = 1024;
             var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
             texture.filterMode = FilterMode.Bilinear;
             texture.wrapMode = TextureWrapMode.Clamp;
@@ -990,16 +1038,16 @@ namespace DiscoStudy.Plugin
             for (var y = 0; y < h; y++)
             {
                 var t = y / (float)h;
-                leftEdge[y] = 1 + (int)(Fractal(t * 9f, 1.3f, 3, 3) * 5.5f);
-                if (Hash(y, 5, 44) > 0.93f)
+                leftEdge[y] = 1 + (int)(Fractal(t * 9f, 1.3f, 3, 3) * 3.0f);
+                if (Hash(y, 5, 44) > 0.97f)
                 {
-                    leftEdge[y] += 3;
+                    leftEdge[y] += 2;
                 }
 
-                rightEdge[y] = 1 + (int)(Fractal(t * 11f, 7.7f, 13, 3) * 5f);
-                if (Hash(y, 9, 71) > 0.94f)
+                rightEdge[y] = 1 + (int)(Fractal(t * 11f, 7.7f, 13, 3) * 3.0f);
+                if (Hash(y, 9, 71) > 0.97f)
                 {
-                    rightEdge[y] += 3;
+                    rightEdge[y] += 2;
                 }
             }
 
@@ -1008,20 +1056,20 @@ namespace DiscoStudy.Plugin
             for (var x = 0; x < w; x++)
             {
                 var t = x / (float)w;
-                bottomEdge[x] = 1 + (int)(Fractal(t * 12f, 3.1f, 29, 3) * 4.5f);
-                if (Hash(x, 3, 83) > 0.9f)
+                bottomEdge[x] = 1 + (int)(Fractal(t * 12f, 3.1f, 29, 3) * 2.5f);
+                if (Hash(x, 3, 83) > 0.96f)
                 {
-                    bottomEdge[x] += 4;
+                    bottomEdge[x] += 2;
                 }
 
-                topEdge[x] = 1 + (int)(Fractal(t * 10f, 5.5f, 41, 3) * 3.5f);
+                topEdge[x] = 1 + (int)(Fractal(t * 10f, 5.5f, 41, 3) * 1.0f);
             }
 
-            // Clipped (torn-off) corners.
-            var cutBL = 12 + (int)(Hash(1, 1, 3) * 12f);
-            var cutBR = 12 + (int)(Hash(2, 2, 3) * 12f);
-            var cutTL = 10 + (int)(Hash(3, 3, 3) * 10f);
-            var cutTR = 10 + (int)(Hash(4, 4, 3) * 10f);
+            // Clipped (torn-off) corners: smaller and sharper than before.
+            var cutBL = 8 + (int)(Hash(1, 1, 3) * 7f);
+            var cutBR = 8 + (int)(Hash(2, 2, 3) * 7f);
+            var cutTL = 7 + (int)(Hash(3, 3, 3) * 6f);
+            var cutTR = 7 + (int)(Hash(4, 4, 3) * 6f);
 
             for (var y = 0; y < h; y++)
             {
@@ -1072,14 +1120,14 @@ namespace DiscoStudy.Plugin
                     streak = Mathf.Clamp01((streak * 0.5f) + 0.5f);
                     var v = (Mathf.Pow(t, 1.6f) * 0.78f) + (streak * 0.07f);
 
-                    var r = 4f + (v * 15f);
-                    var g = 5f + (v * 16f);
-                    var b = 6f + (v * 18f);
+                    var r = 4f + (v * 14f);
+                    var g = 4f + (v * 14f);
+                    var b = 4f + (v * 14.8f);
 
                     var dx = (fx - 0.5f) * 2f;
                     var dy = (fy - 0.5f) * 2f;
                     var vig = Mathf.Clamp01(1f - ((dx * dx * 0.55f) + (dy * dy * 0.35f)));
-                    var alpha = 0.87f + ((1f - vig) * 0.06f) - (t * 0.03f);
+                    var alpha = 0.90f + ((1f - vig) * 0.04f) - (t * 0.02f);
 
                     // Worn outline: pixels next to the torn edge are lighter and more opaque.
                     var edge = false;
@@ -1094,10 +1142,10 @@ namespace DiscoStudy.Plugin
 
                     if (edge)
                     {
-                        r += 34f;
-                        g += 33f;
-                        b += 32f;
-                        alpha = Mathf.Min(0.98f, alpha + 0.09f);
+                        r += 18f;
+                        g += 18f;
+                        b += 17f;
+                        alpha = Mathf.Min(0.96f, alpha + 0.05f);
                     }
                     else if (x > 1 && y > 1 && x < w - 2 && y < h - 2 &&
                              (!inside[((y - 2) * w) + x] || !inside[(y * w) + x - 2] || !inside[(y * w) + x + 2]))
@@ -1109,22 +1157,22 @@ namespace DiscoStudy.Plugin
                     }
 
                     var dust = Hash(x, y, 91);
-                    if (dust > 0.9968f)
+                    if (dust > 0.9992f)
                     {
-                        var k = (dust - 0.9968f) / 0.0032f;
-                        r += 52f * k;
-                        g += 54f * k;
-                        b += 58f * k;
-                        alpha = Mathf.Max(alpha - (0.25f * k), 0.56f);
+                        var k = (dust - 0.9992f) / 0.0008f;
+                        r += 22f * k;
+                        g += 23f * k;
+                        b += 24f * k;
+                        alpha = Mathf.Max(alpha - (0.18f * k), 0.62f);
                     }
 
                     var fleck = Hash(x, y, 57);
-                    if (fleck > 0.9988f)
+                    if (fleck > 0.9996f)
                     {
-                        r += 46f;
-                        g += 42f;
-                        b += 32f;
-                        alpha = 0.9f;
+                        r += 30f;
+                        g += 28f;
+                        b += 22f;
+                        alpha = 0.88f;
                     }
 
                     pixels[(y * w) + x] = new Color32(
@@ -1135,28 +1183,28 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            // Scratches and a faint chalk sketch (like the hand-drawn marks on the game's log).
+            // Three faint scratches and a quiet chalk sketch (like the hand-drawn marks on the game's log).
             var rng = new System.Random(1337);
             var scratch = new Color(205f, 200f, 188f, 255f);
-            for (var i = 0; i < 9; i++)
+            for (var i = 0; i < 3; i++)
             {
-                float x1 = rng.Next(20, w - 20);
-                float y1 = rng.Next(30, h - 30);
-                var len = rng.Next(24, 90);
+                float x1 = rng.Next(30, w - 30);
+                float y1 = rng.Next(40, h - 40);
+                var len = rng.Next(40, 140);
                 float x2 = x1 + rng.Next(-len / 3, len / 3);
                 float y2 = y1 + rng.Next(-len, len);
-                DrawLine(pixels, w, h, x1, y1, x2, y2, 0.55f, scratch, 0.22f);
+                DrawLine(pixels, w, h, x1, y1, x2, y2, 0.7f, scratch, 0.08f);
             }
 
             var chalk = new Color(186f, 180f, 160f, 255f);
-            // Rough arrow doodle: shaft, head and a small tail tick.
-            DrawLine(pixels, w, h, 54f, 300f, 70f, 452f, 0.9f, chalk, 0.20f);
-            DrawLine(pixels, w, h, 70f, 452f, 56f, 420f, 0.9f, chalk, 0.20f);
-            DrawLine(pixels, w, h, 70f, 452f, 86f, 424f, 0.9f, chalk, 0.20f);
-            DrawLine(pixels, w, h, 46f, 322f, 62f, 318f, 0.8f, chalk, 0.14f);
+            // Rough arrow doodle: shaft, head and a small tail tick (scaled to the 512x1024 canvas).
+            DrawLine(pixels, w, h, 86f, 480f, 112f, 723f, 1.1f, chalk, 0.12f);
+            DrawLine(pixels, w, h, 112f, 723f, 90f, 672f, 1.1f, chalk, 0.12f);
+            DrawLine(pixels, w, h, 112f, 723f, 138f, 678f, 1.1f, chalk, 0.12f);
+            DrawLine(pixels, w, h, 74f, 515f, 99f, 509f, 1.0f, chalk, 0.09f);
             // Loose double stroke across the upper area.
-            DrawLine(pixels, w, h, 196f, 506f, 236f, 540f, 0.7f, chalk, 0.12f);
-            DrawLine(pixels, w, h, 200f, 512f, 242f, 548f, 0.6f, chalk, 0.10f);
+            DrawLine(pixels, w, h, 314f, 810f, 378f, 864f, 0.9f, chalk, 0.07f);
+            DrawLine(pixels, w, h, 320f, 819f, 387f, 877f, 0.8f, chalk, 0.06f);
 
             texture.SetPixels32(pixels);
             texture.Apply(false, false);
@@ -1169,16 +1217,21 @@ namespace DiscoStudy.Plugin
             panelImage.type = Image.Type.Simple;
             panelImage.color = Color.white;
 
-            // Tick marks down the left edge, like the trim scribbles on the game's log.
-            for (var i = 0; i < 14; i++)
+            // Tick marks down the left edge, like the trim scribbles on the game's log. Created
+            // for the tallest layout; LayoutPanelTrim hides the ones below the actual panel
+            // bottom on short panels (16:9, 21:9) and picks a caption that fits.
+            _panelTicks.Clear();
+            for (var i = 0; i < 16; i++)
             {
                 var tickGo = new GameObject("Tick");
                 var tick = tickGo.AddComponent<Image>();
-                tick.color = new Color(0.65f, 0.67f, 0.70f, 0.14f);
+                tick.color = new Color(0.65f, 0.67f, 0.70f, 0.10f);
                 tick.raycastTarget = false;
                 var rt = tick.rectTransform;
                 rt.SetParent(panel, false);
-                TopLeft(rt, 0f, 56f + (i * 56f), 9f, 1f);
+                var tickY = 40f + (i * 52f);
+                TopLeft(rt, 6f, tickY, 10f, 1f);
+                _panelTicks.Add(new PanelTick { Rect = rt, Y = tickY });
             }
 
             // Vertical decorative margin label, rotated like the game's log margin text.
@@ -1187,20 +1240,49 @@ namespace DiscoStudy.Plugin
             var lr = label.rectTransform;
             lr.SetParent(panel, false);
             label.font = _font;
-            label.fontSize = 10;
-            label.color = new Color(0.64f, 0.66f, 0.68f, 0.30f);
+            label.fontSize = 11;
+            label.color = new Color(0.64f, 0.66f, 0.68f, 0.45f);
             label.alignment = TextAnchor.MiddleCenter;
             label.raycastTarget = false;
             label.supportRichText = false;
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.verticalOverflow = VerticalWrapMode.Overflow;
-            label.text = "D I S C O   S T U D Y   ·   W O R D S   O F   M A R T I N A I S E   ·   R E A D   ·   L O O K   U P   ·";
+            label.text = EdgeLabelFull;
             lr.anchorMin = new Vector2(1f, 0.5f);
             lr.anchorMax = new Vector2(1f, 0.5f);
             lr.pivot = new Vector2(0.5f, 0.5f);
-            lr.anchoredPosition = new Vector2(-12f, 0f);
-            lr.sizeDelta = new Vector2(560f, 14f);
+            lr.anchoredPosition = new Vector2(-14f, 0f);
+            lr.sizeDelta = new Vector2(640f, 16f);
             lr.localEulerAngles = new Vector3(0f, 0f, 90f);
+            _edgeLabel = label;
+            LayoutPanelTrim(panel.rect.height);
+        }
+
+        /// <summary>Keeps the decorative ticks and caption inside the panel on shorter viewports (16:9, 21:9).</summary>
+        private void LayoutPanelTrim(float panelHeight)
+        {
+            if (panelHeight <= 0f)
+            {
+                return;
+            }
+
+            var limit = panelHeight - 14f;
+            for (var i = 0; i < _panelTicks.Count; i++)
+            {
+                var tick = _panelTicks[i];
+                var visible = tick.Y <= limit;
+                if (tick.Rect.gameObject.activeSelf != visible)
+                {
+                    tick.Rect.gameObject.SetActive(visible);
+                }
+            }
+
+            if (_edgeLabel != null)
+            {
+                var available = Mathf.Max(80f, panelHeight - 100f);
+                _edgeLabel.text = available >= 560f ? EdgeLabelFull : (available >= 320f ? EdgeLabelMedium : EdgeLabelShort);
+                _edgeLabel.rectTransform.sizeDelta = new Vector2(available, 16f);
+            }
         }
 
         private RectTransform CreateArea(Transform parent, string name, float x, float y, float width, float height, bool bottom)
@@ -1858,7 +1940,7 @@ namespace DiscoStudy.Plugin
             image.raycastTarget = false;
             var pillRect = image.rectTransform;
             pillRect.SetParent(_cardContent!, false);
-            TopLeft(pillRect, x, y, width, 28f);
+            TopLeft(pillRect, x, y, width, 30f);
             _cardObjects.Add(pillGo);
 
             var textRect = label.rectTransform;
@@ -1891,17 +1973,17 @@ namespace DiscoStudy.Plugin
         private void DrawTranslationSection(StudyCard card, SentenceExplanation? sentenceInfo, string language, ref float y)
         {
             CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
-            y += 18f;
+            y += 22f;
             var status = card.TranslationStatus;
             if (status == LlmStatus.Loading)
             {
-                y += CardBlock("Translating…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                y += CardBlock("Translating…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                 return;
             }
 
             if (status == LlmStatus.Error)
             {
-                y += CardBlock("Translation error: " + card.TranslationError, 14, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                y += CardBlock("Translation error: " + card.TranslationError, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 6f;
                 return;
             }
 
@@ -1924,7 +2006,7 @@ namespace DiscoStudy.Plugin
                 text = card.Translation;
             }
 
-            y += CardBlock(text, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+            y += CardBlock(text, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
         }
 
         /// <summary>One line of advice after 3 translations in a row (never a block), then any hint.</summary>
@@ -1932,12 +2014,12 @@ namespace DiscoStudy.Plugin
         {
             if (showAdvice && card.TranslationRevealed)
             {
-                y += CardBlock(TranslationAdviceText, 14, GoldColor, FontStyle.Italic, 0f, y, ContentWidth) + 6f;
+                y += CardBlock(TranslationAdviceText, 15, GoldColor, FontStyle.Italic, 0f, y, ContentWidth, 1.4f) + 6f;
             }
 
             if (!string.IsNullOrEmpty(card.ActionHint))
             {
-                y += CardBlock(card.ActionHint, 14, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
+                y += CardBlock(card.ActionHint, 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 2f;
             }
         }
 
@@ -1947,10 +2029,10 @@ namespace DiscoStudy.Plugin
 
         private void CardSectionLabel(string text, float x, float y, Color color)
         {
-            var label = CreateText(_cardContent!, "Section", 12, color, FontStyle.Bold, TextAnchor.UpperLeft);
+            var label = CreateText(_cardContent!, "Section", 13, color, FontStyle.Bold, TextAnchor.UpperLeft);
             label.horizontalOverflow = HorizontalWrapMode.Overflow;
             label.text = text;
-            TopLeft(label.rectTransform, x, y, ContentWidth, 16f);
+            TopLeft(label.rectTransform, x, y, ContentWidth, 18f);
             _cardObjects.Add(label.gameObject);
         }
 
@@ -1966,11 +2048,11 @@ namespace DiscoStudy.Plugin
             var y = 0f;
             var language = dependencies.Settings.TargetLanguage;
 
-            var heading = CreateText(_cardContent!, "SentenceHeading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
+            var heading = CreateText(_cardContent!, "SentenceHeading", 26, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
             heading.horizontalOverflow = HorizontalWrapMode.Overflow;
             heading.text = "Sentence";
             var headingWidth = heading.preferredWidth;
-            TopLeft(heading.rectTransform, 0f, 2f, headingWidth + 4f, 28f);
+            TopLeft(heading.rectTransform, 0f, 2f, headingWidth + 4f, 32f);
             _cardObjects.Add(heading.gameObject);
 
             if (card.SentenceCount > 1)
@@ -1978,7 +2060,7 @@ namespace DiscoStudy.Plugin
                 // Clickable: advances to the next eligible sentence of the same line (S is a shortcut).
                 var sentenceLine = card.Line;
                 var replyOption = card.IsReplyOption;
-                CardActionChip("next › " + (card.SentenceIndex + 1) + " / " + card.SentenceCount, 12, headingWidth + 10f, 2f, () =>
+                CardActionChip("next › " + (card.SentenceIndex + 1) + " / " + card.SentenceCount, 13, headingWidth + 12f, 4f, () =>
                 {
                     if (sentenceLine != null)
                     {
@@ -1987,20 +2069,20 @@ namespace DiscoStudy.Plugin
                 });
             }
 
-            y += 34f;
+            y += 38f;
 
             if (card.IsReplyOption)
             {
-                var tag = CreateText(_cardContent!, "ReplyTag", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                var tag = CreateText(_cardContent!, "ReplyTag", 12, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tag.text = "REPLY OPTION — not chosen yet";
-                TopLeft(tag.rectTransform, 0f, y, ContentWidth, 16f);
+                TopLeft(tag.rectTransform, 0f, y, ContentWidth, 18f);
                 _cardObjects.Add(tag.gameObject);
-                y += 18f;
+                y += 20f;
             }
 
-            var quoteLines = WrapLines(card.Sentence, 16, ContentWidth - 14f, FontStyle.Italic);
-            var quoteHeight = quoteLines.Count * 20f;
+            var quoteLines = WrapLines(card.Sentence, 17, ContentWidth - 16f, FontStyle.Italic);
+            var quoteHeight = quoteLines.Count * 24f;
             var barGo = new GameObject("QuoteBar");
             var bar = barGo.AddComponent<Image>();
             bar.color = QuoteBarColor;
@@ -2010,7 +2092,7 @@ namespace DiscoStudy.Plugin
             TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
             _cardObjects.Add(barGo);
 
-            var quote = CreateText(_cardContent!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
+            var quote = CreateText(_cardContent!, "Quote", 17, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
             quote.horizontalOverflow = HorizontalWrapMode.Overflow;
             quote.text = string.Join("\n", quoteLines);
             TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
@@ -2023,8 +2105,8 @@ namespace DiscoStudy.Plugin
             var aiLabelWidth = aiLabel.preferredWidth;
             TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
             _cardObjects.Add(aiLabel.gameObject);
-            CardPill(language, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 20f, 8f);
-            y += 30f;
+            CardPill(language, 13, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 22f, 8f);
+            y += 32f;
 
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
             var info = card.SentenceInfo;
@@ -2033,7 +2115,7 @@ namespace DiscoStudy.Plugin
 
             if (depth == 0)
             {
-                y += CardBlock("What does this mean? Say it in one line, then reveal.", 14, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth) + 8f;
+                y += CardBlock("What does this mean? Say it in one line, then reveal.", 15, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth, 1.4f) + 8f;
             }
 
             if (depth == 0)
@@ -2043,20 +2125,20 @@ namespace DiscoStudy.Plugin
                     // "Show meaning": step 1, the first LLM call (or a cached reveal, free). This
                     // stays true for a cached card too: attempt-first means the gist is hidden.
                     PrimaryCardChip("Show meaning →", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                    y += 36f;
+                    y += 38f;
                 }
                 else
                 {
                     if (status == LlmStatus.Error)
                     {
-                        y += CardBlock("AI error: " + card.ErrorMessage, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                        y += CardBlock("AI error: " + card.ErrorMessage, 16, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                     }
                     else
                     {
                         var hint = status == LlmStatus.NotInitialised
                             ? "AI client is not initialised."
-                            : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
-                        y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                            : "AI explanation is off — add Llm.ApiKey in the plugin config.";
+                        y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
                     }
 
                     if (card.TranslationStatus != null)
@@ -2067,19 +2149,19 @@ namespace DiscoStudy.Plugin
                     if (!TranslationBusy(card))
                     {
                         CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                        y += 36f;
+                        y += 38f;
                     }
                 }
             }
             else if (!hasAnswer && status == LlmStatus.Loading)
             {
-                y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
             }
             else if (!hasAnswer && status == LlmStatus.Error)
             {
-                y += CardBlock("AI error: " + card.ErrorMessage, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                y += CardBlock("AI error: " + card.ErrorMessage, 16, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                 PrimaryCardChip("✦ Try again", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                y += 36f;
+                y += 38f;
                 if (card.TranslationStatus != null)
                 {
                     DrawTranslationSection(card, null, language, ref y);
@@ -2088,20 +2170,20 @@ namespace DiscoStudy.Plugin
                 if (!TranslationBusy(card))
                 {
                     CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                    y += 36f;
+                    y += 38f;
                 }
             }
             else if (hasAnswer)
             {
                 // Step 1: gist + verbatim chunks.
                 CardSectionLabel("GIST", 0f, y, SectionLabelColor);
-                y += 18f;
-                y += CardBlock(info!.Gist, 19, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
+                y += 22f;
+                y += CardBlock(info!.Gist, 20, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth, 1.4f) + 8f;
 
                 if (info.Chunks.Count > 0)
                 {
                     CardSectionLabel("BREAKDOWN", 0f, y, SectionLabelColor);
-                    y += 18f;
+                    y += 22f;
                     var shownChunks = 0;
                     foreach (var chunk in info.Chunks)
                     {
@@ -2110,7 +2192,7 @@ namespace DiscoStudy.Plugin
                             break;
                         }
 
-                        y += CardBlock("“" + chunk.Text + "” — " + chunk.Plain, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 5f;
+                        y += CardBlock("“" + chunk.Text + "” — " + chunk.Plain, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 5f;
                         shownChunks++;
                     }
 
@@ -2123,22 +2205,22 @@ namespace DiscoStudy.Plugin
                     if (info.Notice.Length > 0)
                     {
                         CardSectionLabel("WHAT TO NOTICE", 0f, y, SectionLabelColor);
-                        y += 18f;
-                        y += CardBlock(info.Notice, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                        y += 22f;
+                        y += CardBlock(info.Notice, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                     }
 
                     if (info.Grammar.Length > 0)
                     {
                         CardSectionLabel("GRAMMAR", 0f, y, SectionLabelColor);
-                        y += 18f;
-                        y += CardBlock(info.Grammar, 15, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                        y += 22f;
+                        y += CardBlock(info.Grammar, 16, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                     }
 
                     if (info.Tone.Length > 0)
                     {
                         CardSectionLabel("TONE", 0f, y, SectionLabelColor);
-                        y += 18f;
-                        y += CardBlock(info.Tone, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                        y += 22f;
+                        y += CardBlock(info.Tone, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                     }
                 }
 
@@ -2151,19 +2233,19 @@ namespace DiscoStudy.Plugin
                 if (depth == 1)
                 {
                     PrimaryCardChip("What to notice ›", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                    y += 36f;
+                    y += 38f;
                 }
                 else if (depth == 2)
                 {
                     if (info.Translation.Length > 0)
                     {
                         PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                        y += 36f;
+                        y += 38f;
                     }
                     else if (!TranslationBusy(card))
                     {
                         CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                        y += 36f;
+                        y += 38f;
                     }
                 }
             }
@@ -2202,14 +2284,28 @@ namespace DiscoStudy.Plugin
             if (isPhrase)
             {
                 var phraseWidth = earlier ? ContentWidth - 150f : ContentWidth - 32f;
-                var headingLines = WrapLines(StudyFormat.CardWord(card), 22, phraseWidth, FontStyle.Bold);
-                var lineHeight = 28f;
-                var heading = CreateText(_cardContent!, "Heading", 22, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                var phraseFont = 24;
+                var lineHeight = 30f;
+                var headingLines = WrapLines(StudyFormat.CardWord(card), phraseFont, phraseWidth, FontStyle.Bold);
+                if (headingLines.Count > 2)
+                {
+                    // Cap dragged phrases at two lines: shrink 24 -> 20, then ellipsize the second line.
+                    phraseFont = 20;
+                    lineHeight = 25f;
+                    headingLines = WrapLines(StudyFormat.CardWord(card), phraseFont, phraseWidth, FontStyle.Bold);
+                    if (headingLines.Count > 2)
+                    {
+                        headingLines = headingLines.GetRange(0, 2);
+                        headingLines[1] = Ellipsize(headingLines[1] + "…", phraseFont, phraseWidth, FontStyle.Bold);
+                    }
+                }
+
+                var heading = CreateText(_cardContent!, "Heading", phraseFont, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
                 heading.horizontalOverflow = HorizontalWrapMode.Overflow;
                 heading.text = string.Join("\n", headingLines);
                 TopLeft(heading.rectTransform, 0f, 0f, ContentWidth, headingLines.Count * lineHeight + 2f);
                 _cardObjects.Add(heading.gameObject);
-                y += headingLines.Count * lineHeight + 6f;
+                y += headingLines.Count * lineHeight + 8f;
             }
             else
             {
@@ -2243,23 +2339,23 @@ namespace DiscoStudy.Plugin
                         }
                     }
 
-                    y += 36f;
+                    y += 38f;
                 }
             }
 
             if (card.IsReplyOption)
             {
-                var tag = CreateText(_cardContent!, "ReplyTag", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                var tag = CreateText(_cardContent!, "ReplyTag", 12, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
                 tag.text = "REPLY OPTION — not chosen yet";
-                TopLeft(tag.rectTransform, 0f, y, ContentWidth, 16f);
+                TopLeft(tag.rectTransform, 0f, y, ContentWidth, 18f);
                 _cardObjects.Add(tag.gameObject);
-                y += 18f;
+                y += 20f;
             }
 
             // Quoted line from the game, with a blue bar on the left like the gloss reader.
-            var quoteLines = WrapLines(card.Line.Text, 16, ContentWidth - 14f, FontStyle.Italic);
-            var quoteHeight = quoteLines.Count * 20f;
+            var quoteLines = WrapLines(card.Line.Text, 17, ContentWidth - 16f, FontStyle.Italic);
+            var quoteHeight = quoteLines.Count * 24f;
             var barGo = new GameObject("QuoteBar");
             var bar = barGo.AddComponent<Image>();
             bar.color = QuoteBarColor;
@@ -2269,7 +2365,7 @@ namespace DiscoStudy.Plugin
             TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
             _cardObjects.Add(barGo);
 
-            var quote = CreateText(_cardContent!, "Quote", 16, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
+            var quote = CreateText(_cardContent!, "Quote", 17, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
             quote.horizontalOverflow = HorizontalWrapMode.Overflow;
             quote.text = string.Join("\n", quoteLines);
             TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
@@ -2283,11 +2379,11 @@ namespace DiscoStudy.Plugin
             var aiLabelWidth = aiLabel.preferredWidth;
             TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
             _cardObjects.Add(aiLabel.gameObject);
-            CardPill(language, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 20f, 8f);
+            CardPill(language, 13, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 22f, 8f);
 
             CardActionChip(
                 card.Saved ? "✓ Saved" : "Save",
-                13,
+                14,
                 ContentWidth - 2f,
                 y - 3f,
                 () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
@@ -2295,11 +2391,11 @@ namespace DiscoStudy.Plugin
                 card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
                 card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
                 rightAligned: true);
-            y += 34f;
+            y += 38f;
 
             if (!string.IsNullOrEmpty(card.SaveNote))
             {
-                y += CardBlock(card.SaveNote, 14, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                y += CardBlock(card.SaveNote, 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 6f;
             }
 
             var depth = card.RevealDepth;
@@ -2307,11 +2403,11 @@ namespace DiscoStudy.Plugin
             // Rung 1: attempt prompt, or the name skip note.
             if (card.NameSkip)
             {
-                y += CardBlock("Name or made-up word — skip", 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                y += CardBlock("Name or made-up word — skip", 16, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
             }
             else if (depth == 1)
             {
-                y += CardBlock("What does it mean here? Make a guess, then reveal.", 14, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth) + 8f;
+                y += CardBlock("What does it mean here? Make a guess, then reveal.", 15, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth, 1.4f) + 8f;
             }
 
             // Revealed AI ladder: PLAIN ENGLISH (rung 2), MEANING IN <LANG> (rung 3), TRANSLATION (rung 4).
@@ -2320,11 +2416,11 @@ namespace DiscoStudy.Plugin
                 var llm = card.Llm;
                 if (llm.Status == LlmStatus.Loading)
                 {
-                    y += CardBlock("Writing a simpler version of this line…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                    y += CardBlock("Writing a simpler version of this line…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                 }
                 else if (llm.Status == LlmStatus.Error)
                 {
-                    y += CardBlock("AI error: " + llm.ErrorMessage, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                    y += CardBlock("AI error: " + llm.ErrorMessage, 16, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                 }
                 else if (llm.HasAnswer && llm.Explanation != null)
                 {
@@ -2333,22 +2429,22 @@ namespace DiscoStudy.Plugin
                     {
                         // The model itself says this is a name / made-up word: show only the skip
                         // note (no rephrase, meaning or translation for a name).
-                        y += CardBlock("Name or made-up word — skip", 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                        y += CardBlock("Name or made-up word — skip", 16, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                     }
                     else
                     {
                         if (explanation.Rephrase.Length > 0)
                         {
                             CardSectionLabel("PLAIN ENGLISH", 0f, y, SectionLabelColor);
-                            y += 18f;
-                            y += CardBlock(explanation.Rephrase, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                            y += 22f;
+                            y += CardBlock(explanation.Rephrase, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                         }
 
                         if (depth >= 3 && explanation.MeaningHere.Length > 0)
                         {
                             CardSectionLabel("MEANING IN " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
-                            y += 18f;
-                            y += CardBlock(explanation.MeaningHere, 18, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
+                            y += 22f;
+                            y += CardBlock(explanation.MeaningHere, 18, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth, 1.375f) + 8f;
                         }
                     }
                 }
@@ -2372,18 +2468,18 @@ namespace DiscoStudy.Plugin
                         {
                             var hint = llm.Status == LlmStatus.NotInitialised
                                 ? "AI client is not initialised."
-                                : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
-                            y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                                : "AI explanation is off — add Llm.ApiKey in the plugin config.";
+                            y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
                             if (card.TranslationStatus != LlmStatus.Loading)
                             {
                                 CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                                y += 36f;
+                                y += 38f;
                             }
                         }
                         else
                         {
                             PrimaryCardChip("✦ Show me more →", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                            y += 36f;
+                            y += 38f;
                         }
                     }
                 }
@@ -2396,18 +2492,18 @@ namespace DiscoStudy.Plugin
                     else if (llm.Status == LlmStatus.Error)
                     {
                         PrimaryCardChip("✦ Try again", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                        y += 36f;
+                        y += 38f;
                         if (card.TranslationStatus != LlmStatus.Loading &&
                             (card.TranslationStatus == null || card.TranslationStatus == LlmStatus.Error))
                         {
                             CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                            y += 36f;
+                            y += 38f;
                         }
                     }
                     else if (llm.HasAnswer)
                     {
                         PrimaryCardChip("Meaning in " + language + " ›", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                        y += 36f;
+                        y += 38f;
                     }
                 }
                 else if (depth == 3)
@@ -2415,13 +2511,13 @@ namespace DiscoStudy.Plugin
                     if (llm.HasAnswer && llm.Explanation != null && llm.Explanation.Translation.Length > 0)
                     {
                         PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                        y += 36f;
+                        y += 38f;
                     }
                     else if (card.TranslationStatus != LlmStatus.Loading &&
                              (card.TranslationStatus == null || card.TranslationStatus == LlmStatus.Error))
                     {
                         CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                        y += 36f;
+                        y += 38f;
                     }
                 }
             }
@@ -2437,26 +2533,26 @@ namespace DiscoStudy.Plugin
             else
             {
                 CardSectionLabel("DICTIONARY", 0f, y, SectionLabelColor);
-                y += 20f;
+                y += 22f;
                 if (card.WordNetStatus == WordNetStatus.Found && card.Senses.Count > 0)
                 {
                     var shown = 0;
                     foreach (var sense in card.Senses)
                     {
-                        if (shown >= MaxSensesShown)
+                        if (shown >= StudyFormat.MaxSensesShown)
                         {
                             break;
                         }
 
-                        var glossLines = WrapLines(StudyFormat.Clip(sense.Gloss, StudyFormat.MaxGlossChars), 16, ContentWidth - 70f);
-                        var glossHeight = glossLines.Count * 20f;
-                        CardPill(sense.PartOfSpeech, 12, PosColor(sense.PartOfSpeech), Color.white, 0f, y + 1f, 22f, 9f);
-                        var gloss = CreateText(_cardContent!, "Gloss", 16, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                        var glossLines = WrapLines(StudyFormat.ClipWords(sense.Gloss, StudyFormat.MaxGlossChars), 17, ContentWidth - 78f);
+                        var glossHeight = glossLines.Count * 24f;
+                        CardPill(sense.PartOfSpeech, 13, PosColor(sense.PartOfSpeech), Color.white, 0f, y, 24f, 9f);
+                        var gloss = CreateText(_cardContent!, "Gloss", 17, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
                         gloss.horizontalOverflow = HorizontalWrapMode.Overflow;
                         gloss.text = string.Join("\n", glossLines);
-                        TopLeft(gloss.rectTransform, 70f, y, ContentWidth - 70f, glossHeight + 2f);
+                        TopLeft(gloss.rectTransform, 78f, y, ContentWidth - 78f, glossHeight + 2f);
                         _cardObjects.Add(gloss.gameObject);
-                        y += Mathf.Max(24f, glossHeight) + 6f;
+                        y += Mathf.Max(26f, glossHeight) + 8f;
 
                         foreach (var synonym in sense.Synonyms)
                         {
@@ -2485,7 +2581,7 @@ namespace DiscoStudy.Plugin
                     var none = card.WordNetStatus == WordNetStatus.Unavailable
                         ? StudyFormat.WordNetUnavailableMessage
                         : "No dictionary entry for \"" + card.Word + "\".";
-                    y += CardBlock(none, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
+                    y += CardBlock(none, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 4f;
                 }
             }
 
@@ -2494,22 +2590,29 @@ namespace DiscoStudy.Plugin
             {
                 y += 6f;
                 CardSectionLabel("SYNONYMS", 0f, y, SectionLabelColor);
-                y += 20f;
+                y += 22f;
                 var cx = 0f;
                 foreach (var synonym in synonyms)
                 {
-                    var chipWidth = Mathf.Min(ContentWidth, (MeasureWidth(synonym, 14, FontStyle.Bold) * 1.06f) + 20f);
+                    var synonymLabel = synonym;
+                    var chipWidth = (MeasureWidth(synonym, 15, FontStyle.Bold) * 1.06f) + 22f;
+                    if (chipWidth > ContentWidth)
+                    {
+                        chipWidth = ContentWidth;
+                        synonymLabel = Ellipsize(synonym, 15, ContentWidth - 22f, FontStyle.Bold);
+                    }
+
                     if (cx > 0f && cx + chipWidth > ContentWidth)
                     {
                         cx = 0f;
-                        y += 30f;
+                        y += 32f;
                     }
 
-                    CardPill(synonym, 14, ChipBgColor, ChipFgColor, cx, y, 24f, 10f);
-                    cx += chipWidth + 6f;
+                    CardPill(synonymLabel, 15, ChipBgColor, ChipFgColor, cx, y, 26f, 11f);
+                    cx += chipWidth + 8f;
                 }
 
-                y += 24f;
+                y += 28f;
             }
 
             DrawAdviceAndHint(card, showAdvice, ref y);
@@ -2529,7 +2632,7 @@ namespace DiscoStudy.Plugin
 
         private bool InDragRange(int list, int index)
         {
-            if (_dragList != list || _dragCurrent < 0 || _dragAnchor < 0)
+            if (_dragList != list || !_dragMoved || _dragCurrent < 0 || _dragAnchor < 0)
             {
                 return false;
             }
@@ -2560,27 +2663,38 @@ namespace DiscoStudy.Plugin
             return chip.Start >= index && chip.End <= index + card.Word.Length;
         }
 
+        /// <summary>
+        /// Gesture feedback: hover = bright text + 8% white fill; drag range = bright text + 16%
+        /// gold fill; the word/phrase the open card explains = gold text + 2-unit gold underline.
+        /// </summary>
         private void RefreshChipColors(StudyState state)
         {
             var card = state.Card;
             for (var i = 0; i < _chips.Count; i++)
             {
                 var replyChip = _chips[i];
-                replyChip.Label.color = InDragRange(1, i) || i == _hovered
+                var drag = InDragRange(1, i);
+                var hover = i == _hovered && !drag;
+                var active = card != null && IsChipInCardSpan(replyChip, card);
+                replyChip.Label.color = drag || i == _hovered
                     ? HighlightColor
-                    : (card != null && IsChipInCardSpan(replyChip, card) ? GoldColor : ReplyOrange);
+                    : (active ? GoldColor : ReplyOrange);
+                ApplyChipDecoration(replyChip, drag, hover, active);
             }
 
             var newestSeq = state.Transcript.Count > 0 ? state.Transcript[state.Transcript.Count - 1].Seq : -1;
             for (var i = 0; i < _tChips.Count; i++)
             {
                 var chip = _tChips[i];
+                var drag = InDragRange(0, i);
+                var hover = i == _tHovered && !drag;
+                var active = card != null && IsChipInCardSpan(chip, card);
                 Color color;
-                if (InDragRange(0, i) || i == _tHovered)
+                if (drag || i == _tHovered)
                 {
                     color = HighlightColor;
                 }
-                else if (card != null && IsChipInCardSpan(chip, card))
+                else if (active)
                 {
                     color = GoldColor;
                 }
@@ -2590,7 +2704,59 @@ namespace DiscoStudy.Plugin
                 }
 
                 chip.Label.color = color;
+                ApplyChipDecoration(chip, drag, hover, active);
             }
+        }
+
+        private static void ApplyChipDecoration(Chip chip, bool drag, bool hover, bool active)
+        {
+            if (chip.Bg != null)
+            {
+                var showFill = drag || hover;
+                chip.Bg.enabled = showFill;
+                if (showFill)
+                {
+                    chip.Bg.color = drag ? DragFillColor : HoverFillColor;
+                }
+            }
+
+            if (chip.Underline != null)
+            {
+                chip.Underline.enabled = active && !drag;
+            }
+        }
+
+        /// <summary>Hover/drag-range fill behind a word chip (behind all labels, disabled by default).</summary>
+        private Image CreateChipBg(Transform parent, List<GameObject> objects, float x, float y, float width, float lineHeight)
+        {
+            var go = new GameObject("TokBg");
+            var image = go.AddComponent<Image>();
+            image.sprite = RoundedSprite();
+            image.type = Image.Type.Sliced;
+            image.color = HoverFillColor;
+            image.raycastTarget = false;
+            var rect = image.rectTransform;
+            rect.SetParent(parent, false);
+            TopLeft(rect, x - 2f, y + 2f, width + 6f, lineHeight - 4f);
+            rect.SetAsFirstSibling();
+            image.enabled = false;
+            objects.Add(go);
+            return image;
+        }
+
+        /// <summary>2-unit gold underline under the active word/phrase (disabled by default).</summary>
+        private Image CreateChipUnderline(Transform parent, List<GameObject> objects, float x, float y, float width, float lineHeight)
+        {
+            var go = new GameObject("TokUnderline");
+            var image = go.AddComponent<Image>();
+            image.color = GoldColor;
+            image.raycastTarget = false;
+            var rect = image.rectTransform;
+            rect.SetParent(parent, false);
+            TopLeft(rect, x, y + lineHeight - 2f, width + 2f, 2f);
+            image.enabled = false;
+            objects.Add(go);
+            return image;
         }
 
         // ------------------------------------------------------------------ replies block
@@ -2612,6 +2778,7 @@ namespace DiscoStudy.Plugin
             _dragList = -1;
             _dragAnchor = -1;
             _dragCurrent = -1;
+            _dragMoved = false;
 
             if (options.Count == 0)
             {
@@ -2638,7 +2805,7 @@ namespace DiscoStudy.Plugin
                 var markerText = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, GoldColor, FontStyle.Normal, TextAnchor.MiddleCenter);
                 markerText.horizontalOverflow = HorizontalWrapMode.Overflow;
                 markerText.text = (i + 1) + ".";
-                var markerWidth = markerText.preferredWidth + 16f;
+                var markerWidth = markerText.preferredWidth + 10f;
                 const float markerHeight = 26f;
                 var markerNormal = new Color(0.11f, 0.13f, 0.17f, 0.92f);
                 var markerHover = new Color(0.20f, 0.22f, 0.27f, 0.98f);
@@ -2650,7 +2817,7 @@ namespace DiscoStudy.Plugin
                 markerBg.raycastTarget = false; // hit-tested in UpdateReplyButtons
                 var markerRect = markerBg.rectTransform;
                 markerRect.SetParent(_repliesArea!, false);
-                TopLeft(markerRect, x - 4f, y - 2f, markerWidth, markerHeight);
+                TopLeft(markerRect, x, y - 2f, markerWidth, markerHeight);
                 var markerTextRect = markerText.rectTransform;
                 markerTextRect.SetParent(markerRect, false);
                 markerTextRect.anchorMin = new Vector2(0f, 0f);
@@ -2668,7 +2835,7 @@ namespace DiscoStudy.Plugin
                     Normal = markerNormal,
                     Hover = markerHover,
                 });
-                x += markerWidth - 2f;
+                x += markerWidth + 1f;
 
                 // Orange "- " before the option text, like the game's reply list.
                 var dash = CreateText(_repliesArea!, "ReplyDash", ReplyFontSize, ReplyOrange, FontStyle.Normal, TextAnchor.UpperLeft);
@@ -2678,7 +2845,11 @@ namespace DiscoStudy.Plugin
                 TopLeft(dash.rectTransform, x, y, dashWidth + 2f, lineHeight);
                 _chipObjects.Add(dash.gameObject);
                 x += dashWidth;
-                var indent = x;
+
+                // One hanging indent per option: wrapped lines and the first word line up at the
+                // same x (54 from the content column, or just after the dash for 2-digit numbers).
+                var indent = Mathf.Max(x, ReplyTextIndent - ReplyIndent);
+                x = indent;
 
                 foreach (var token in DialogueTokenizer.Tokenize(line.Text))
                 {
@@ -2700,8 +2871,10 @@ namespace DiscoStudy.Plugin
 
                     if (token.Kind == TokenKind.Word)
                     {
+                        var bg = CreateChipBg(_repliesArea!, _chipObjects, x, y, width, lineHeight);
                         TopLeft(label.rectTransform, x, y, width + 8f, lineHeight);
-                        _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text, Line = line, Seq = 0, Start = token.Start, End = token.Start + token.Length });
+                        var underline = CreateChipUnderline(_repliesArea!, _chipObjects, x, y, width, lineHeight);
+                        _chips.Add(new Chip { Rect = label.rectTransform, Label = label, Word = token.Text, Line = line, Seq = 0, Start = token.Start, End = token.Start + token.Length, Bg = bg, Underline = underline });
                     }
                     else
                     {
@@ -2795,6 +2968,7 @@ namespace DiscoStudy.Plugin
         private void ApplyBottomLayout()
         {
             var panelHeight = _panelRect != null ? _panelRect.rect.height : 1080f;
+            LayoutPanelTrim(panelHeight);
             var repliesBottom = EffectiveRepliesBottom(panelHeight);
             if (_repliesArea != null)
             {
@@ -2841,6 +3015,23 @@ namespace DiscoStudy.Plugin
             width = _measureText.preferredWidth;
             _tokenWidths[key] = width;
             return width;
+        }
+
+        /// <summary>Trims text with an ellipsis so it fits in maxWidth at this font size/style.</summary>
+        private string Ellipsize(string text, int fontSize, float maxWidth, FontStyle style = FontStyle.Normal)
+        {
+            if (string.IsNullOrEmpty(text) || MeasureWidth(text, fontSize, style) <= maxWidth)
+            {
+                return text;
+            }
+
+            var trimmed = text;
+            while (trimmed.Length > 1 && MeasureWidth(trimmed + "…", fontSize, style) > maxWidth)
+            {
+                trimmed = trimmed.Substring(0, trimmed.Length - 1);
+            }
+
+            return trimmed.TrimEnd(' ', ',', ';', ':', '-') + "…";
         }
 
         private static string EntryPrefix(TranscriptEntry entry)
@@ -2911,6 +3102,7 @@ namespace DiscoStudy.Plugin
             _dragList = -1;
             _dragAnchor = -1;
             _dragCurrent = -1;
+            _dragMoved = false;
 
             var entries = state.Transcript;
             var count = entries.Count;
@@ -3006,7 +3198,8 @@ namespace DiscoStudy.Plugin
                 _scrollPos = 0f;
                 _contentRect!.sizeDelta = new Vector2(ContentWidth, 1f);
                 _contentRect.anchoredPosition = Vector2.zero;
-                UpdateScrollbar(viewportHeight);
+                UpdateScrollbar(viewportHeight, state.Transcript.Count > 0);
+                RefreshChipColors(state);
                 return;
             }
 
@@ -3076,33 +3269,37 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            UpdateScrollbar(viewportHeight);
+            UpdateScrollbar(viewportHeight, state.Transcript.Count > 0);
+            RefreshChipColors(state);
         }
 
-        private void UpdateScrollbar(float viewportHeight)
+        /// <summary>
+        /// Subtle scroll indicator in the panel's right margin, visible whenever the log has
+        /// entries (like the game's own log line): a 2-unit track with a small round thumb that
+        /// sits at the top when everything fits and moves down as the reader scrolls.
+        /// </summary>
+        private void UpdateScrollbar(float viewportHeight, bool hasEntries)
         {
             if (_scrollTrackGo == null || _scrollThumbRect == null || _scrollTrackRect == null)
             {
                 return;
             }
 
-            var hasOverflow = _maxScroll > 1f;
-            if (_scrollTrackGo.activeSelf != hasOverflow)
+            if (_scrollTrackGo.activeSelf != hasEntries)
             {
-                _scrollTrackGo.SetActive(hasOverflow);
+                _scrollTrackGo.SetActive(hasEntries);
             }
 
-            if (!hasOverflow)
+            if (!hasEntries)
             {
                 return;
             }
 
-            var trackHeight = Mathf.Max(1f, viewportHeight - 52f);
-            TopLeft(_scrollTrackRect, Pad + ContentWidth + 10f, _viewportTop + 26f, 2f, trackHeight);
-            var thumbHeight = Mathf.Clamp(trackHeight * (viewportHeight / (viewportHeight + _maxScroll)), 18f, trackHeight);
-            var progress = _maxScroll > 0f ? Mathf.Clamp01(_scrollPos / _maxScroll) : 1f;
-            _scrollThumbRect.sizeDelta = new Vector2(5f, thumbHeight);
-            _scrollThumbRect.anchoredPosition = new Vector2(0f, -progress * (trackHeight - thumbHeight));
+            var trackHeight = Mathf.Max(20f, viewportHeight - 20f);
+            TopLeft(_scrollTrackRect, Pad + ContentWidth + 8f, _viewportTop + 10f, 2f, trackHeight);
+            var progress = _maxScroll > 0f ? Mathf.Clamp01(_scrollPos / _maxScroll) : 0f;
+            _scrollThumbRect.sizeDelta = new Vector2(10f, 10f);
+            _scrollThumbRect.anchoredPosition = new Vector2(0f, -(5f + (progress * (trackHeight - 10f))));
         }
 
         private void BuildEntryView(IReadOnlyList<TranscriptEntry> entries, int index, float top)
@@ -3156,7 +3353,9 @@ namespace DiscoStudy.Plugin
                 label.text = token.Text;
                 if (token.Kind == TokenKind.Word)
                 {
+                    var bg = CreateChipBg(_contentRect!, _tObjects, x, y, width, lineHeight);
                     TopLeft(label.rectTransform, x, y, width + 8f, lineHeight);
+                    var underline = CreateChipUnderline(_contentRect!, _tObjects, x, y, width, lineHeight);
                     _tChips.Add(new Chip
                     {
                         Rect = label.rectTransform,
@@ -3166,6 +3365,8 @@ namespace DiscoStudy.Plugin
                         Seq = entry.Seq,
                         Start = token.Start,
                         End = token.Start + token.Length,
+                        Bg = bg,
+                        Underline = underline,
                     });
                 }
                 else
@@ -3249,8 +3450,9 @@ namespace DiscoStudy.Plugin
             }
 
             // Word chips: transcript first (only inside the visible viewport), then the reply options.
+            var overCard = _cardVisible && _cardRoot != null && RectTransformUtility.RectangleContainsScreenPoint(_cardRoot, mouse, null);
             var tHover = -1;
-            if (overViewport)
+            if (overViewport && !overCard && _dragList != 1)
             {
                 for (var i = 0; i < _tChips.Count; i++)
                 {
@@ -3263,7 +3465,7 @@ namespace DiscoStudy.Plugin
             }
 
             var rHover = -1;
-            if (tHover < 0)
+            if (tHover < 0 && _dragList != 0)
             {
                 for (var i = 0; i < _chips.Count; i++)
                 {
@@ -3286,6 +3488,8 @@ namespace DiscoStudy.Plugin
             // A press is resolved on mouse-up so both gestures share the same detection.
             if (Input.GetMouseButtonDown(0))
             {
+                _dragStartMouse = mouse;
+                _dragMoved = false;
                 if (tHover >= 0)
                 {
                     _dragList = 0;
@@ -3308,27 +3512,38 @@ namespace DiscoStudy.Plugin
 
             if (_dragList >= 0 && Input.GetMouseButton(0))
             {
-                var cur = _dragList == 0 ? tHover : rHover;
-                var next = _dragCurrent;
-                if (cur < 0)
+                // A press only becomes a phrase drag after the pointer travels 4 units, so a
+                // twitchy click stays a word click.
+                var dragThresholdPx = DragThreshold * (_vpScale > 0.01f ? _vpScale : 1f);
+                if (!_dragMoved)
                 {
-                    next = -1; // dragged off the words: cancel
-                }
-                else if (cur == _dragAnchor)
-                {
-                    next = _dragAnchor;
-                }
-                else
-                {
-                    var a = _dragList == 0 ? _tChips[_dragAnchor] : _chips[_dragAnchor];
-                    var b = _dragList == 0 ? _tChips[cur] : _chips[cur];
-                    next = StudyReducer.SameLine(a.Line, b.Line) ? cur : -1;
+                    _dragMoved = (mouse - _dragStartMouse).magnitude >= dragThresholdPx;
                 }
 
-                if (next != _dragCurrent)
+                if (_dragMoved)
                 {
-                    _dragCurrent = next;
-                    RefreshChipColors(state);
+                    var cur = _dragList == 0 ? tHover : rHover;
+                    var next = _dragCurrent;
+                    if (cur < 0)
+                    {
+                        next = -1; // dragged off the words: cancel
+                    }
+                    else if (cur == _dragAnchor)
+                    {
+                        next = _dragAnchor;
+                    }
+                    else
+                    {
+                        var a = _dragList == 0 ? _tChips[_dragAnchor] : _chips[_dragAnchor];
+                        var b = _dragList == 0 ? _tChips[cur] : _chips[cur];
+                        next = StudyReducer.SameLine(a.Line, b.Line) ? cur : -1;
+                    }
+
+                    if (next != _dragCurrent)
+                    {
+                        _dragCurrent = next;
+                        RefreshChipColors(state);
+                    }
                 }
             }
 
@@ -3337,19 +3552,22 @@ namespace DiscoStudy.Plugin
                 var list = _dragList;
                 var anchor = _dragAnchor;
                 var current = _dragCurrent;
+                var dragReleaseThresholdPx = DragThreshold * (_vpScale > 0.01f ? _vpScale : 1f);
+                var moved = _dragMoved || (mouse - _dragStartMouse).magnitude >= dragReleaseThresholdPx;
                 _dragList = -1;
                 _dragAnchor = -1;
                 _dragCurrent = -1;
+                _dragMoved = false;
                 RefreshChipColors(state);
 
-                if (anchor >= 0 && current >= 0)
+                if (anchor >= 0)
                 {
                     var chips = list == 0 ? _tChips : _chips;
-                    if (current == anchor)
+                    if (!moved || current == anchor)
                     {
                         ClickChip(chips[anchor], list == 1);
                     }
-                    else
+                    else if (current >= 0)
                     {
                         SelectRange(chips[anchor], chips[current], list == 1);
                     }
@@ -3909,6 +4127,32 @@ namespace DiscoStudy.Plugin
             lineRect.sizeDelta = new Vector2(24f, 2.5f);
             _hudUnderline = line;
 
+            // Hover tooltip above the HUD piece: says what the book icon is and how to start.
+            var tipGo = new GameObject("HudTooltip");
+            var tipBg = tipGo.AddComponent<Image>();
+            tipBg.sprite = RoundedSprite();
+            tipBg.type = Image.Type.Sliced;
+            tipBg.color = new Color(0.075f, 0.085f, 0.105f, 0.94f);
+            tipBg.raycastTarget = false;
+            var tipText = CreateText(tipGo.transform, "HudTooltipText", 15, new Color(0.94f, 0.92f, 0.88f, 1f), FontStyle.Normal, TextAnchor.MiddleCenter);
+            tipText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            tipText.text = "Study words · H — click a word, drag for a phrase";
+            var tipWidth = tipText.preferredWidth + 26f;
+            var tipRect = tipBg.rectTransform;
+            tipRect.SetParent(canvas, false);
+            tipRect.anchorMin = new Vector2(1f, 0f);
+            tipRect.anchorMax = new Vector2(1f, 0f);
+            tipRect.pivot = new Vector2(0.5f, 0f);
+            tipRect.anchoredPosition = new Vector2(-(HudStripRight + 50f), HudStripTop + 14f);
+            tipRect.sizeDelta = new Vector2(tipWidth, 30f);
+            var tipTextRect = tipText.rectTransform;
+            tipTextRect.anchorMin = new Vector2(0f, 0f);
+            tipTextRect.anchorMax = new Vector2(1f, 1f);
+            tipTextRect.offsetMin = new Vector2(0f, 0f);
+            tipTextRect.offsetMax = new Vector2(0f, 0f);
+            _hudTooltipGo = tipGo;
+            tipGo.SetActive(false);
+
             _hudButtonVisible = true;
             RefreshHudVisuals(false);
             UpdateHudVisibility();
@@ -3926,6 +4170,14 @@ namespace DiscoStudy.Plugin
                 : (_hudHovered ? HudIconHoverColor : HudIconColor);
             _hudUnderline.enabled = panelOpen;
             _hudUnderline.color = _hudHovered ? HighlightColor : GoldColor;
+            if (_hudTooltipGo != null)
+            {
+                var showTip = _hudHovered && _hudButtonVisible;
+                if (_hudTooltipGo.activeSelf != showTip)
+                {
+                    _hudTooltipGo.SetActive(showTip);
+                }
+            }
         }
 
         /// <summary>Hover highlight and click-to-toggle for the HUD book button while the HUD is on screen.</summary>

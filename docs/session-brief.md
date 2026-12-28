@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-28, after Attempt-first gating + sentence-card increment)
+# Session brief — Disco Study (state at 2026-12-28, after UI polish P1 increment)
 
 ## What it is
 
@@ -23,10 +23,10 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = Attempt-first gating + sentence-card
-  increment (clean working tree after commit; earlier commits: Save + Anki `b1a69c8`, handoff
-  `cf286a8`).
-- Tests: 218 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = UI polish P1 increment (clean
+  working tree after commit; earlier: gating/sentence cards `42886de`, Save + Anki `b1a69c8`,
+  handoff `cf286a8`).
+- Tests: 220 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + 15 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -41,23 +41,39 @@ WordNet + keyless web translation only).
 
 ## What the UI does now
 
-- Left strip (PanelWidth 490, Pad 26, ContentWidth 438, bottom lifted HudBottomOffset 292 units
-  above the GameView bottom), painted procedural/torn background, transcript log (history grey,
-  newest line bright 26/34, replies orange 23/30 numbered, pinned at bottom), footer strip under
-  replies with `✦ Explain sentence` button (becomes `✦ Next sentence i / n ›` for multi-sentence
-  cards) and a short footer notice next to it (`Too short — tap a word`). Each reply option's
-  number (`1.`, `2.`, …) is a small gold chip button in the marker column that opens that reply's
-  sentence card (reply-first; zero extra rows, so reply-heavy layouts don't shrink the transcript).
+- Left strip (UI polish P1: PanelWidth 520, Pad 55, ContentWidth 410, ReplyIndent 13, replies
+  text hanging indent 54, bottom lifted HudBottomOffset 292 units above the GameView bottom),
+  painted procedural/torn background (calmer 512x1024 texture, softer outline, smaller corners,
+  3 faint scratches; caption 11pt alpha .45 x=-14, ticks x=6 w=10 alpha .10 spacing 52),
+  transcript log (history grey 22/28, newest line white 24/32, replies orange 22/30 with gold
+  number chips, RepliesGap 2), footer strip under replies with `✦ Explain sentence` button
+  (becomes `✦ Next sentence i / n ›` for multi-sentence cards) and a short footer notice next to
+  it (`Too short — tap a word`). Each reply option's number (`1.`, `2.`, …) is a small gold chip
+  button in the marker column that opens that reply's sentence card (reply-first; zero extra
+  rows, so reply-heavy layouts don't shrink the transcript).
 - Transcript scroll: wheel anywhere over the panel, arrows / PgUp / PgDn / Home / End; Follow /
   CardHeld / Unseen logic; "↓ n new lines" / "Jump to latest" pill (panel bottom-right above
-  replies; hidden over an open card unless Unseen > 0); scrollbar track/thumb in the panel's right
-  margin (`Pad + ContentWidth + 10`, 2 wide track, 5 wide thumb).
+  replies; hidden over an open card unless Unseen > 0); always-visible subtle scroll indicator
+  in the panel's right margin whenever the log has entries (2-wide track `(0.35,0.36,0.37,0.55)`
+  at `Pad + ContentWidth + 8`, 10x10 rounded `#F0EEEA` knob at top when no overflow, moving with
+  scroll progress).
+- Chip feedback: hover = bright text + 8% white rounded fill; drag range = bright text + 16%
+  gold fill; card-active word/phrase = gold text + 2-unit gold underline; phrase drag starts only
+  after 4 units of pointer travel (a twitchy press stays a word click).
 - Inline card: `_cardRoot` is a child of `_contentRect` and doubles as `_cardContent`; inserted
   below the owned entry (CardAnchorSeq → same-line entry → after last entry for reply options /
   newest-line cards), CardInlineTopGap 16 / CardInlineBottomGap 18, gold anchor bar at the entry's
   left; backdrop (0.040,0.045,0.055) @ 0.62 inset -14/-10..+14/+9; close `×` top-right (last
   sibling); action chips; sentence `next › i / n` chip; scrolls with the log (single scroll, no
   inner card scroll/fade/`▾ more`). `FROM AN EARLIER LINE` tag no longer shown.
+- Card type scale (UI polish P1): section labels 13 `(0.72,0.75,0.78)` with label->body gap 22,
+  quote 17/24, body 16/22, hints 15/21, GIST 20/28, `Sentence` heading 26, reply tag 12, gloss
+  17/24 in column x=78 with 3 senses (`StudyFormat.MaxSensesShown = 3`) clipped at word boundary
+  (`StudyFormat.ClipWords` + ellipsis), POS pills 13 in 24-high, synonyms 15 in 26-high pills
+  (clamped/ellipsized), action/reveal chips 14 in 30-high chips (Save chip 14), phrase heading
+  24 capped at 2 lines (shrink 20 then ellipsis), offline caption `AI explanation is off — add
+  Llm.ApiKey in the plugin config.` HUD book piece shows a hover tooltip above the strip
+  (`Study words · H — click a word, drag for a phrase`), hidden when the HUD strip hides.
 - Cards, attempt-first and gated: word/phrase card at rung 1 shows heading, quote, gold Save
   chip, italic attempt line, WordNet senses + synonyms (phrase skips dictionary; a capitalised
   WordNet miss shows `Name or made-up word — skip` and skips dictionary + AI), then the gold
@@ -111,8 +127,9 @@ still), `SentenceSplitter.cs` (abbreviations strong/weak, decimals), `SentenceEl
 before -es, -ier/-iest→y, does→do, goes→go), `SentenceExplanation.cs` (Chunks as
 SentenceChunk{Text,Plain}, whole-word verbatim validation keeping the sentence's own casing),
 `LlmExplanation.cs` (IsName),
-`DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs` (still
-contains old unshown helpers: Status, Title, Llm text — tests use them), `Mvi/Store.cs`.
+`DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs`
+(MaxSensesShown 3, ClipWords word-boundary clip; still contains old unshown helpers Status,
+Title, Llm text — tests use them), `Mvi/Store.cs`.
 `StudyPanelBehaviour.cs` (~3200 lines, legacy Unity UI built at runtime), `Plugin.cs`,
 `DialogueCapture.cs`, `SubtitleProbe.cs` (ProbeEnabled only gates logging; capture always runs).
 `DialogueCapture` hooks proven: `LogRenderer.DelayedAdd(FinalEntry)` +
@@ -241,30 +258,47 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   Not live-tested: error retry chip UI (Core-tested), advice line after 3 translations (Core-
   tested), 16:9 long-reply layout (reply rows are back to pre-increment height).
 
+## Done 2026-12-28: UI polish P1 (ui-review / ui-review-2 P1 items)
+
+- Geometry, scrollbar, texture, card type scale, gesture feedback, HUD tooltip and gloss polish
+  as described under "What the UI does now" (and docs/architecture.md). Deliberately skipped:
+  the in-panel `S · sentence` ghost hint button (conflicts with the hard rule "no chrome text
+  on the panel"; the footer `✦ Explain sentence` button + reply number chips cover mouse-first
+  discoverability), real serif font (P2), `S · next (n/m)` cue (chrome text).
+- Tests: 220 Core (StudyFormatTests updated for 3 senses + ClipWords word-boundary/edge tests +
+  SavedGloss 3-sense test) + 15 Python. Live-verified (offline config, muted): panel vs game's
+  right log geometry, calmer texture, always-visible scrollbar knob, reply number chips +
+  hanging indent aligned first/wrapped lines, word card with 3 senses/word-boundary clip/caption,
+  sentence card heading 26 + quote 17/24, active-word gold underline + hover fill (persists
+  after wheeling while browsing), HUD hover tooltip above the strip, footer Explain sentence button.
+- Review fixes applied after the subagent review: RefreshChipColors called at the end of every
+  RebuildTranscript (active gold/underline no longer lost when scrolling while browsing); reply
+  hanging indent computed per option and used for first + wrapped lines (54 from content column,
+  2-digit numbers push both right together); trim ticks/caption adapt to panel height (hidden
+  ticks below the panel on 16:9/21:9, shorter caption text); drag threshold in canvas units
+  (screen px = 4 * _vpScale) + single-frame move check + InDragRange gated on _dragMoved; panel
+  sprite cached statically across rebuilds; hover suppressed behind the open card / on the other
+  list while dragging; underline moved to y+lineHeight-2; ClipWords breaks at any word boundary,
+  trims periods, keeps quotes; StudyFormat.MaxSensesShown used by the panel; unused tooltip
+  fields removed; architecture indentation + phrase/indent/skipped-items notes fixed.
+
 ## Still open / next work
 
 1. **Save follow-ups**: sentence-card notes (`DiscoStudy Sentence` note type, soft 4 / hard 6 per
    session, one key item clozed), recap screen (triage Keep/Drop/Knew-it promoting tray words to
    `learning`, stats strip), Ignore/`known` status, optional AnkiConnect. Cmd+S on a real
    keyboard; tray-save note live check (only Core-tested so far).
-2. **UI polish still open from ui-review / ui-review-2** (P1): original log geometry
-   (PanelWidth 520, Pad 55, ContentWidth 410, current 24/32 white, replies 22, RepliesGap 2,
-   hanging indent 54); always-visible subtle scrollbar styling; calmer strip texture (512x1024,
-   fewer specks, softer outline) + sharper edges; larger card type scale (labels 13, body 16/22,
-   quote 17/24, etc.); hover fill / active underline / drag threshold 4 ref; HUD tooltip and
-   discoverability cues; gloss polish (MaxSensesShown 2→3 or "+N more", word-boundary clip);
-   phrase heading 2-line cap.
-3. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
+2. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
    collide when replies share a destination; LLM requests not wired to a per-lookup CTS (client
    honours token only); full transcript rebuild on every state change / scroll step (no pooling);
    `Explain grammar` from a word in a multi-sentence line opens sentence 0; cache Set is
    delete-then-move (File.Replace/Move overwrite; netstandard2.1 lacks 3-arg File.Move?);
    HttpClient / static canvas / generated sprites not disposed on rebuild; dead StudyFormat
    helpers + tests only; `LlmExplanation` non-object JSON; SentenceSplitter digit-start "3. 5".
-4. **Learning-review roadmap**: 2-minute recap (Keep/Drop/Knew-it), Easy English `Q` generator,
+3. **Learning-review roadmap**: 2-minute recap (Keep/Drop/Knew-it), Easy English `Q` generator,
    paragraph (`P`) / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts.
-5. **Blocked on user**: real LLM API key (only mock tested live; sentence card LLM path verified
+4. **Blocked on user**: real LLM API key (only mock tested live; sentence card LLM path verified
    with mock), Windows build/test (`scripts/install-windows.ps1` missing), pushing repo to GitHub.
-6. Verify after any change: run tests, build Release, deploy via restart.sh or manual copy,
+5. Verify after any change: run tests, build Release, deploy via restart.sh or manual copy,
    screenshot-verify in game, commit after each increment. Re-review with a subagent after big
    increments (the user asked "dont forget to review").

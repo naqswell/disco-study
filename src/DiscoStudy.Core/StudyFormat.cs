@@ -1,3 +1,4 @@
+using System;
 using System.Collections.Generic;
 
 namespace DiscoStudy.Core
@@ -5,9 +6,9 @@ namespace DiscoStudy.Core
     /// <summary>Turns study state into the strings shown on the panel: title, card, WordNet, LLM and status.</summary>
     public static class StudyFormat
     {
-        public const int MaxSensesShown = 2;
+        public const int MaxSensesShown = 3;
 
-        /// <summary>Keep each sense short so two senses always fit the card's WordNet box.</summary>
+        /// <summary>Keep each sense short enough for the card's WordNet box (cut at a word boundary).</summary>
         public const int MaxGlossChars = 110;
 
         public const int MaxSynonymsShown = 3;
@@ -50,7 +51,7 @@ namespace DiscoStudy.Core
                     break;
                 }
 
-                var gloss = Clip(sense.Gloss, MaxGlossChars);
+                var gloss = ClipWords(sense.Gloss, MaxGlossChars);
                 var line = (shown + 1) + ". (" + sense.PartOfSpeech + ") " + gloss;
                 if (sense.Synonyms.Count > 0)
                 {
@@ -151,6 +152,33 @@ namespace DiscoStudy.Core
             }
 
             return value!.Length <= max ? value : value.Substring(0, max) + "…";
+        }
+
+        /// <summary>
+        /// Clips to <paramref name="max"/> characters at the last word boundary before the limit
+        /// (never mid-word when there is any word break, even a short prefix) and appends an
+        /// ellipsis. Only a single word longer than <paramref name="max"/> is cut at the limit.
+        /// </summary>
+        public static string ClipWords(string? value, int max)
+        {
+            if (string.IsNullOrEmpty(value))
+            {
+                return string.Empty;
+            }
+
+            if (value!.Length <= max)
+            {
+                return value;
+            }
+
+            var cut = value.Substring(0, Math.Max(1, max));
+            var lastBreak = cut.LastIndexOfAny(new[] { ' ', '\n', '\r', '\t' });
+            if (lastBreak > 0)
+            {
+                cut = cut.Substring(0, lastBreak);
+            }
+
+            return cut.TrimEnd(' ', '\n', '\r', '\t', ',', ';', ':', '-', '.') + "…";
         }
     }
 }
