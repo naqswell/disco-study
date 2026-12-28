@@ -11,8 +11,6 @@ namespace DiscoStudy.Core.Tests
 {
     public class WordStoreTests
     {
-        private static readonly DateTime Noon = new DateTime(2026, 12, 28, 12, 0, 0, DateTimeKind.Utc);
-
         private sealed class TempFile : IDisposable
         {
             public TempFile()
@@ -56,18 +54,17 @@ namespace DiscoStudy.Core.Tests
             };
 
         [Fact]
-        public void Save_writes_a_learning_row_and_persists_it_across_reopen()
+        public void Save_writes_a_row_and_persists_it_across_reopen()
         {
             using var temp = new TempFile();
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
 
             var result = store.Save(Request("squalor"));
 
             Assert.Equal(SaveOutcome.Saved, result.Outcome);
             Assert.True(result.Added);
-            Assert.Equal(1, result.SessionDeckCount);
+            Assert.Equal(1, result.TotalCount);
             Assert.Equal(1, store.Count);
-            Assert.Equal(1, store.DeckCount);
             Assert.True(store.Contains("12:34", "Squalor"));
             Assert.True(File.Exists(temp.FilePath));
 
@@ -83,15 +80,15 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("This place is very poor.", row.Rephrase);
             Assert.Equal("Здесь царит нищета.", row.Translation);
             Assert.Equal("Russian", row.Language);
-            Assert.Equal("2026-12-28T12:00:00Z", row.SavedAtUtc);
-            Assert.Equal(WordStore.StatusLearning, row.Status);
+            Assert.EndsWith("Z", row.SavedAtUtc);
+            Assert.Equal(WordStore.StatusSaved, row.Status);
 
-            var reopened = new WordStore(temp.FilePath, () => Noon);
+            var reopened = new WordStore(temp.FilePath);
             Assert.Equal(string.Empty, reopened.LoadError);
             var reloaded = reopened.Words.Single();
             Assert.Equal(row.Meaning, reloaded.Meaning);
             Assert.Equal(row.Gloss, reloaded.Gloss);
-            Assert.Equal("2026-12-28T12:00:00Z", reloaded.SavedAtUtc);
+            Assert.Equal(row.SavedAtUtc, reloaded.SavedAtUtc);
             Assert.True(reopened.Contains("12:34", "squalor"));
 
             // Ids keep counting after a reload.
@@ -102,7 +99,7 @@ namespace DiscoStudy.Core.Tests
         public void Same_word_in_the_same_line_is_a_duplicate_but_another_line_is_new()
         {
             using var temp = new TempFile();
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
 
             store.Save(Request("squalor"));
             var duplicate = store.Save(Request("  SQUALOR  "));
@@ -110,9 +107,9 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(SaveOutcome.Duplicate, duplicate.Outcome);
             Assert.False(duplicate.Added);
             Assert.Equal(1, duplicate.Word!.Id);
+            Assert.Equal(1, duplicate.TotalCount);
             Assert.Contains("Already saved", duplicate.Note);
             Assert.Equal(1, store.Count);
-            Assert.Equal(1, duplicate.SessionDeckCount);
 
             var otherLine = store.Save(Request("squalor", entryKey: "12:35", line: "Squalor everywhere."));
             Assert.Equal(SaveOutcome.Saved, otherLine.Outcome);
@@ -121,67 +118,23 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Eighth_save_is_learning_the_ninth_to_twelfth_go_to_the_tray_and_the_thirteenth_is_refused()
+        public void Saves_are_never_capped_and_every_saved_word_is_exported()
         {
             using var temp = new TempFile();
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
 
-            for (var i = 1; i <= WordStore.SoftCap; i++)
+            for (var i = 1; i <= 25; i++)
             {
                 var saved = store.Save(Request("word" + i));
                 Assert.Equal(SaveOutcome.Saved, saved.Outcome);
-                Assert.Equal(WordStore.StatusLearning, saved.Word!.Status);
-                Assert.Equal(i, saved.SessionDeckCount);
+                Assert.True(saved.Added);
+                Assert.Equal(i, saved.TotalCount);
+                Assert.Equal(WordStore.StatusSaved, saved.Word!.Status);
             }
 
-            for (var i = WordStore.SoftCap + 1; i <= WordStore.HardCap; i++)
-            {
-                var tray = store.Save(Request("word" + i));
-                Assert.Equal(SaveOutcome.SavedToTray, tray.Outcome);
-                Assert.True(tray.Added);
-                Assert.Equal(WordStore.StatusTray, tray.Word!.Status);
-                Assert.Equal(WordStore.SoftCap, tray.SessionDeckCount);
-                Assert.Equal(i - WordStore.SoftCap, tray.SessionTrayCount);
-                Assert.Contains("recap tray", tray.Note);
-            }
-
-            var full = store.Save(Request("word13"));
-            Assert.Equal(SaveOutcome.SessionFull, full.Outcome);
-            Assert.False(full.Added);
-            Assert.Null(full.Word);
-            Assert.Contains("Session limit", full.Note);
-            Assert.Equal(WordStore.HardCap, store.Count);
-            Assert.Equal(WordStore.SoftCap, store.DeckCount);
-            Assert.Equal(WordStore.HardCap - WordStore.SoftCap, store.Words.Count(w => w.Status == WordStore.StatusTray));
-
-            // Dedupe still wins over the hard cap.
+            Assert.Equal(25, store.Count);
+            Assert.Equal(25, AnkiExporter.BuildNotes(store.Words).Count);
             Assert.Equal(SaveOutcome.Duplicate, store.Save(Request("word1")).Outcome);
-        }
-
-        [Fact]
-        public void A_twenty_minute_gap_starts_a_new_session_with_a_fresh_cap()
-        {
-            using var temp = new TempFile();
-            var now = Noon;
-            var store = new WordStore(temp.FilePath, () => now);
-            for (var i = 1; i <= WordStore.SoftCap; i++)
-            {
-                store.Save(Request("word" + i));
-            }
-
-            Assert.Equal(SaveOutcome.SavedToTray, store.Save(Request("word9")).Outcome);
-
-            now = now.AddMinutes(10);
-            Assert.Equal(SaveOutcome.SavedToTray, store.Save(Request("word10")).Outcome);
-            Assert.Equal(10, store.Words.Single(w => w.Word == "word10").Id);
-
-            now = now.AddMinutes(21);
-            var fresh = store.Save(Request("word11"));
-            Assert.Equal(SaveOutcome.Saved, fresh.Outcome);
-            Assert.Equal(WordStore.StatusLearning, fresh.Word!.Status);
-            Assert.Equal(1, fresh.SessionDeckCount);
-            Assert.Equal(0, fresh.SessionTrayCount);
-            Assert.Equal(11, store.Count);
         }
 
         [Fact]
@@ -191,7 +144,7 @@ namespace DiscoStudy.Core.Tests
             Directory.CreateDirectory(temp.DirectoryPath);
             File.WriteAllText(temp.FilePath, "{ not json");
 
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
 
             Assert.NotEqual(string.Empty, store.LoadError);
             Assert.Equal(0, store.Count);
@@ -208,18 +161,18 @@ namespace DiscoStudy.Core.Tests
             using var temp = new TempFile();
             Directory.CreateDirectory(temp.DirectoryPath);
             File.WriteAllText(temp.FilePath, "{\"words\": {}}");
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
             Assert.NotEqual(string.Empty, store.LoadError);
             Assert.Single(Directory.GetFiles(temp.DirectoryPath, "words.json.corrupt-*"));
 
             File.WriteAllText(temp.FilePath, "{ bad again");
-            var second = new WordStore(temp.FilePath, () => Noon);
+            var second = new WordStore(temp.FilePath);
             Assert.NotEqual(string.Empty, second.LoadError);
             Assert.Equal(2, Directory.GetFiles(temp.DirectoryPath, "words.json.corrupt-*").Length);
         }
 
         [Fact]
-        public void Unknown_statuses_are_kept_verbatim_and_never_exported_while_empty_becomes_learning()
+        public void Legacy_statuses_stay_readable_and_every_saved_row_is_exported()
         {
             using var temp = new TempFile();
             Directory.CreateDirectory(temp.DirectoryPath);
@@ -229,48 +182,24 @@ namespace DiscoStudy.Core.Tests
                 "{\"id\":2,\"word\":\"gloom\",\"line\":\"Gloom everywhere.\",\"entryKey\":\"12:35\",\"status\":\"\"}," +
                 "{\"id\":3,\"word\":\"trayword\",\"line\":\"A tray word.\",\"entryKey\":\"12:36\",\"status\":\"tray\"}]}");
 
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
 
+            // Old files from the capped build are read as-is; the exporter no longer filters by status.
             Assert.Equal("dropped", store.Words[0].Status);
-            Assert.Equal(WordStore.StatusLearning, store.Words[1].Status);
-            Assert.Equal(WordStore.StatusTray, store.Words[2].Status);
+            Assert.Equal(WordStore.StatusSaved, store.Words[1].Status);
+            Assert.Equal("tray", store.Words[2].Status);
             var notes = AnkiExporter.BuildNotes(store.Words);
-            Assert.Single(notes);
-            Assert.Equal("gloom", notes[0].Word);
+            Assert.Equal(3, notes.Count);
+            Assert.Contains(notes, n => n.Word == "squalor");
+            Assert.Contains(notes, n => n.Word == "trayword");
         }
 
         [Fact]
-        public void Reloading_within_the_session_window_restores_the_counts_and_a_longer_gap_starts_fresh()
-        {
-            using var temp = new TempFile();
-            var store = new WordStore(temp.FilePath, () => Noon);
-            for (var i = 1; i <= WordStore.SoftCap; i++)
-            {
-                store.Save(Request("word" + i));
-            }
-
-            // One minute later (new process / game restart): the session continues, so the 9th save is a tray save.
-            var restarted = new WordStore(temp.FilePath, () => Noon.AddMinutes(1));
-            var ninth = restarted.Save(Request("word9"));
-            Assert.Equal(SaveOutcome.SavedToTray, ninth.Outcome);
-            Assert.Equal(WordStore.SoftCap, ninth.SessionDeckCount);
-            Assert.Equal(1, ninth.SessionTrayCount);
-
-            // Half an hour later: a new session with a fresh cap.
-            var later = new WordStore(temp.FilePath, () => Noon.AddMinutes(30));
-            var tenth = later.Save(Request("word10"));
-            Assert.Equal(SaveOutcome.Saved, tenth.Outcome);
-            Assert.Equal(1, tenth.SessionDeckCount);
-            Assert.Equal(0, tenth.SessionTrayCount);
-            Assert.Equal(WordStore.StatusLearning, tenth.Word!.Status);
-        }
-
-        [Fact]
-        public void Failed_persist_rolls_back_counts_and_ids_and_leaves_no_row()
+        public void Failed_persist_rolls_back_ids_and_leaves_no_row()
         {
             using var temp = new TempFile();
             Directory.CreateDirectory(temp.FilePath); // a directory in the file's place makes the move fail
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
 
             Assert.ThrowsAny<IOException>(() => store.Save(Request("squalor")));
             Assert.Equal(0, store.Count);
@@ -281,22 +210,21 @@ namespace DiscoStudy.Core.Tests
             var retry = store.Save(Request("squalor"));
             Assert.Equal(SaveOutcome.Saved, retry.Outcome);
             Assert.Equal(1, retry.Word!.Id);
-            Assert.Equal(1, retry.SessionDeckCount);
-            Assert.Equal(0, retry.SessionTrayCount);
+            Assert.Equal(1, retry.TotalCount);
         }
 
         [Fact]
         public void Update_answers_fills_an_empty_row_once_and_persists()
         {
             using var temp = new TempFile();
-            var store = new WordStore(temp.FilePath, () => Noon);
+            var store = new WordStore(temp.FilePath);
             store.Save(new SavedWordRequest { Word = "squalor", EntryKey = "12:34", Line = "The squalor here.", Gloss = "(noun) poverty" });
 
             Assert.False(store.UpdateAnswers("99:99", "squalor", "m", "r", "t"));
             Assert.True(store.UpdateAnswers("12:34", "Squalor", "нищета", "This place is poor.", "Здесь нищета."));
             Assert.False(store.UpdateAnswers("12:34", "squalor", "нищета", "This place is poor.", "Здесь нищета."));
 
-            var reloaded = new WordStore(temp.FilePath, () => Noon).Words.Single();
+            var reloaded = new WordStore(temp.FilePath).Words.Single();
             Assert.Equal("нищета", reloaded.Meaning);
             Assert.Equal("This place is poor.", reloaded.Rephrase);
             Assert.Equal("Здесь нищета.", reloaded.Translation);
@@ -441,7 +369,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(string.Empty, row.Rephrase);
             Assert.Equal(string.Empty, row.Translation);
             Assert.Equal("Russian", row.Language);
-            Assert.Equal(WordStore.StatusLearning, row.Status);
+            Assert.Equal(WordStore.StatusSaved, row.Status);
             Assert.EndsWith("Z", row.SavedAtUtc);
 
             Assert.False(store.State.IsOpen);
@@ -509,7 +437,7 @@ namespace DiscoStudy.Core.Tests
             Assert.True(store.State.IsOpen);
             Assert.NotNull(store.State.Card);
             Assert.True(store.State.Card!.Saved);
-            Assert.Contains("Saved ✓ 1 / 8", store.State.Card.SaveNote);
+            Assert.Equal("Saved ✓", store.State.Card.SaveNote);
             Assert.Equal(1, ws.Words.Count);
 
             store.Dispatch(StudyIntent.SaveCard.Instance);
@@ -539,14 +467,14 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void A_tray_save_keeps_the_panel_open_with_the_tray_note()
+        public void Many_existing_saves_do_not_block_a_new_one_and_it_still_closes_the_panel()
         {
             using var ws = new Workspace();
             using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
             var labels = new List<string>();
             store.ObserveLabels(label => labels.Add(label.Message));
 
-            for (var i = 1; i <= WordStore.SoftCap; i++)
+            for (var i = 1; i <= 20; i++)
             {
                 ws.Words.Save(new SavedWordRequest { Word = "word" + i, EntryKey = "1:1", Line = "Line " + i });
             }
@@ -555,12 +483,11 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
-            Assert.True(store.State.IsOpen);
-            Assert.NotNull(store.State.Card);
-            Assert.True(store.State.Card!.Saved);
-            Assert.Contains("recap tray", store.State.Card.SaveNote);
-            Assert.Equal(WordStore.StatusTray, ws.Words.Words.Single(w => w.Word == "squalor").Status);
-            Assert.Contains(labels, l => l.Contains("recap tray"));
+            Assert.False(store.State.IsOpen); // saved and closed like any other save
+            Assert.Equal(21, ws.Words.Count);
+            Assert.Equal(WordStore.StatusSaved, ws.Words.Words.Single(w => w.Word == "squalor").Status);
+            Assert.Contains(labels, l => l.StartsWith("Saved word \"squalor\"", StringComparison.Ordinal));
+            Assert.DoesNotContain(labels, l => l.Contains("session") || l.Contains("tray") || l.Contains("limit"));
         }
 
         [Fact]
@@ -688,27 +615,6 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Session_full_keeps_the_panel_open_without_marking_the_card_saved()
-        {
-            using var ws = new Workspace();
-            for (var i = 1; i <= WordStore.HardCap; i++)
-            {
-                ws.Words.Save(new SavedWordRequest { Word = "word" + i, EntryKey = "1:1", Line = "Line " + i });
-            }
-
-            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
-            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
-            store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
-            store.Dispatch(StudyIntent.SaveCard.Instance);
-
-            Assert.True(store.State.IsOpen);
-            Assert.NotNull(store.State.Card);
-            Assert.False(store.State.Card!.Saved);
-            Assert.Contains("Session limit", store.State.Card.SaveNote);
-            Assert.Equal(WordStore.HardCap, ws.Words.Count);
-        }
-
-        [Fact]
         public void A_duplicate_save_with_close_after_save_on_keeps_the_panel_open_and_flags_the_card_saved()
         {
             using var ws = new Workspace();
@@ -773,7 +679,7 @@ namespace DiscoStudy.Core.Tests
             string word = "squalor",
             string line = "The squalor here is unusual.",
             string entryKey = "12:34",
-            string status = WordStore.StatusLearning,
+            string status = WordStore.StatusSaved,
             string speaker = "Kim Kitsuragi",
             string gloss = "(noun) a state of extreme poverty",
             string meaning = "нищета",
@@ -864,21 +770,21 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Notes_cover_only_deck_rows_deduped_on_word_and_line_with_one_cloze_each()
+        public void Notes_cover_every_saved_row_deduped_on_word_and_line_with_one_cloze_each()
         {
             var rows = new[]
             {
                 Word(),
                 Word(word: "SQUALOR"), // same word + line: duplicate
                 Word(word: "unusual", gloss: "(adj) not common", meaning: string.Empty, rephrase: string.Empty, translation: string.Empty),
-                Word(word: "trayword", entryKey: "12:35", line: "A tray word here.", status: WordStore.StatusTray),
+                Word(word: "legacy_tray_word", entryKey: "12:35", line: "A tray word here.", status: "tray"),
                 Word(word: "elsewhere", entryKey: "13:1", line: "Squalor elsewhere."),
             };
 
             var notes = AnkiExporter.BuildNotes(rows);
 
-            Assert.Equal(3, notes.Count);
-            Assert.DoesNotContain(notes, n => n.Word == "trayword");
+            Assert.Equal(4, notes.Count);
+            Assert.Contains(notes, n => n.Word == "legacy_tray_word");
             Assert.Equal(1, notes.Count(n => n.Word.Equals("squalor", StringComparison.OrdinalIgnoreCase)));
             Assert.All(notes, n => Assert.Equal(1, CountOf(n.Front, "{{c1::")));
             Assert.All(notes, n => Assert.Contains("disco-study", n.Tags));

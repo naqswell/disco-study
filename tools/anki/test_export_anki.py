@@ -102,20 +102,21 @@ class FrontBackTagsTests(unittest.TestCase):
 
 
 class NotesTests(unittest.TestCase):
-    def test_only_learning_rows_deduped_on_word_and_line_with_one_cloze_each(self):
+    def test_every_saved_row_is_exported_deduped_on_word_and_line_with_one_cloze_each(self):
         rows = [
             word(),
             word(word="SQUALOR"),  # duplicate
             word(word="unusual", gloss="(adj) not common", meaning="", rephrase="", translation=""),
-            word(word="trayword", entryKey="12:35", line="A tray word here.", status="tray"),
-            word(word="droppedword", entryKey="12:36", line="A dropped word here.", status="dropped"),
+            word(word="legacy_tray_word", entryKey="12:35", line="A tray word here.", status="tray"),
+            word(word="legacy_dropped_word", entryKey="12:36", line="A dropped word here.", status="dropped"),
             word(word="elsewhere", entryKey="13:1", line="Squalor elsewhere."),
         ]
         notes = ex.build_notes(rows)
-        self.assertEqual(3, len(notes))
+        self.assertEqual(5, len(notes))
         self.assertEqual(1, len([n for n in notes if n["word"].lower() == "squalor"]))
-        self.assertNotIn("trayword", [n["word"] for n in notes])
-        self.assertNotIn("droppedword", [n["word"] for n in notes])
+        # Old files may carry learning/tray/other statuses from earlier builds: everything saved is exported.
+        self.assertIn("legacy_tray_word", [n["word"] for n in notes])
+        self.assertIn("legacy_dropped_word", [n["word"] for n in notes])
         self.assertTrue(all(n["front"].count("{{c1::") == 1 for n in notes))
         self.assertEqual("disco-study lang::russian", notes[0]["tags"])
         self.assertEqual("12:34", notes[0]["entryKey"])
@@ -228,10 +229,15 @@ class CliTests(unittest.TestCase):
                 json.dump({"words": {"a": 1}}, handle)
             self.assertEqual(1, self.run_main([wrong_shape])[0])
 
-            tray_only = os.path.join(folder, "tray.json")
-            with open(tray_only, "w", encoding="utf-8") as handle:
+            legacy = os.path.join(folder, "legacy.json")
+            with open(legacy, "w", encoding="utf-8") as handle:
                 json.dump({"words": [word(status="tray")]}, handle)
-            self.assertEqual(1, self.run_main([tray_only])[0])
+            self.assertEqual(0, self.run_main([legacy, "--out", out_dir])[0])
+
+            empty = os.path.join(folder, "empty.json")
+            with open(empty, "w", encoding="utf-8") as handle:
+                json.dump({"words": []}, handle)
+            self.assertEqual(1, self.run_main([empty])[0])
 
 
 if __name__ == "__main__":

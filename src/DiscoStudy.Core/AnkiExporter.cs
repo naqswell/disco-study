@@ -31,7 +31,7 @@ namespace DiscoStudy.Core
 
     /// <summary>
     /// Turns saved words into Anki sentence-cloze notes. Rules shared with tools/anki/export_anki.py
-    /// (keep the two in sync): one note per deck word ("learning" only, tray rows excluded), one
+    /// (keep the two in sync): one note per saved word (every row in words.json is exported), one
     /// cloze per note, no duplicates for word + line, original line kept verbatim except for the cloze.
     /// </summary>
     public static class AnkiExporter
@@ -40,7 +40,7 @@ namespace DiscoStudy.Core
         public const string ModelName = "DiscoStudy Sentence Cloze";
         public const string BaseTag = "disco-study";
 
-        /// <summary>Builds one note per deck word (tray rows are left for the recap), deduped on line + word.</summary>
+        /// <summary>Builds one note per saved word, deduped on line + word.</summary>
         public static IReadOnlyList<AnkiNote> BuildNotes(IEnumerable<SavedWord> words)
         {
             var notes = new List<AnkiNote>();
@@ -52,7 +52,7 @@ namespace DiscoStudy.Core
             var seen = new HashSet<string>(StringComparer.Ordinal);
             foreach (var word in words)
             {
-                if (word == null || word.Status != WordStore.StatusLearning || string.IsNullOrWhiteSpace(word.Word) || string.IsNullOrWhiteSpace(word.Line))
+                if (word == null || string.IsNullOrWhiteSpace(word.Word) || string.IsNullOrWhiteSpace(word.Line))
                 {
                     continue;
                 }

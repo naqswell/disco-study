@@ -8,9 +8,10 @@
 4. **Language packs** — `pack-builder` tool, first Wiktionary-based packs,
    target-language setting, LLM fallback.
 5. [done — word/phrase cards] **Saving + Anki export** — explicit `Save` chip / `Ctrl(Cmd)+S` on
-   the card, local `words.json` with line context and the answers shown, session caps (8 deck /
-   12 hard, recap tray, 20-minute session gap), `tools/anki/export_anki.py` builds an Anki
-   sentence-cloze `.apkg` (+ CSV). Sentence-card notes and the recap screen are later steps.
+   the card, local `words.json` with line context and the answers shown (no caps, trays or
+   learning statuses: the mod only mines cards), `tools/anki/export_anki.py` builds a portable
+   Anki sentence-cloze `.apkg` (+ CSV). Sentence-card notes are a later step; AnkiConnect is an
+   optional future setting.
 6. **Easy English generator** — per-user rewrite pack built from the user's own
    game install.
 7. **First public release** — install scripts and zips for Windows and macOS.

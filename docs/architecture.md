@@ -127,7 +127,7 @@ game shows dialogue line
        -> StudyStore: offline pack (WordNet definitions + Wiktionary EN->XX)
        -> StudyStore: LLM (meaning in context, rephrase, translation)  [cached by line+word]
   -> Dispatch(StudyIntent.SaveCard)  [Save chip on the card or Ctrl/Cmd+S; never on tap]
-       -> WordStore: words.json (dedupe line+word, session caps 8 soft / 12 hard, tray)
+       -> WordStore: words.json (dedupe line+word; no caps: every saved word is exported)
   -> tools/anki/export_anki.py words.json -> disco-study.apkg / disco-study.csv (Anki sentence cloze)
 ```
 
@@ -388,32 +388,31 @@ game shows dialogue line
   `BepInEx/plugins/DiscoStudy/words.json` (one small JSON file beside `cache/`; chosen over
   SQLite so the IL2CPP plugin has no native dependency on macOS or Windows and the Python
   exporter can read it directly). Row fields: `word`, `lemma`, `line`, `speaker`, `entryKey`
-  (`conversationId:entryId`), `gloss` (up to 2 WordNet senses shown, "(pos) gloss" per line),
+  (`conversationId:entryId`), `gloss` (up to 3 WordNet senses shown, "(pos) gloss" per line),
   `meaning` / `rephrase` / `translation` (AI fields if the AI block had answered; a keyless
-  `Translate` answer is kept as `translation`), `language`, `savedAtUtc`, `status` (`learning` |
-  `tray`). `SavedWordRequest.FromCard` builds the snapshot; `StudyFormat.SavedGloss` the gloss.
+  `Translate` answer is kept as `translation`), `language`, `savedAtUtc`, `status` (free-form
+  `saved`; legacy files may say `learning`/`tray`, kept verbatim and ignored by the exporter).
+  `SavedWordRequest.FromCard` builds the snapshot; `StudyFormat.SavedGloss` the gloss.
   Dedupe is `entryKey` + normalised word (`WordStore.NormalizeWord`: trimmed, length-preserving
   simple lowercase per char, same rule in the Python exporter): saving the same word in the
   same line again is `Duplicate` ("Already saved — not added again."), the same word in another
-  line is a new row. Session = a block of play; a 20-minute gap since the last save starts a new
-  one; a game restart inside the window continues the session (on load `WordStore` restores the
-  last save time and the deck / tray counts of the trailing block of saves). Saves 1–8 go to the
-  deck (`learning`); saves 9–12 go to the recap tray (`tray`, kept only if kept at the recap,
-  excluded from the Anki export); the 13th is refused (`SessionFull`, note on the card).
-  With `[Study] CloseAfterSave` (default true) a clean deck save hides the panel right away
-  (`PanelClosed`); tray / duplicate / full outcomes keep it open and show the note under the AI
-  header, and a save made while the AI reply is still loading also keeps it open: when
-  `LlmUpdated(Success)` lands for the saved card, `WordStore.UpdateAnswers` fills the row's
-  meaning / rephrase / translation. `StudyCard.Saved` / `SaveNote` carry that state and survive
-  every card update (`WithLlm`, `WithTranslation`, `WithHint`, …); reopening the card for a
-  saved word shows `✓ Saved` (looked up via `WordStore.Contains`). Only an empty status defaults
-  to `learning`; any other stored status is kept verbatim and never exported. `WordStore` writes
+  line is a new row. There are **no session caps, trays, schedules or learning statuses** in the
+  mod: it only mines cards (lookup + explicit Save) and every saved word is exported; how words
+  are learned is left to the reader (Anki deck options, scheduling, or anything else).
+  With `[Study] CloseAfterSave` (default true) a new save hides the panel right away
+  (`PanelClosed`); a duplicate keeps it open and shows the note under the AI header, and a save
+  made while the AI reply is still loading also keeps it open: when `LlmUpdated(Success)` lands
+  for the saved card, `WordStore.UpdateAnswers` fills the row's meaning / rephrase / translation.
+  `StudyCard.Saved` / `SaveNote` carry that state and survive every card update (`WithLlm`,
+  `WithTranslation`, `WithHint`, …); reopening the card for a saved word shows `✓ Saved` (looked
+  up via `WordStore.Contains`). An empty stored status defaults to `saved`; any legacy status is
+  kept verbatim and still exported. `WordStore` writes
   atomically (temp + replace), rolls back memory on any write failure and moves an unreadable
   file aside to a unique `words.json.corrupt-<time>-<rand>` (if that move fails, the next save
   copies the old bytes to such a backup before replacing it; a failed copy aborts the save).
   `AnkiExporter` (Core, mirrored by `tools/anki/export_anki.py`, pinned by Core tests and
   `tools/anki/test_export_anki.py`, cross-checked on a shared fixture) builds
-  one note per `learning` row, deduped on line + word: front = speaker + the original line with
+  one note per saved row, deduped on line + word: front = speaker + the original line with
   exactly one `{{c1::…}}` around the first whole-word, case-insensitive match (HTML-escaped;
   appended cloze fallback if the word is not in the line); back = meaning in the target
   language, else the WordNet gloss, then `Plain English` rephrase, then `Translation · <lang>`;

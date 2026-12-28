@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-28, after UI polish P1 increment)
+# Session brief — Disco Study (state at 2026-12-28, after mining-only simplification)
 
 ## What it is
 
@@ -9,6 +9,18 @@ strip + lookup cards. Public-repo intent: code MIT, dictionary packs CC BY-SA, n
 text / extracted dialogue / interop DLLs / caches. Target language configurable (not
 Russian-hardcoded). LLM = OpenAI-compatible endpoint + key in config (currently EMPTY → offline
 WordNet + keyless web translation only).
+
+## Product direction (2026-12-28, user)
+
+- The mod is a **lookup + Anki card-mining tool only**: in game the user translates / sees
+  definitions / grammar explanations and adds cards to Anki. **No learning management inside the
+  game** — no session caps, no recap tray, no triage/recap screen, no learning statuses/streaks.
+- Anki integration = **exportable deck file** (`disco-study.apkg`, portable, send/import when
+  needed); the user does not need to run an Anki server. AnkiConnect may be added later only as
+  an optional setting.
+- Implemented: `WordStore` has no caps/tray/sessions; every save goes straight to `words.json`;
+  `AnkiExporter` + `tools/anki/export_anki.py` export every saved row (legacy `tray`/other
+  statuses are exported too). Removed `SavedToTray`/`SessionFull`/soft+hard caps/session restore.
 
 ## Hard rules from the user
 
@@ -23,10 +35,10 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = UI polish P1 increment (clean
-  working tree after commit; earlier: gating/sentence cards `42886de`, Save + Anki `b1a69c8`,
-  handoff `cf286a8`).
-- Tests: 220 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = mining-only simplification (clean
+  working tree after commit; earlier: star chip `7b0941b`, UI polish `af3abba`, gating/sentence
+  cards `42886de`, Save + Anki `b1a69c8`, handoff `cf286a8`).
+- Tests: 217 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + 15 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -297,21 +309,24 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 
 ## Still open / next work
 
-1. **Save follow-ups**: sentence-card notes (`DiscoStudy Sentence` note type, soft 4 / hard 6 per
-   session, one key item clozed), recap screen (triage Keep/Drop/Knew-it promoting tray words to
-   `learning`, stats strip), Ignore/`known` status, optional AnkiConnect. Cmd+S on a real
-   keyboard; tray-save note live check (only Core-tested so far).
-2. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
+1. **Optional AnkiConnect setting** (only if wanted): config e.g. `[Anki] ConnectUrl` empty by
+   default = off; when set, a save also pushes the note to a local AnkiConnect server; failure
+   never blocks saving. Not required for the deck-file workflow.
+2. **Export convenience**: the Python exporter already writes a portable `disco-study.apkg` +
+   CSV; optional next step could be a double-click launcher or an in-game export action.
+3. **Sentence-card notes** (mining only): save a sentence card as one Anki note (`DiscoStudy
+   Sentence`, one key chunk clozed, speaker, gist, breakdown, translation) — no caps/trays.
+4. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
    collide when replies share a destination; LLM requests not wired to a per-lookup CTS (client
    honours token only); full transcript rebuild on every state change / scroll step (no pooling);
    `Explain grammar` from a word in a multi-sentence line opens sentence 0; cache Set is
-   delete-then-move (File.Replace/Move overwrite; netstandard2.1 lacks 3-arg File.Move?);
-   HttpClient / static canvas / generated sprites not disposed on rebuild; dead StudyFormat
-   helpers + tests only; `LlmExplanation` non-object JSON; SentenceSplitter digit-start "3. 5".
-3. **Learning-review roadmap**: 2-minute recap (Keep/Drop/Knew-it), Easy English `Q` generator,
-   paragraph (`P`) / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts.
-4. **Blocked on user**: real LLM API key (only mock tested live; sentence card LLM path verified
-   with mock), Windows build/test (`scripts/install-windows.ps1` missing), pushing repo to GitHub.
-5. Verify after any change: run tests, build Release, deploy via restart.sh or manual copy,
-   screenshot-verify in game, commit after each increment. Re-review with a subagent after big
-   increments (the user asked "dont forget to review").
+   delete-then-move; HttpClient / static canvas / generated sprites not disposed on rebuild; dead
+   StudyFormat helpers + tests only; `LlmExplanation` non-object JSON; SentenceSplitter
+   digit-start "3. 5".
+5. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
+   / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
+   triage / tray / caps are **dropped** by the product direction above.)
+6. **Blocked on user**: real LLM API key (only mock tested live), Windows build/test
+   (`scripts/install-windows.ps1` missing), pushing repo to GitHub.
+7. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
+   after each increment. Re-review with a subagent after big increments.

@@ -1,6 +1,6 @@
 # Disco Study — learning process design
 
-Status: proposal, Dec 2026; the word ladder (gated rungs 1–4, attempt line, name skip, level guide, counted translations with advice) and the sentence card (eligibility, reply-first `Explain sentence`, `{text, plain}` chunks, gated gist → notice → translation) are implemented as described in `docs/architecture.md`; the 2-minute recap/triage, `known`/`ignored` statuses and Easy English pack are not built yet. Scope: how the in-game panel should run study, mapped to existing code. Sources at the end.
+Status: proposal, Dec 2026; the word ladder (gated rungs 1–4, attempt line, name skip, level guide, counted translations with advice) and the sentence card (eligibility, reply-first sentence cards, `{text, plain}` chunks, gated gist → notice → translation) are implemented as described in `docs/architecture.md`; the Easy English pack is not built yet. **Product direction (2026-12-28): the mod does not manage learning** — no session caps, recap tray, triage/recap screen or learning statuses; the user looks things up and adds cards to Anki, and decides how to study them outside the game. The cap/recap sections below are kept as background, not as planned work. Sources at the end.
 
 ## Summary (read this first)
 

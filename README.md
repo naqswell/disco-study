@@ -34,11 +34,13 @@ word definitions, plain-English rephrasing and translation into your language.
 - **Your language** — the explanation language defaults to the game's own
   secondary language and can be changed; offline dictionary packs come from
   Wiktionary extracts (any language), with an LLM fallback for the rest.
-- **Review** — an explicit `Save` on the word/phrase card writes the word, its
-  original line and the answers shown to a local word list (`words.json`;
-  capped at 8 deck cards per session, 12 with the recap tray); looked-up words
-  are never saved by tapping. `tools/anki/export_anki.py` turns the saved words
-  into an Anki sentence-cloze `.apkg` (and CSV).
+- **Review outside the game** — an explicit `Save` on the word/phrase card adds
+  the word, its original line and the answers shown to a local saved-word list
+  (`words.json`); looked-up words are never saved by tapping. There are no caps,
+  trays or learning statuses in the game: `tools/anki/export_anki.py` turns every
+  saved word into an Anki sentence-cloze `.apkg` (and CSV), a self-contained deck
+  file you can send or import whenever you want — no Anki server needed. How you
+  study the cards is up to you (Anki deck options, scheduling, etc.).
 - **Easy English pack** — optional local generator that rewrites dialogue into
   simpler English; toggle it in game with the built-in `Q` language switch.
 
@@ -109,10 +111,12 @@ python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
 # -> disco-study.csv   (plain CSV fallback)
 ```
 
-One note per saved word: front = speaker + the line with the word clozed; back =
-meaning in your language (or the WordNet gloss), plain-English rephrase, translation.
-Recap-tray words (saves 9–12 of a session) stay out of the deck. Set
-`[Study] CloseAfterSave = false` in the plugin config to keep the panel open after saving.
+One note per saved word (every saved row is exported, deduped on word + line):
+front = speaker + the line with the word clozed; back = meaning in your language
+(or the WordNet gloss), plain-English rephrase, translation. Re-running the export
+after more saves only adds new notes — existing cards keep their review history.
+Set `[Study] CloseAfterSave = false` in the plugin config to keep the panel open
+after saving.
 
 See [docs/architecture.md](docs/architecture.md),
 [docs/decisions.md](docs/decisions.md) and [docs/roadmap.md](docs/roadmap.md).

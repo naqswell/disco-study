@@ -10,8 +10,10 @@ Tools:
 - `anki/export_anki.py` — turns the plugin's saved words (`words.json`) into an
   Anki sentence-cloze deck: `disco-study.apkg` (note type "DiscoStudy Sentence
   Cloze", deck "Disco Study") and a plain `disco-study.csv` fallback. One cloze
-  per note (the saved word in its original line), one note per deck word, no
-  duplicates for word + line; recap-tray words are left out. Stdlib only.
+  per note (the saved word in its original line), one note per saved word, no
+  duplicates for word + line. Every saved row is exported (no status filtering).
+  The .apkg is a self-contained deck file: send or import it when you need it —
+  no Anki server required. Stdlib only.
 
   ```sh
   python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>

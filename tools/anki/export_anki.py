@@ -9,10 +9,13 @@ WORDS_JSON defaults to the plugin's words.json in the Disco Elysium Steam instal
     disco-study.apkg   double-click to import into Anki (note type "DiscoStudy Sentence Cloze")
     disco-study.csv    plain CSV fallback (columns: Text, Back Extra, Tags)
 
-One note per saved word in the deck ("learning" status; recap-tray rows and any
-other status are left out), one cloze per note, no duplicates for word + line.
+One note per saved word (every row in words.json is exported; the mod keeps no
+learning status, caps or trays), one cloze per note, no duplicates for word + line.
 The cloze/back rules mirror src/DiscoStudy.Core/AnkiExporter.cs - keep the two in
 sync (tools/anki/test_export_anki.py pins this side, Core tests pin the C# side).
+
+The exported .apkg is a self-contained deck file: send it or import it into Anki
+whenever you like (re-importing adds only new notes). No Anki server needed.
 """
 
 import argparse
@@ -30,7 +33,6 @@ import zipfile
 DECK_NAME = "Disco Study"
 MODEL_NAME = "DiscoStudy Sentence Cloze"
 BASE_TAG = "disco-study"
-STATUS_LEARNING = "learning"
 
 # Fixed ids so re-imports map to the same note type and deck instead of duplicating them.
 MODEL_ID = 1798761600001
@@ -226,8 +228,6 @@ def build_notes(words):
     for word in words:
         if not isinstance(word, dict):
             continue
-        if as_text(word.get("status")) != STATUS_LEARNING:
-            continue
         text = as_text(word.get("word"))
         line = as_text(word.get("line"))
         if not text or not line:
@@ -412,7 +412,7 @@ def main(argv=None):
         print("Could not read %s: %s" % (path, error), file=sys.stderr)
         return 1
     if not notes:
-        print("No saved deck words to export (tray words are left for the recap).", file=sys.stderr)
+        print("No saved words to export.", file=sys.stderr)
         return 1
 
     out_dir = args.out or os.path.dirname(os.path.abspath(path))

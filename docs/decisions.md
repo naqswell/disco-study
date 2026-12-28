@@ -21,8 +21,16 @@ Agreed decisions for the project (from planning rounds).
    — the IL2CPP plugin stays free of native libraries on macOS and Windows, and
    `tools/anki/export_anki.py` (Python stdlib) reads it directly to build the
    sentence-cloze `.apkg`. Explicit Save only (card `Save` chip or `Ctrl/Cmd+S`;
-   tapping never saves); dedupe per line + word; session caps 8 deck / 12 hard with
-   a recap tray; `CloseAfterSave` on by default; sentence-card notes come later.
+   tapping never saves); dedupe per line + word; `CloseAfterSave` on by default;
+   sentence-card notes come later.
+   *Updated 2026-12-28 (product direction):* **the mod does not manage learning** —
+   in game the user can only look things up (definitions, translation, grammar
+   explanations) and add cards to Anki. Removed the session caps (8/12), recap
+   tray and learning statuses: every saved word goes straight to the word list
+   and the export; how to learn is the user's choice (e.g. Anki deck options).
+   The export is a portable deck file (`disco-study.apkg`) the user can send or
+   import whenever needed — no Anki server required; AnkiConnect may come later
+   as an optional setting only.
 6. **"Easy English" pack** — parallel project; rewrite pack loaded as a
    substitute language, toggled with the game's Q key.
 7. **One repo, three build targets** — shared C# plugin source compiled per

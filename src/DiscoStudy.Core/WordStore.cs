@@ -45,8 +45,11 @@ namespace DiscoStudy.Core
         /// <summary>UTC timestamp, ISO-8601 ("2026-12-28T10:15:00Z").</summary>
         public string SavedAtUtc { get; set; } = string.Empty;
 
-        /// <summary>"learning" (in the deck) or "tray" (saved after the soft cap; kept only at recap).</summary>
-        public string Status { get; set; } = WordStore.StatusLearning;
+        /// <summary>
+        /// Free-form label kept for forward compatibility ("saved" for new rows; old files may say
+        /// "learning"/"tray"). The mod does not manage learning and the exporter exports every row.
+        /// </summary>
+        public string Status { get; set; } = WordStore.StatusSaved;
     }
 
     /// <summary>Everything the view sends when the reader explicitly saves the open word/phrase card.</summary>
@@ -75,7 +78,9 @@ namespace DiscoStudy.Core
         /// <summary>
         /// Snapshots whatever answers the card is showing right now: the WordNet gloss, and the AI
         /// meaning / rephrase / translation when the AI block has answered. A keyless translation
-        /// requested with the chip is kept too when the AI did not provide one.
+        /// requested with the chip is kept too when the AI did not provide one. Only what the
+        /// reader actually revealed is included: rung 2 adds the plain-English rephrase, rung 3
+        /// the meaning in the target language, rung 4 the translation.
         /// </summary>
         public static SavedWordRequest FromCard(StudyCard card, string language)
         {
@@ -84,9 +89,6 @@ namespace DiscoStudy.Core
                 throw new ArgumentNullException(nameof(card));
             }
 
-            // Only what the reader actually revealed is saved: rung 2 adds the plain-English
-            // rephrase, rung 3 the meaning in the target language, rung 4 the translation. An
-            // attached but hidden cached answer never ends up on the Anki back by accident.
             var meaning = string.Empty;
             var rephrase = string.Empty;
             var translation = string.Empty;
@@ -133,65 +135,50 @@ namespace DiscoStudy.Core
 
     public enum SaveOutcome
     {
-        /// <summary>Saved into the deck (within the soft cap).</summary>
+        /// <summary>A new row was added to the saved word list.</summary>
         Saved,
-
-        /// <summary>Past the soft cap: saved to the recap tray, not in the deck yet.</summary>
-        SavedToTray,
 
         /// <summary>This word in this line was already saved; nothing was added.</summary>
         Duplicate,
-
-        /// <summary>The hard session cap is reached; nothing was added.</summary>
-        SessionFull,
     }
 
     public sealed class SaveResult
     {
-        public SaveResult(SaveOutcome outcome, SavedWord? word, int sessionDeckCount, int sessionTrayCount, string note)
+        public SaveResult(SaveOutcome outcome, SavedWord? word, int totalCount, string note)
         {
             Outcome = outcome;
             Word = word;
-            SessionDeckCount = sessionDeckCount;
-            SessionTrayCount = sessionTrayCount;
+            TotalCount = totalCount;
             Note = note ?? string.Empty;
         }
 
         public SaveOutcome Outcome { get; }
 
-        /// <summary>The new or existing row; null when the session cap refused the save.</summary>
+        /// <summary>The new or existing row.</summary>
         public SavedWord? Word { get; }
 
-        public int SessionDeckCount { get; }
-
-        public int SessionTrayCount { get; }
-
-        public int SessionTotalCount => SessionDeckCount + SessionTrayCount;
+        /// <summary>Number of saved words after this save attempt.</summary>
+        public int TotalCount { get; }
 
         /// <summary>Short line shown on the card after the save attempt.</summary>
         public string Note { get; }
 
-        public bool Added => Outcome == SaveOutcome.Saved || Outcome == SaveOutcome.SavedToTray;
+        public bool Added => Outcome == SaveOutcome.Saved;
     }
 
     /// <summary>
-    /// The local word list: saved words with their line context and the answers shown at save time.
-    /// One small JSON file beside the caches. No native dependencies (works in the IL2CPP plugin on
-    /// macOS and Windows alike), human-readable, and easy for the Python Anki exporter to read.
+    /// The local saved-word list: words/phrases the reader explicitly added with Save, with their
+    /// line context and the answers shown at save time. One small JSON file beside the caches. No
+    /// native dependencies (works in the IL2CPP plugin on macOS and Windows alike), human-readable,
+    /// and easy for the Anki exporter to read.
     ///
-    /// A "session" is a block of play: a gap of <see cref="SessionGap"/> without a save starts a
-    /// new one. The first <see cref="SoftCap"/> saves of a session go to the deck ("learning");
-    /// the next ones up to <see cref="HardCap"/> go to the recap tray ("tray"); after that saves
-    /// are refused for the rest of the session. Tapping a word never writes here.
+    /// The mod only mines cards: there are no session caps, trays or learning statuses here. How
+    /// the words are learned is up to the reader (Anki deck options, scheduling, or whatever they
+    /// like). Tapping a word never writes to this list; only an explicit Save does.
     /// </summary>
     public sealed class WordStore
     {
-        public const int SoftCap = 8;
-        public const int HardCap = 12;
-        public const string StatusLearning = "learning";
-        public const string StatusTray = "tray";
-
-        private static readonly TimeSpan SessionGap = TimeSpan.FromMinutes(20);
+        public const string StatusSaved = "saved";
 
         private static readonly JsonSerializerOptions JsonOptions = new JsonSerializerOptions
         {
@@ -204,16 +191,12 @@ namespace DiscoStudy.Core
         };
 
         private readonly string _path;
-        private readonly Func<DateTime> _utcNow;
         private readonly object _gate = new object();
         private readonly List<SavedWord> _words = new List<SavedWord>();
         private int _nextId = 1;
-        private DateTime? _lastSaveUtc;
-        private int _sessionDeck;
-        private int _sessionTray;
         private bool _unreadableOnDisk;
 
-        public WordStore(string path, Func<DateTime>? utcNow = null)
+        public WordStore(string path)
         {
             if (string.IsNullOrEmpty(path))
             {
@@ -221,7 +204,6 @@ namespace DiscoStudy.Core
             }
 
             _path = path;
-            _utcNow = utcNow ?? (() => DateTime.UtcNow);
             Load();
         }
 
@@ -253,18 +235,6 @@ namespace DiscoStudy.Core
             }
         }
 
-        /// <summary>Rows saved into the deck ("learning") so far.</summary>
-        public int DeckCount
-        {
-            get
-            {
-                lock (_gate)
-                {
-                    return _words.Count(w => w.Status == StatusLearning);
-                }
-            }
-        }
-
         /// <summary>True when this word (normalised, case-insensitive) was already saved from this line.</summary>
         public bool Contains(string entryKey, string word)
         {
@@ -276,8 +246,8 @@ namespace DiscoStudy.Core
 
         /// <summary>
         /// Explicit save. Dedupes on line + word (so the same word tapped twice, or in the same line
-        /// after reopening the panel, never creates a second row), applies the session caps and
-        /// persists immediately.
+        /// after reopening the panel, never creates a second row), persists immediately and has no
+        /// per-session limit: every saved word is meant for the Anki export.
         /// </summary>
         public SaveResult Save(SavedWordRequest request)
         {
@@ -301,38 +271,8 @@ namespace DiscoStudy.Core
                     return new SaveResult(
                         SaveOutcome.Duplicate,
                         existing,
-                        _sessionDeck,
-                        _sessionTray,
+                        _words.Count,
                         "Already saved — not added again.");
-                }
-
-                var now = _utcNow().ToUniversalTime();
-                var previousLast = _lastSaveUtc;
-                var previousDeck = _sessionDeck;
-                var previousTray = _sessionTray;
-                BeginSessionIfIdle(now);
-
-                string status;
-                if (_sessionDeck < SoftCap)
-                {
-                    status = StatusLearning;
-                    _sessionDeck++;
-                }
-                else if (_sessionDeck + _sessionTray < HardCap)
-                {
-                    status = StatusTray;
-                    _sessionTray++;
-                }
-                else
-                {
-                    _sessionDeck = previousDeck;
-                    _sessionTray = previousTray;
-                    return new SaveResult(
-                        SaveOutcome.SessionFull,
-                        null,
-                        _sessionDeck,
-                        _sessionTray,
-                        "Session limit reached (" + HardCap + " saved). Review the recap before saving more.");
                 }
 
                 var row = new SavedWord
@@ -348,12 +288,11 @@ namespace DiscoStudy.Core
                     Rephrase = (request.Rephrase ?? string.Empty).Trim(),
                     Translation = (request.Translation ?? string.Empty).Trim(),
                     Language = (request.Language ?? string.Empty).Trim(),
-                    SavedAtUtc = now.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
-                    Status = status,
+                    SavedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                    Status = StatusSaved,
                 };
                 _words.Add(row);
                 _nextId++;
-                _lastSaveUtc = now;
                 try
                 {
                     PersistLocked();
@@ -363,29 +302,10 @@ namespace DiscoStudy.Core
                     // Roll back on any failure so memory always matches what is on disk.
                     _words.Remove(row);
                     _nextId--;
-                    _lastSaveUtc = previousLast;
-                    _sessionDeck = previousDeck;
-                    _sessionTray = previousTray;
                     throw;
                 }
 
-                if (status == StatusLearning)
-                {
-                    return new SaveResult(
-                        SaveOutcome.Saved,
-                        row,
-                        _sessionDeck,
-                        _sessionTray,
-                        "Saved ✓ " + _sessionDeck + " / " + SoftCap + " this session");
-                }
-
-                return new SaveResult(
-                    SaveOutcome.SavedToTray,
-                    row,
-                    _sessionDeck,
-                    _sessionTray,
-                    "Saved to the recap tray (" + (_sessionDeck + _sessionTray) + " / " + HardCap + " this session). " +
-                    "Tray words count only if you keep them at the recap.");
+                return new SaveResult(SaveOutcome.Saved, row, _words.Count, "Saved ✓");
             }
         }
 
@@ -447,15 +367,6 @@ namespace DiscoStudy.Core
                 }
 
                 return true;
-            }
-        }
-
-        private void BeginSessionIfIdle(DateTime now)
-        {
-            if (_lastSaveUtc == null || now - _lastSaveUtc.Value > SessionGap || now < _lastSaveUtc.Value)
-            {
-                _sessionDeck = 0;
-                _sessionTray = 0;
             }
         }
 
@@ -527,9 +438,15 @@ namespace DiscoStudy.Core
                     }
 
                     row.Word = row.Word.Trim();
-                    // Only a missing status defaults to the deck; unknown values (e.g. a future
-                    // "known"/"dropped") are kept verbatim and never exported by AnkiExporter.
-                    row.Status = string.IsNullOrWhiteSpace(row.Status) ? StatusLearning : row.Status.Trim();
+                    if (string.IsNullOrWhiteSpace(row.Status))
+                    {
+                        row.Status = StatusSaved;
+                    }
+                    else
+                    {
+                        row.Status = row.Status.Trim();
+                    }
+
                     if (row.Id <= 0 || _words.Any(w => w.Id == row.Id))
                     {
                         row.Id = _nextId;
@@ -541,8 +458,6 @@ namespace DiscoStudy.Core
                         _nextId = row.Id + 1;
                     }
                 }
-
-                RestoreSessionLocked();
             }
             catch (Exception e) when (e is IOException || e is JsonException || e is UnauthorizedAccessException || e is NotSupportedException)
             {
@@ -559,52 +474,6 @@ namespace DiscoStudy.Core
                     // Could not move it aside: PersistLocked backs the old bytes up before saving.
                     _unreadableOnDisk = true;
                 }
-            }
-        }
-
-        /// <summary>
-        /// A game restart inside the same 20-minute window continues the current session: restores
-        /// the last-save time and the deck / tray counts of the trailing block of saves that are no
-        /// more than <see cref="SessionGap"/> apart.
-        /// </summary>
-        private void RestoreSessionLocked()
-        {
-            var now = _utcNow().ToUniversalTime();
-            DateTime? newest = null;
-            var deck = 0;
-            var tray = 0;
-            for (var i = _words.Count - 1; i >= 0; i--)
-            {
-                if (!DateTime.TryParse(
-                        _words[i].SavedAtUtc,
-                        CultureInfo.InvariantCulture,
-                        DateTimeStyles.AdjustToUniversal | DateTimeStyles.AssumeUniversal,
-                        out var savedUtc))
-                {
-                    break;
-                }
-
-                if (newest != null && newest.Value - savedUtc > SessionGap)
-                {
-                    break;
-                }
-
-                newest = savedUtc;
-                if (_words[i].Status == StatusTray)
-                {
-                    tray++;
-                }
-                else if (_words[i].Status == StatusLearning)
-                {
-                    deck++;
-                }
-            }
-
-            if (newest != null && now - newest.Value <= SessionGap)
-            {
-                _lastSaveUtc = newest;
-                _sessionDeck = deck;
-                _sessionTray = tray;
             }
         }
 

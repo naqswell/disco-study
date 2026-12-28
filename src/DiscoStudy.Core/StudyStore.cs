@@ -61,7 +61,7 @@ namespace DiscoStudy.Core
         /// <summary>Local saved-word list (null when it could not be opened: saving is then unavailable).</summary>
         public WordStore? SavedWords { get; }
 
-        /// <summary>Hide the panel right after a word is saved into the deck (tray saves keep it open).</summary>
+        /// <summary>Hide the panel right after a word is saved to the word list.</summary>
         public bool CloseAfterSave { get; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
@@ -164,8 +164,8 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
-        /// The Save chip / Ctrl(Cmd)+S was used on the open word or phrase card: write it to the
-        /// local word list (deduped, session-capped). Tapping a word never saves by itself.
+        /// The Save chip / Ctrl(Cmd)+S was used on the open word or phrase card: add it to the
+        /// local saved-word list (deduped; no cap). Tapping a word never saves by itself.
         /// </summary>
         public sealed class SaveCard : StudyIntent
         {
@@ -1013,9 +1013,9 @@ namespace DiscoStudy.Core
 
         /// <summary>
         /// Explicit Save on the open word/phrase card: snapshots what the card shows right now into
-        /// the local word list. Nothing is written by tapping a word or opening a card. A clean save
-        /// into the deck closes the panel when CloseAfterSave is on; tray / duplicate / limit
-        /// outcomes keep it open and show the note under the card header.
+        /// the local saved-word list. Nothing is written by tapping a word or opening a card. A new
+        /// save closes the panel when CloseAfterSave is on; an already-saved word keeps it open and
+        /// shows the note under the card header.
         /// </summary>
         private void ExecuteSaveCard(IStoreContext<StudyState, StudyAction, StudyLabel> context)
         {
@@ -1054,7 +1054,7 @@ namespace DiscoStudy.Core
             {
                 case SaveOutcome.Saved:
                     context.Publish(new StudyLabel(
-                        $"Saved word \"{card.Word}\" from {card.Line.Key} into the deck ({result.SessionDeckCount}/{WordStore.SoftCap} this session): \"{StudyFormat.Clip(card.Line.Text, 60)}\""));
+                        $"Saved word \"{card.Word}\" from {card.Line.Key} to the word list (#{result.TotalCount}): \"{StudyFormat.Clip(card.Line.Text, 60)}\""));
                     // Keep the panel open while the AI reply is still loading: its arrival fills
                     // the row's answers (see ExecuteAction), so closing now would strand a gloss-only row.
                     if (_dependencies.CloseAfterSave && !waitingForAi)
@@ -1065,17 +1065,8 @@ namespace DiscoStudy.Core
 
                     break;
 
-                case SaveOutcome.SavedToTray:
-                    context.Publish(new StudyLabel(
-                        $"Saved word \"{card.Word}\" from {card.Line.Key} to the recap tray ({result.SessionTotalCount}/{WordStore.HardCap} this session)"));
-                    break;
-
                 case SaveOutcome.Duplicate:
                     context.Publish(new StudyLabel($"Already saved: \"{card.Word}\" in {card.Line.Key}"));
-                    break;
-
-                case SaveOutcome.SessionFull:
-                    context.Publish(new StudyLabel($"Session limit reached ({WordStore.HardCap}): \"{card.Word}\" was not saved"));
                     break;
             }
         }
