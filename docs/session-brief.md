@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-28, after Apple Intelligence default + sentence-card Anki notes)
+# Session brief — Disco Study (state at 2026-12-28, wrapped up after simple-English sentence cards, on-demand translation and menu auto-hide)
 
 ## What it is
 
@@ -7,8 +7,12 @@ patched BepInEx 6 IL2CPP loader; Windows target not yet tested). Runtime panel s
 game's own dialogue log on the left strip + a HUD book button that merges into the game's HUD
 strip + lookup cards. Public-repo intent: code MIT, dictionary packs CC BY-SA, never commit game
 text / extracted dialogue / interop DLLs / caches. Target language configurable (not
-Russian-hardcoded). LLM = OpenAI-compatible endpoint + key in config (currently EMPTY → offline
-WordNet + keyless web translation only).
+Russian-hardcoded). LLM = **Apple Intelligence on-device by default on supported Macs**
+(`Llm.Provider = auto`, macOS 26+, `DiscoStudyAppleAI` helper; live-verified on this M4 Mac), else
+an OpenAI-compatible endpoint with a config key, else offline WordNet + keyless web translation.
+`[Study] TargetLanguage = Russian` on this machine — only the translation and word-card
+`word_meaning` are in the target language; sentence-card explanation (gist/breakdown/notice/
+grammar/tone) is simple English at `LearnerLevel`.
 
 ## Product direction (2026-12-28, user)
 
@@ -35,30 +39,34 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = prompt v5 simple-English
-  sentence explanation + translation button (prompt v5; sentence GIST/BREAKDOWN/NOTICE/GRAMMAR/
-  TONE in simple English, TRANSLATION only after the Translate chip; panel auto-hides on game
-  menu/other bottom HUD view; earlier: `191160c` sentence-card redesign, `f8471ee` Apple
-  Intelligence default, `be189e8` sentence-card Anki notes, `6acf9b9` MVI review fixes,
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
+  `https://github.com/naqswell/disco-study` (public; `main`), latest commit **`8577909`** —
+  prompt v5 simple-English sentence explanation + on-demand translation button + panel auto-hide
+  on game menus / other bottom HUD views. Earlier commits: `191160c` sentence-card redesign
+  (speaker/reply entry, no star, full English at once), `f8471ee` Apple Intelligence default,
+  `be189e8` sentence-card Anki notes (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes,
   `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only
-  simplification); tests unchanged 246 Core + 20 Python.
-- Tests: 246 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
-  + 20 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
+  simplification.
+- Tests: **246 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+  + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
 - Deployed to `<game>/BepInEx/plugins/DiscoStudy/` (DiscoStudy.Plugin.dll + DiscoStudy.Core.dll +
   DiscoStudyAppleAI + data/wordnet-en.tsv). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
-  `DiscoStudyAppleAI` is built by `scripts/build-apple-ai.sh` (arm64, min macOS 26.0);
-  `install-macos.sh` copies a prebuilt helper or builds it with `swiftc`.
+  `DiscoStudyAppleAI` is built by `scripts/build-apple-ai.sh` (swiftc, arm64, min macOS 26.0);
+  `install-macos.sh` copies a prebuilt helper or builds it.
 - Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Provider auto (resolves to
-  `apple-intelligence` on this M4 Mac: probe logs `Apple Intelligence available: apple-intelligence`),
-  llm=apple-intelligence; ApiKey empty; BaseUrl https://api.openai.com/v1, Model gpt-4o-mini,
-  Hotkey H, Docked true, TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true.
-- Game is running with Apple Intelligence live-verified in dialogue: clicked a reply word (Tell),
-  clicked `✦ Show me more`, log showed `Rung 2: asking the LLM` then `LLM card shown` with an
-  on-device answer (no cloud key). The Python helper crash dialog seen during that test was the
-  earlier ctypes helper, dismissed with Ignore. Test saves were not created; `words.json` stays empty.
-- Nothing pushed to GitHub yet.
+  `apple-intelligence` on this M4 Mac), ApiKey empty, BaseUrl https://api.openai.com/v1, Model
+  gpt-4o-mini, Hotkey H, Docked true, TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true.
+- **Game is closed** (wrapped up for the day). Last live-verified before closing: Apple
+  Intelligence default + on-device word reveal; sentence card opening from reply number/speaker
+  with English explanation; white reply numbers/dashes; scroll step matching original log; panel
+  auto-hides when journal/other bottom HUD view or game menu opens. Final prompt-v5/translate-button
+  build is Core-tested and the latest DLL/helper are deployed, so next session start live-verifies
+  the English sentence card + Translate chip in a fresh dialogue.
+- Test saves were not created; `words.json` stays empty in the game folder. The temporary
+  `cache/` and `sentence-cache/` in the game folder contain old-version answers (ignored by the
+  v5 cache keys; safe to delete before live verification).
 
 ## What the UI does now
 
@@ -146,7 +154,7 @@ Transcript, Follow, CardHeld, Unseen, CardAnchorSeq), `StudyReducer.cs` (pure; C
 Options instance when unchanged and clears Notice on a new line; CardShown cardHeld = state.Follow
 and CardAnchorSeq = request anchor only; CardRevealed; TranslationUpdated sets final RevealDepth;
 TranslationStreak kept across close/open, reset when an untranslated card is replaced/dismissed),
-`StudyPrompts.cs` (Version "4", NormalizeLevel/LevelGuide/IsSimpleLevel, System/SystemSentence
+`StudyPrompts.cs` (Version "5", NormalizeLevel/LevelGuide/IsSimpleLevel, System/SystemSentence
 with replyOption + context, User/UserSentence), `OpenAiCompatibleClient.cs` (CompleteAsync with
 max_tokens 400/560; cancellation rethrow), `FreeWebTranslator.cs` (ITranslator, keyless; endpoint
 client=dict-chrome-ex; en shortcut; cancellation), `ExplanationCache.cs` / `SentenceCache.cs`
@@ -354,8 +362,13 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
    / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
    triage / tray / caps are **dropped** by the product direction above.)
-5. **Blocked on user**: cloud LLM API key not live-tested (Apple Intelligence is live-tested;
+5. **Decide translation scope:** currently every sentence card has the `Translate to <language>`
+   button; to translate your own reply, open its card (reply number/word) and press Translate;
+   Kim/NPC cards stay simple English unless Translate is pressed. User asked how to translate
+   their answers but not Kim's questions — offer/implement a `TranslateOnlyReplies` setting if
+   wanted (hide/disable translation on NPC cards). Not implemented yet.
+6. **Blocked on user**: cloud LLM API key not live-tested (Apple Intelligence is live-tested;
    OpenAI-compatible path remains mock-tested), Windows build/test (`scripts/install-windows.ps1`
-   missing), pushing repo to GitHub.
-6. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
+   missing). Repo is now published on GitHub (`naqswell/disco-study`).
+7. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
    after each increment. Re-review with a subagent after big increments.
