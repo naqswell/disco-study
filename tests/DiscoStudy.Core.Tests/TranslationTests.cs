@@ -241,10 +241,10 @@ namespace DiscoStudy.Core.Tests
 
             store.Dispatch(StudyIntent.ExplainGrammarTapped.Instance);
 
-            // The sentence card opens complete and starts the one LLM call immediately.
+            // The sentence card opens with simple-English help and starts the one LLM call immediately.
             Assert.Equal(StudyCardScope.Sentence, store.State.Card!.Scope);
             Assert.Equal("\"What do you want to know?\"", store.State.Card!.Sentence);
-            Assert.Equal(3, store.State.Card.RevealDepth);
+            Assert.Equal(2, store.State.Card.RevealDepth);
             Assert.Equal(1, explainer.SentenceCalls);
         }
 

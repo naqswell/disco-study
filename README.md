@@ -27,11 +27,12 @@ word definitions, plain-English rephrasing and translation into your language.
   last the translation (each one click; the first reveal is the only AI call).
   Names and made-up words are skipped with no call.
 - **Sentence card** — click a speaker name in the log (e.g. `KIM KITSURAGI`) or a
-  reply option's number (`1.`, …): the whole explanation opens at once — gist,
-  verbatim chunk breakdown, what to notice / grammar / tone, and translation —
-  with one LLM call (or instantly from cache). The sentence card also has a `Save`
-  chip (or `Ctrl/Cmd+S`) that mines the sentence into the Anki deck with its key
-  chunk clozed. Too-short lines and short skill-voice lines are refused with a
+  reply option's number (`1.`, …): the explanation opens at once in simple
+  English — gist, verbatim chunk breakdown, what to notice, grammar and tone —
+  with one LLM call (or instantly from cache). A `Translate to <language>` button
+  reveals the translation only when you press it. The sentence card also has a
+  `Save` chip (or `Ctrl/Cmd+S`) that mines the sentence into the Anki deck with its
+  key chunk clozed. Too-short lines and short skill-voice lines are refused with a
   notice on the top row; `S` remains a shortcut for the newest/focused line.
 - **Your language** — the explanation language defaults to the game's own
   secondary language and can be changed; offline dictionary packs come from

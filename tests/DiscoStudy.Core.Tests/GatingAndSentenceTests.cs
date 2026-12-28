@@ -56,6 +56,8 @@ namespace DiscoStudy.Core.Tests
             Assert.Contains("\"plain\"", system);
             Assert.Contains("copied exactly", system);
             Assert.Contains("Do not reveal or guess plot", system);
+            Assert.Contains("Explain everything in simple English", system);
+            Assert.Contains("Only the translation field is in Russian", system);
 
             var withoutContext = StudyPrompts.UserSentence("Russian", "B1", "Kim", "The squalor here is unusual.");
             var withContext = StudyPrompts.UserSentence("Russian", "B1", "Kim", "The children look happy today.", "\"The squalor here is unusual.");
@@ -440,7 +442,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Sentence_cards_show_the_translation_immediately_and_do_not_count_toward_the_word_streak()
+        public void Sentence_cards_show_simple_english_at_once_and_reveal_the_translation_only_on_the_translate_button()
         {
             using var env = new Env();
             var store = env.Store;
@@ -457,9 +459,15 @@ namespace DiscoStudy.Core.Tests
             {
                 store.Dispatch(new StudyIntent.SentenceRequested(line));
                 var card = store.State.Card!;
-                Assert.Equal(3, card.RevealDepth);
+                Assert.Equal(2, card.RevealDepth);
                 Assert.True(card.SentenceStatus == LlmStatus.Success || card.SentenceStatus == LlmStatus.Cached);
-                Assert.True(card.TranslationRevealed);
+                Assert.False(card.TranslationRevealed); // translation waits for the button
+                Assert.False(store.State.ShowTranslationAdvice);
+                Assert.Equal(0, store.State.TranslationStreak);
+
+                store.Dispatch(StudyIntent.RevealNext.Instance); // Translate button
+                Assert.Equal(3, store.State.Card!.RevealDepth);
+                Assert.True(store.State.Card.TranslationRevealed);
                 Assert.False(store.State.ShowTranslationAdvice);
                 Assert.Equal(0, store.State.TranslationStreak); // sentence cards never count toward word-card advice
                 store.Dispatch(StudyIntent.DismissCard.Instance);
@@ -478,7 +486,7 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             Assert.Equal(LlmStatus.NotConfigured, store.State.Card!.SentenceStatus);
-            Assert.Equal(3, store.State.Card.RevealDepth);
+            Assert.Equal(2, store.State.Card.RevealDepth);
 
             store.Dispatch(StudyIntent.TranslateTapped.Instance);
             await WaitUntilAsync(() => store.State.Card?.TranslationStatus == LlmStatus.Success);
@@ -512,7 +520,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Cached_sentence_opens_complete_and_needs_no_call()
+        public void Cached_sentence_shows_english_at_once_and_reveals_translation_without_a_call()
         {
             using var env = new Env();
             var store = env.Store;
@@ -524,12 +532,13 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             var cached = store.State.Card!;
             Assert.Equal(LlmStatus.Cached, cached.SentenceStatus);
-            Assert.Equal(3, cached.RevealDepth);
+            Assert.Equal(2, cached.RevealDepth);
             Assert.NotNull(cached.SentenceInfo);
             Assert.Equal(1, env.Explainer.SentenceCalls);
 
-            store.Dispatch(StudyIntent.RevealNext.Instance);
+            store.Dispatch(StudyIntent.RevealNext.Instance); // Translate button
             Assert.Equal(3, store.State.Card!.RevealDepth);
+            Assert.True(store.State.Card.TranslationRevealed);
             Assert.Equal(1, env.Explainer.SentenceCalls);
         }
 
@@ -567,7 +576,7 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             Assert.Equal(LlmStatus.Error, store.State.Card!.SentenceStatus);
-            Assert.Equal(3, store.State.Card.RevealDepth);
+            Assert.Equal(2, store.State.Card.RevealDepth);
             Assert.Equal(1, env.Explainer.SentenceCalls);
 
             env.Explainer.SentenceError = null;
@@ -575,7 +584,7 @@ namespace DiscoStudy.Core.Tests
 
             Assert.Equal(LlmStatus.Success, store.State.Card!.SentenceStatus);
             Assert.Equal(2, env.Explainer.SentenceCalls);
-            Assert.Equal(3, store.State.Card.RevealDepth);
+            Assert.Equal(2, store.State.Card.RevealDepth);
         }
 
         [Fact]
@@ -604,13 +613,18 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             var lookup = store.State.LookupId;
-            Assert.Equal(3, store.State.Card!.RevealDepth);
-            Assert.True(store.State.Card.TranslationRevealed);
+            Assert.Equal(2, store.State.Card!.RevealDepth);
+            Assert.False(store.State.Card.TranslationRevealed);
 
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
 
             Assert.Equal(lookup, store.State.LookupId);
+            Assert.Equal(2, store.State.Card!.RevealDepth);
+            Assert.Equal(1, env.Explainer.SentenceCalls);
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // Translate button
             Assert.Equal(3, store.State.Card!.RevealDepth);
+            Assert.True(store.State.Card.TranslationRevealed);
             Assert.Equal(1, env.Explainer.SentenceCalls);
         }
 

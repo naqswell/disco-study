@@ -759,7 +759,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Saving_a_sentence_card_after_the_answer_saves_the_full_revealed_card()
+        public async Task Saving_a_sentence_card_keeps_the_english_explanation_and_adds_the_translation_only_when_revealed()
         {
             using var ws = new Workspace();
             var explainer = new FakeExplainer
@@ -782,7 +782,7 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             await WaitUntilAsync(() => store.State.Card?.SentenceStatus == LlmStatus.Success);
-            Assert.Equal(3, store.State.Card!.RevealDepth);
+            Assert.Equal(2, store.State.Card!.RevealDepth);
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
             var row = ws.Words.Sentences.Single();
@@ -794,8 +794,12 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("notice the contrast with the previous line", row.Notice);
             Assert.Equal("subject + be + adjective", row.Grammar);
             Assert.Equal("matter-of-fact", row.Tone);
-            Assert.Equal("Здесь царит нищета.", row.Translation);
+            Assert.Equal(string.Empty, row.Translation); // hidden until Translate is pressed
             Assert.True(store.State.Card!.Saved);
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // Translate button reveals the AI translation
+            Assert.Equal(3, store.State.Card!.RevealDepth);
+            Assert.Equal("Здесь царит нищета.", ws.Words.Sentences.Single().Translation);
         }
 
         [Fact]
@@ -835,8 +839,11 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("notice", filled.Notice);
             Assert.Equal("grammar", filled.Grammar);
             Assert.Equal("matter-of-fact", filled.Tone);
-            Assert.Equal("Здесь царит нищета.", filled.Translation);
+            Assert.Equal(string.Empty, filled.Translation); // still hidden until the Translate button
             Assert.Contains(labels, l => l.Contains("Saved sentence") && l.Contains("updated with the revealed answers"));
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // Translate button
+            Assert.Equal("Здесь царит нищета.", ws.Words.Sentences.Single().Translation);
 
             store.Dispatch(StudyIntent.Close.Instance);
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));

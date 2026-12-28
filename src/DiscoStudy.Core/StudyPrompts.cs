@@ -10,7 +10,7 @@ namespace DiscoStudy.Core
     public static class StudyPrompts
     {
         /// <summary>Bump when any prompt changes so cached answers from older prompts are not reused.</summary>
-        public const string Version = "4";
+        public const string Version = "5";
 
         /// <summary>Fallback learner level when Study.LearnerLevel is empty.</summary>
         public const string DefaultLearnerLevel = "B1";
@@ -63,7 +63,8 @@ namespace DiscoStudy.Core
                 : "may name structures (inversion, ellipsis, participle clause); may be empty";
             return
                 "You are an English teacher for a " + level + " learner reading Disco Elysium (C1-C2). " +
-                "Explanation language: " + targetLanguage + ". " +
+                "Explain everything in simple English at " + level + " — do NOT write the explanation in " + targetLanguage + ". " +
+                "Only the translation field is in " + targetLanguage + ". " +
                 LevelGuide(level) + " " +
                 "Explain only the sentence below. The context is for understanding only - do not explain it. " +
                 "Do not reveal or guess plot or outcomes. " +
@@ -71,9 +72,9 @@ namespace DiscoStudy.Core
                 "{\n" +
                 "  \"gist\": \"1-2 English sentences at " + level + ": what the speaker means\",\n" +
                 "  \"chunks\": [{\"text\": \"verbatim words from the sentence\", \"plain\": \"what this part means, simple " + level + " English\"}],\n" +
-                "  \"grammar\": \"one point in " + targetLanguage + ", " + grammar + "\",\n" +
-                "  \"notice\": \"one line in " + targetLanguage + ": what to notice; name a reusable everyday phrase if there is one\",\n" +
-                "  \"tone\": \"one line in " + targetLanguage + "\",\n" +
+                "  \"grammar\": \"one point in simple " + level + " English, " + grammar + "\",\n" +
+                "  \"notice\": \"one line in simple " + level + " English: what to notice; name a reusable everyday phrase if there is one\",\n" +
+                "  \"tone\": \"one line in simple " + level + " English\",\n" +
                 "  \"translation\": \"natural " + targetLanguage + " translation\"\n" +
                 "}\n" +
                 "2-4 chunks. \"text\" must be copied exactly from the sentence; never add words that are not in it. No markdown, no commentary, JSON only.";

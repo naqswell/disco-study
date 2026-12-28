@@ -205,7 +205,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Sentence_request_without_llm_opens_the_offline_card_at_full_depth()
+        public void Sentence_request_without_llm_opens_the_offline_card_with_english_explanation_and_translation_hidden()
         {
             var store = Store(false, out var explainer, out _, out _, new List<string>());
             store.Dispatch(new StudyIntent.Open(Single, Array.Empty<DialogueLine>()));
@@ -216,7 +216,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("\"What do you want to know?\"", card.Sentence);
             Assert.Equal(0, card.SentenceIndex);
             Assert.Equal(1, card.SentenceCount);
-            Assert.Equal(3, card.RevealDepth);
+            Assert.Equal(2, card.RevealDepth);
             Assert.Equal(LlmStatus.NotConfigured, card.SentenceStatus);
             Assert.True(store.State.CardHeld);
             Assert.False(store.State.Follow);
@@ -263,15 +263,15 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Configured_sentence_request_starts_the_call_immediately_and_cached_reopen_needs_no_call()
+        public async Task Configured_sentence_request_starts_the_call_immediately_and_translation_waits_for_its_button()
         {
             var store = Store(true, out var explainer, out _, out _, new List<string>());
             explainer.Pending = new TaskCompletionSource<SentenceExplanation>();
             store.Dispatch(new StudyIntent.Open(Single, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Single));
 
-            // One click opens the complete card and starts the only LLM call right away.
-            Assert.Equal(3, store.State.Card!.RevealDepth);
+            // One click opens the simple-English explanation and starts the only LLM call right away.
+            Assert.Equal(2, store.State.Card!.RevealDepth);
             Assert.Equal(LlmStatus.Loading, store.State.Card.SentenceStatus);
             Assert.Equal(1, explainer.SentenceCalls);
             explainer.Pending.SetResult(explainer.Answer);
@@ -284,19 +284,28 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(LlmStatus.Success, store.State.Card!.SentenceStatus);
             Assert.Equal("Что?", store.State.Card.SentenceInfo!.Translation);
             Assert.Equal(1, explainer.SentenceCalls);
+            Assert.Equal(2, store.State.Card.RevealDepth);
+            Assert.False(store.State.Card.TranslationRevealed);
             Assert.Equal(0, store.State.TranslationStreak); // sentence cards do not count toward word-card advice
 
-            // RevealNext is a silent no-op on a complete sentence card (no ladder).
+            // The Translate button (RevealNext) reveals the already-fetched translation without a call.
             store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(3, store.State.Card!.RevealDepth);
+            Assert.True(store.State.Card.TranslationRevealed);
             Assert.Equal(1, explainer.SentenceCalls);
+            Assert.Equal(0, store.State.TranslationStreak);
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(3, store.State.Card!.RevealDepth);
 
-            // Dismiss and ask again: the cached answer opens complete with no new LLM call.
+            // Dismiss and ask again: the cached answer opens with English shown, translation hidden.
             store.Dispatch(StudyIntent.DismissCard.Instance);
             store.Dispatch(new StudyIntent.SentenceRequested(Single));
             Assert.Equal(LlmStatus.Cached, store.State.Card!.SentenceStatus);
-            Assert.Equal(3, store.State.Card.RevealDepth);
+            Assert.Equal(2, store.State.Card.RevealDepth);
             Assert.NotNull(store.State.Card.SentenceInfo);
+            Assert.Equal(1, explainer.SentenceCalls);
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(3, store.State.Card!.RevealDepth);
             Assert.Equal(1, explainer.SentenceCalls);
         }
 

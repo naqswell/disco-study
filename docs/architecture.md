@@ -215,8 +215,11 @@ game shows dialogue line
   sketch) with decorative left-edge tick marks (x=6, 10 wide, alpha 0.10, spacing 52) and a
   rotated vertical margin label (11 pt, alpha 0.45, x=-14). Auto-visibility: the panel opens by
   itself only while a conversation is active (`DialogueManager.isConversationActive`, not paused)
-  and hides on the main menu, pause, world view or when dialogue ends; `H` and the HUD book button
-  still open/hide it manually anywhere. Sizes are measured top-down each render. Fonts: the game's
+  and no game menu / other bottom HUD view is open; it hides when dialogue ends, when the pause
+  menu or another page opens (`PagesSystem.PageStack` current content other than `HUDPage` /
+  `DialoguePage`), or when another bottom HUD item is selected (`HudMenuController._selectedView`
+  non-null: character sheet, inventory, journal, thought cabinet). `H` and the HUD book button
+  still open/hide it manually in the world. Sizes are measured top-down each render. Fonts: the game's
   log uses a serif face, but OS fonts cannot be created in this IL2CPP interop build (both
   `Font.Internal_CreateDynamicFont` and `Internal_CreateFontFromPath` yield fonts with no glyphs),
   so the built-in dynamic font is used with the game's sizes, weights and colours.
@@ -264,7 +267,7 @@ game shows dialogue line
     reveal." A cached answer is attached (`LlmCard.Cached`) but hidden, so cached cards also
     open at rung 1 and reveal without a call.
   - `StudyIntent.RevealNext` (gold chip / `E` / `T` at the translation step) walks the ladder:
-    rung 1 → 2 displays the plain-English rephrase and is the **first LLM call** (prompt v4;
+    rung 1 → 2 displays the plain-English rephrase and is the **first LLM call** (prompt v5;
     `StudyPrompts.System`/`User` carry the level guide and mark reply-option lines);
     rung 2 → 3 reveals `MEANING IN <LANG>` (word_meaning); rung 3 → 4 reveals `TRANSLATION ·
     <LANG>` (translation). Rungs 3–4 come from the same answer: no further call. Every step
@@ -312,22 +315,26 @@ game shows dialogue line
     `REPLY OPTION — not chosen yet` tag. The top-right star and hover hint are gone; the top row
     only shows `StudyState.Notice` (gold) when a request is refused. `S` (focused/newest line)
     remains a shortcut.
-  - **One click, full reveal:** `ExecuteSentenceRequested` opens the card at `RevealDepth = 3`
-    and starts the single LLM call immediately when configured (no cached answer, no `Show
-    meaning`/`What to notice`/`Translate` ladder). Cached answers open complete with no call.
-    Offline / not configured shows the AI-off note plus the keyless `Translate to <language>`
-    chip; an AI error shows `✦ Try again` (`RevealNext` re-issues the call) plus the keyless
-    fallback. Sentence cards do not count toward or reset the word-card translation streak/advice.
-    Saved sentences snapshot the complete card (gist, chunks/key chunk, notice/grammar/tone,
-    translation) as soon as it is present; a save while loading waits for `SentenceUpdated` and
-    fills the row.
-  - `SentenceExplanation` (prompt v4) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
+  - **Simple English at once, translation on demand:** `ExecuteSentenceRequested` opens the
+    card at `RevealDepth = 2` and starts the single LLM call immediately when configured (no
+    cached answer, no `Show meaning`/`What to notice` ladder). The explanation is simple English
+    at the learner level — GIST, BREAKDOWN, WHAT TO NOTICE, GRAMMAR, TONE — and appears as soon
+    as the answer lands; translation stays hidden. Cached answers open the same way with no call.
+    Pressing the `Translate to <language>` button (`RevealNext`) reveals the already-fetched AI
+    translation at `RevealDepth = 3` without a new call (or calls the keyless translator if no AI
+    translation exists). Offline / not configured shows the AI-off note plus the keyless
+    `Translate to <language>` chip; an AI error shows `✦ Try again` (`RevealNext` re-issues the
+    call) plus the keyless fallback. Sentence cards do not count toward or reset the word-card
+    translation streak/advice. Saved sentences snapshot the full English explanation as soon as
+    it is present (depth 2), and add the translation only when the button reveals it (depth 3); a
+    save while loading waits for `SentenceUpdated` and fills the English fields.
+  - `SentenceExplanation` (prompt v5) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
     `text` must match whole words of the sentence (letters/digits/apostrophes are word chars;
     whitespace normalised, case-insensitive) or the chunk is dropped (invented words never
     reach the card); the sentence's own slice (original casing and punctuation) is kept so the
     card always quotes it verbatim; at most 4 chunks; string items are ignored. `SentenceCache`
-    stores/reads `chunks: [{text, plain}]` (old v3 keys are not read: `StudyPrompts.Version =
-    "4"`). The client passes the sentence to `FromModelContent(content, sentence)` so
+    stores/reads `chunks: [{text, plain}]` (older prompt keys are not read: `StudyPrompts.Version =
+    "5"`). The client passes the sentence to `FromModelContent(content, sentence)` so
     validation happens at the source.
 - Card layout (inline card, chat-flow): the card is a block INSIDE the transcript content
   (`_cardRoot` is a child of `_contentRect`, and doubles as `_cardContent`): `RebuildTranscript`
@@ -370,10 +377,12 @@ game shows dialogue line
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
   phrase). Releasing on the same word is a normal click; dragging off the words cancels.
-- Prompts v4 (`StudyPrompts`, `Version = "4"`): the word prompt asks for
+- Prompts v5 (`StudyPrompts`, `Version = "5"`): the word prompt asks for
   `{is_name, word_meaning (<= 2 short sentences / max 25 words, meaning in this line first),
   rephrase, translation}` and the sentence prompt for `{gist, chunks[{text, plain}], grammar,
-  notice, tone, translation}`; both carry a `LevelGuide` chosen by `LearnerLevel`
+  notice, tone, translation}`; the sentence explanation (gist/chunks/grammar/notice/tone) is in
+  simple English at the learner level, and only `translation` is in the target language. Both
+  carry a `LevelGuide` chosen by `LearnerLevel`
   (`IsSimpleLevel`: A2–B1/unknown → top-2,000 words, ≤ 15 words per sentence, no grammar terms;
   B2+ → idiom/nuance allowed, structures may be named) instead of a hard-coded "simple B1".
   `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence); `AppleIntelligenceClient`

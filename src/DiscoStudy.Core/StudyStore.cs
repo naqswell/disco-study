@@ -945,39 +945,53 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
-        /// Sentence cards show the full explanation at once: the only reveal action is retrying a
-        /// failed first call (the card's "Try again" chip / E). Loading/success/offline cards are
-        /// already complete.
+        /// Sentence cards reveal their simple-English explanation at once; the only reveal action is
+        /// translating (the Translate button / E): reveal the AI translation when there is one, else
+        /// fall back to the keyless translator. On a failed first call the same intent retries it.
         /// </summary>
         private void RevealSentence(StudyCard card, StudyState state, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
-            if (status != LlmStatus.Error)
-            {
-                return;
-            }
-
-            var explainer = _dependencies.Explainer;
             var settings = _dependencies.Settings;
-            if (explainer == null || !settings.IsConfigured)
+            if (status == LlmStatus.Error)
+            {
+                var explainer = _dependencies.Explainer;
+                if (explainer == null || !settings.IsConfigured)
+                {
+                    return;
+                }
+
+                var lookupId = state.LookupId;
+                var key = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
+                context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Loading, null, string.Empty));
+                context.Publish(new StudyLabel($"Sentence card: retrying the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
+                _ = RequestSentenceAsync(
+                    explainer,
+                    _dependencies.SentenceCache,
+                    key,
+                    card.Line,
+                    card.Sentence,
+                    card.SentenceContext,
+                    card.IsReplyOption,
+                    lookupId,
+                    context);
+                return;
+            }
+
+            if (card.RevealDepth >= card.FinalDepth)
             {
                 return;
             }
 
-            var lookupId = state.LookupId;
-            var key = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
-            context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Loading, null, string.Empty));
-            context.Publish(new StudyLabel($"Sentence card: retrying the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
-            _ = RequestSentenceAsync(
-                explainer,
-                _dependencies.SentenceCache,
-                key,
-                card.Line,
-                card.Sentence,
-                card.SentenceContext,
-                card.IsReplyOption,
-                lookupId,
-                context);
+            var info = card.SentenceInfo;
+            if ((status == LlmStatus.Success || status == LlmStatus.Cached) && info != null && info.Translation.Length > 0)
+            {
+                SendRevealed(context, state.LookupId, card.WithReveal(card.FinalDepth));
+                context.Publish(new StudyLabel($"Translation shown (language={settings.TargetLanguage}): \"{StudyFormat.Clip(info.Translation, 90)}\""));
+                return;
+            }
+
+            ExecuteTranslate(context);
         }
 
         /// <summary>
@@ -1148,9 +1162,9 @@ namespace DiscoStudy.Core
             context.Publish(new StudyLabel(
                 $"Sentence card requested: {line.Key} sentence {index + 1}/{eligible.Count} (\"{StudyFormat.Clip(sentence, 80)}\")"));
 
-            // One click opens the complete sentence card: cached answers appear instantly, otherwise
-            // the first (and only) LLM call starts right away. The sentence card always saves its
-            // final reveal depth so whichever parts are present are shown/snapshotted together.
+            // One click opens the sentence card with the simple-English explanation at once (cached
+            // instantly, otherwise the single LLM call starts right away). Translation stays hidden
+            // until the reader presses the Translate button (RevealDepth 2 -> FinalDepth 3).
             var settings = _dependencies.Settings;
             var cache = _dependencies.SentenceCache;
             var explainer = _dependencies.Explainer;
@@ -1186,7 +1200,7 @@ namespace DiscoStudy.Core
             var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.ContainsSentence(line.Key, sentence);
             context.Send(new StudyMsg.CardShown(
                 lookupId,
-                StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 3, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
+                StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 2, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
                 anchorSeq));
 
             if (startRequest)

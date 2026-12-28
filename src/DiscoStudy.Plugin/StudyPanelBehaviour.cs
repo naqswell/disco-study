@@ -1395,14 +1395,71 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
-        /// The docked panel appears by itself only while a conversation is on screen; it hides on
-        /// the main menu, in the pause menu, in the world view and whenever dialogue ends, so it is
-        /// never shown without a reason. A manual toggle (H / HUD button) still works anywhere.
+        /// True when a game menu/overlay page is open or one of the other bottom HUD views is
+        /// selected (character sheet, inventory, journal, thought cabinet). The study panel hides
+        /// for those, even if a dialogue is still technically active behind them.
+        /// </summary>
+        private static bool IsGameMenuOrOtherViewOpen()
+        {
+            try
+            {
+                if (Time.timeScale <= 0.001f)
+                {
+                    return true; // pause menu / paused overlay
+                }
+
+                if (HudMenuController._selectedView != null)
+                {
+                    return true; // charsheet / inventory / journal / thought cabinet selected
+                }
+
+                var mainPage = PagesSystem.PageStack.Main != null ? PagesSystem.PageStack.Main.CurrentContent : null;
+                if (mainPage != null &&
+                    !(mainPage is Pages.Gameplay.HUDPage) &&
+                    !(mainPage is Pages.Gameplay.Dialogue.DialoguePage))
+                {
+                    return true;
+                }
+
+                var subPage = PagesSystem.PageStack.Sub != null ? PagesSystem.PageStack.Sub.CurrentContent : null;
+                if (subPage != null &&
+                    !(subPage is Pages.Gameplay.HUDPage) &&
+                    !(subPage is Pages.Gameplay.Dialogue.DialoguePage))
+                {
+                    return true;
+                }
+            }
+            catch (Exception)
+            {
+                // If the game API ever changes, keep the panel's own controls working.
+            }
+
+            return false;
+        }
+
+        /// <summary>
+        /// The docked panel appears by itself only while a conversation is on screen and no game
+        /// menu / other bottom HUD view is open. It hides as soon as the pause menu or another
+        /// bottom HUD item (character sheet, inventory, journal, thought cabinet) is selected, and
+        /// whenever dialogue ends. A manual toggle (H / HUD button) still works in the world.
         /// </summary>
         private void UpdateAutoVisibility()
         {
             if (_store == null)
             {
+                return;
+            }
+
+            var menuOrView = IsGameMenuOrOtherViewOpen();
+            if (menuOrView)
+            {
+                _wasConversationActive = false;
+                if (_store.State.IsOpen)
+                {
+                    Plugin.Logger.LogInfo("Game menu or other HUD view opened: hiding study panel");
+                    _store.Dispatch(StudyIntent.Close.Instance);
+                }
+
                 return;
             }
 
@@ -1423,7 +1480,7 @@ namespace DiscoStudy.Plugin
             }
             else if (_store.State.IsOpen)
             {
-                Plugin.Logger.LogInfo("Dialogue ended or menu opened: hiding study panel");
+                Plugin.Logger.LogInfo("Dialogue ended: hiding study panel");
                 _store.Dispatch(StudyIntent.Close.Instance);
             }
         }
@@ -2080,6 +2137,8 @@ namespace DiscoStudy.Plugin
             }
             else
             {
+                // The explanation itself is always simple English and appears at once; only the
+                // translation into the target language waits for the Translate chip.
                 CardSectionLabel("GIST", 0f, y, SectionLabelColor);
                 y += 22f;
                 y += CardBlock(info!.Gist, 20, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth, 1.4f) + 8f;
@@ -2124,9 +2183,14 @@ namespace DiscoStudy.Plugin
                     y += CardBlock(info.Tone, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                 }
 
-                if (info.Translation.Length > 0 || card.TranslationStatus != null)
+                if (card.RevealDepth >= card.FinalDepth || card.TranslationStatus != null)
                 {
                     DrawTranslationSection(card, info, language, ref y);
+                }
+                else if (info.Translation.Length > 0)
+                {
+                    PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                    y += 38f;
                 }
                 else if (!TranslationBusy(card))
                 {

@@ -35,13 +35,13 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = sentence-card redesign
-  (no star chip; click speaker name or reply number; full explanation at once, no step ladder,
-  no sentence translation streak; Save chip left of close; earlier: `f8471ee` Apple Intelligence
-  default, `be189e8` sentence-card Anki notes, `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin
-  alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification, `7b0941b`
-  star chip, `af3abba` UI polish, `42886de` gating/sentence cards, `b1a69c8` Save + Anki,
-  `cf286a8` handoff).
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = prompt v5 simple-English
+  sentence explanation + translation button (prompt v5; sentence GIST/BREAKDOWN/NOTICE/GRAMMAR/
+  TONE in simple English, TRANSLATION only after the Translate chip; panel auto-hides on game
+  menu/other bottom HUD view; earlier: `191160c` sentence-card redesign, `f8471ee` Apple
+  Intelligence default, `be189e8` sentence-card Anki notes, `6acf9b9` MVI review fixes,
+  `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only
+  simplification); tests unchanged 246 Core + 20 Python.
 - Tests: 246 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + 20 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
@@ -108,14 +108,17 @@ WordNet + keyless web translation only).
   fallback. Model `is_name` → skip note only, no further chips. Sentence card (speaker name /
   reply number / `S`): heading + `next › i / n` when cycling + `Save` chip left of the close `×`;
   optional `REPLY OPTION — not chosen yet` tag; quote only for multi-sentence lines. One click
-  opens the full explanation at once (one LLM call or cached): GIST, BREAKDOWN (`“verbatim
-  text” — plain` rows), WHAT TO NOTICE, GRAMMAR, TONE, TRANSLATION · `<LANG>` — no attempt line,
-  no reveal chips, no advice line. Offline: AI-off note + keyless Translate chip; errors:
+  opens the simple-English explanation at once (one LLM call or cached): GIST, BREAKDOWN
+  (`“verbatim text” — plain` rows), WHAT TO NOTICE, GRAMMAR, TONE — all in simple English at
+  the learner level; no attempt line, no reveal ladder. `TRANSLATION · <LANG>` appears only
+  after pressing the `Translate to <LANG>` button (RevealDepth 2 → 3; free from the same AI
+  answer, or keyless fallback). Offline: AI-off note + keyless Translate chip; errors:
   `✦ Try again` + Translate chip. Sentence cards never count toward or reset the word-card
   translation streak/advice (the word-card advice line still appears after 3 word translations
   in a row; streak survives close/reopen and resets on an untranslated word card replaced or
-  dismissed). `Ctrl/Cmd+S` saves either card scope; a sentence save closes the panel with
-  `CloseAfterSave` unless the AI answer is loading (then `RequestSentenceAsync` fills the row).
+  dismissed). `Ctrl/Cmd+S` saves either card scope; a sentence save captures the English fields
+  at depth 2 and adds translation only once revealed; it closes the panel with `CloseAfterSave`
+  unless the AI answer is loading (then `RequestSentenceAsync` fills the row).
 - Hit-testing: word chips, speaker-name sentence triggers, reply-number triggers and card buttons
   only inside `_viewportRect`; same word click again dismisses card; `×` dismisses; the top row
   is display-only (notice).
@@ -264,7 +267,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 
 ## Done 2026-12-28: Attempt-first gating + sentence-card design gaps (review 4.A + 4.C)
 
-- Core: prompts v4 (level guide from `LearnerLevel`, `is_name` route, sentence `chunks[{text,
+- Core: prompts v5 (level guide from `LearnerLevel`, `is_name` route, sentence explanation in simple English and only translation in target language, sentence `chunks[{text,
   plain}]`, `Context (do not explain)`, reply-option note); `LlmExplanation.IsName` (+ cached);
   `SentenceExplanation.Chunks` validated whole-word/verbatim; `SentenceEligibility` (24 skills);
   word ladder rung 1–4 and sentence steps 0–3 driven by `StudyIntent.RevealNext` (first LLM call

@@ -73,13 +73,13 @@ private struct SentenceAnswer {
     @Guide(description: "Two to four verbatim chunks of the sentence and their plain-English meanings.")
     var chunks: [SentenceChunkAnswer]
 
-    @Guide(description: "One grammar point in the requested target language; may be empty.")
+    @Guide(description: "One grammar point in simple English at the requested learner level; may be empty.")
     var grammar: String
 
-    @Guide(description: "One line in the requested target language: what to notice, naming a reusable everyday phrase if there is one.")
+    @Guide(description: "One line in simple English at the requested learner level: what to notice, naming a reusable everyday phrase if there is one.")
     var notice: String
 
-    @Guide(description: "One line in the requested target language describing the tone.")
+    @Guide(description: "One line in simple English at the requested learner level describing the tone.")
     var tone: String
 
     @Guide(description: "A natural translation of the sentence into the requested target language.")
