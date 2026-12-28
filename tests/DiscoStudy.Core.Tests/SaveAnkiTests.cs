@@ -53,6 +53,29 @@ namespace DiscoStudy.Core.Tests
                 Language = "Russian",
             };
 
+        private static SavedSentenceRequest SentenceRequest(
+            string sentence = "The squalor here is unusual.",
+            string entryKey = "12:34") =>
+            new SavedSentenceRequest
+            {
+                Sentence = sentence,
+                Speaker = "Kim Kitsuragi",
+                Line = "The squalor here is unusual. It is cold.",
+                EntryKey = entryKey,
+                KeyChunk = "The squalor here",
+                Gist = "This place is very poor.",
+                Chunks = new List<SavedChunk>
+                {
+                    new SavedChunk { Text = "The squalor here", Plain = "this place's extreme poverty" },
+                    new SavedChunk { Text = "is unusual", Plain = "is not normal" },
+                },
+                Notice = "notice the contrast",
+                Grammar = "subject + be + adjective",
+                Tone = "matter-of-fact",
+                Translation = "Здесь царит нищета.",
+                Language = "Russian",
+            };
+
         [Fact]
         public void Save_writes_a_row_and_persists_it_across_reopen()
         {
@@ -230,6 +253,136 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("Здесь нищета.", reloaded.Translation);
             Assert.Equal("(noun) poverty", reloaded.Gloss);
         }
+
+        [Fact]
+        public void Save_sentence_writes_a_row_and_persists_it_across_reopen()
+        {
+            using var temp = new TempFile();
+            var store = new WordStore(temp.FilePath);
+
+            var result = store.SaveSentence(SentenceRequest());
+
+            Assert.Equal(SaveOutcome.Saved, result.Outcome);
+            Assert.True(result.Added);
+            Assert.Equal(1, result.TotalCount);
+            Assert.Equal(1, store.SentenceCount);
+            Assert.Equal(0, store.Count);
+            Assert.True(store.ContainsSentence("12:34", "  THE SQUALOR HERE IS UNUSUAL. "));
+            var row = store.Sentences.Single();
+            Assert.Equal(1, row.Id);
+            Assert.Equal("The squalor here is unusual.", row.Sentence);
+            Assert.Equal("Kim Kitsuragi", row.Speaker);
+            Assert.Equal("The squalor here is unusual. It is cold.", row.Line);
+            Assert.Equal("12:34", row.EntryKey);
+            Assert.Equal("The squalor here", row.KeyChunk);
+            Assert.Equal("This place is very poor.", row.Gist);
+            Assert.Equal(2, row.Chunks.Count);
+            Assert.Equal("The squalor here", row.Chunks[0].Text);
+            Assert.Equal("this place's extreme poverty", row.Chunks[0].Plain);
+            Assert.Equal("notice the contrast", row.Notice);
+            Assert.Equal("subject + be + adjective", row.Grammar);
+            Assert.Equal("matter-of-fact", row.Tone);
+            Assert.Equal("Здесь царит нищета.", row.Translation);
+            Assert.Equal("Russian", row.Language);
+            Assert.Equal(WordStore.StatusSaved, row.Status);
+            Assert.EndsWith("Z", row.SavedAtUtc);
+
+            var reopened = new WordStore(temp.FilePath);
+            Assert.Equal(string.Empty, reopened.LoadError);
+            var reloaded = reopened.Sentences.Single();
+            Assert.Equal(row.Sentence, reloaded.Sentence);
+            Assert.Equal(row.KeyChunk, reloaded.KeyChunk);
+            Assert.Equal(row.Gist, reloaded.Gist);
+            Assert.Equal(row.Chunks.Count, reloaded.Chunks.Count);
+            Assert.Equal(row.Chunks[1].Plain, reloaded.Chunks[1].Plain);
+            Assert.Equal(row.Translation, reloaded.Translation);
+
+            // Ids stay unique across words and sentences.
+            Assert.Equal(2, reopened.Save(Request("squalor")).Word!.Id);
+            Assert.Equal(3, reopened.SaveSentence(SentenceRequest("Another sentence here.", "12:35")).Sentence!.Id);
+        }
+
+        [Fact]
+        public void Same_sentence_in_the_same_line_is_a_duplicate_but_another_line_or_sentence_is_new()
+        {
+            using var temp = new TempFile();
+            var store = new WordStore(temp.FilePath);
+
+            store.SaveSentence(SentenceRequest());
+            var duplicate = store.SaveSentence(SentenceRequest("  THE SQUALOR HERE IS UNUSUAL. "));
+
+            Assert.Equal(SaveOutcome.Duplicate, duplicate.Outcome);
+            Assert.False(duplicate.Added);
+            Assert.Equal(1, duplicate.Sentence!.Id);
+            Assert.Equal(1, duplicate.TotalCount);
+            Assert.Contains("Already saved", duplicate.Note);
+            Assert.Equal(1, store.SentenceCount);
+
+            Assert.Equal(SaveOutcome.Saved, store.SaveSentence(SentenceRequest("It is cold.", "12:34")).Outcome);
+            Assert.Equal(SaveOutcome.Saved, store.SaveSentence(SentenceRequest("The squalor here is unusual.", "12:35")).Outcome);
+            Assert.Equal(3, store.SentenceCount);
+        }
+
+        [Fact]
+        public void Update_sentence_answers_fills_revealed_fields_once_and_persists()
+        {
+            using var temp = new TempFile();
+            var store = new WordStore(temp.FilePath);
+            store.SaveSentence(new SavedSentenceRequest
+            {
+                Sentence = "The squalor here is unusual.",
+                Speaker = "Kim Kitsuragi",
+                Line = "The squalor here is unusual.",
+                EntryKey = "12:34",
+                Language = "Russian",
+            });
+
+            Assert.False(store.UpdateSentenceAnswers(new SavedSentenceRequest { Sentence = "Other.", EntryKey = "12:34", Gist = "x" }));
+            var step1 = SentenceRequest();
+            step1.Gist = "This place is very poor.";
+            step1.Translation = string.Empty;
+            step1.Notice = string.Empty;
+            step1.Grammar = string.Empty;
+            step1.Tone = string.Empty;
+            step1.Chunks = new List<SavedChunk> { new SavedChunk { Text = "The squalor here", Plain = "extreme poverty" } };
+            Assert.True(store.UpdateSentenceAnswers(step1));
+            Assert.False(store.UpdateSentenceAnswers(step1));
+
+            var row1 = store.Sentences.Single();
+            Assert.Equal("The squalor here", row1.KeyChunk);
+            Assert.Equal("This place is very poor.", row1.Gist);
+            Assert.Single(row1.Chunks);
+            Assert.Equal(string.Empty, row1.Notice);
+
+            var step2 = SentenceRequest();
+            step2.Gist = string.Empty;
+            step2.KeyChunk = string.Empty;
+            step2.Chunks = new List<SavedChunk>();
+            step2.Translation = string.Empty;
+            Assert.True(store.UpdateSentenceAnswers(step2));
+
+            var afterStep2 = new WordStore(temp.FilePath).Sentences.Single();
+            Assert.Equal("The squalor here", afterStep2.KeyChunk); // empty later request never wipes revealed fields
+            Assert.Equal("This place is very poor.", afterStep2.Gist);
+            Assert.Single(afterStep2.Chunks);
+            Assert.Equal("notice the contrast", afterStep2.Notice);
+            Assert.Equal("subject + be + adjective", afterStep2.Grammar);
+            Assert.Equal("matter-of-fact", afterStep2.Tone);
+            Assert.Equal(string.Empty, afterStep2.Translation);
+
+            var step3 = SentenceRequest();
+            step3.Gist = string.Empty;
+            step3.KeyChunk = string.Empty;
+            step3.Chunks = new List<SavedChunk>();
+            step3.Notice = string.Empty;
+            step3.Grammar = string.Empty;
+            step3.Tone = string.Empty;
+            Assert.True(store.UpdateSentenceAnswers(step3));
+
+            var reloaded = new WordStore(temp.FilePath).Sentences.Single();
+            Assert.Equal("Здесь царит нищета.", reloaded.Translation);
+            Assert.Equal("Russian", reloaded.Language);
+        }
     }
 
     public class SaveFlowTests
@@ -248,6 +401,11 @@ namespace DiscoStudy.Core.Tests
 
             public TaskCompletionSource<LlmExplanation>? Pending { get; set; }
 
+            public SentenceExplanation SentenceAnswer { get; set; } =
+                new SentenceExplanation("gist", Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty);
+
+            public TaskCompletionSource<SentenceExplanation>? SentencePending { get; set; }
+
             public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
             {
                 Calls++;
@@ -256,7 +414,7 @@ namespace DiscoStudy.Core.Tests
 
             public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
             {
-                return Task.FromResult(new SentenceExplanation("gist", Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty));
+                return SentencePending != null ? SentencePending.Task : Task.FromResult(SentenceAnswer);
             }
         }
 
@@ -560,22 +718,141 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Save_on_a_sentence_card_or_without_a_card_is_a_no_op()
+        public void Save_without_a_card_is_a_no_op_and_saving_a_sentence_card_writes_the_sentence_list()
         {
             using var ws = new Workspace();
             using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
+            var labels = new List<string>();
+            store.ObserveLabels(label => labels.Add(label.Message));
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(StudyIntent.SaveCard.Instance); // no card open
             Assert.Null(store.State.Card);
             Assert.Equal(0, ws.Words.Count);
+            Assert.Equal(0, ws.Words.SentenceCount);
 
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             Assert.Equal(StudyCardScope.Sentence, store.State.Card!.Scope);
             store.Dispatch(StudyIntent.SaveCard.Instance);
-            Assert.Equal(StudyCardScope.Sentence, store.State.Card!.Scope);
-            Assert.False(store.State.Card.Saved);
+
+            var row = ws.Words.Sentences.Single();
+            Assert.Equal(Line.Text, row.Sentence);
+            Assert.Equal("Kim Kitsuragi", row.Speaker);
+            Assert.Equal(Line.Text, row.Line);
+            Assert.Equal("12:34", row.EntryKey);
+            Assert.Equal(string.Empty, row.KeyChunk);
+            Assert.Equal(string.Empty, row.Gist);
+            Assert.Empty(row.Chunks);
+            Assert.Equal(string.Empty, row.Notice);
+            Assert.Equal(string.Empty, row.Grammar);
+            Assert.Equal(string.Empty, row.Tone);
+            Assert.Equal(string.Empty, row.Translation);
+            Assert.Equal("Russian", row.Language);
+            Assert.Equal(WordStore.StatusSaved, row.Status);
+            Assert.EndsWith("Z", row.SavedAtUtc);
             Assert.Equal(0, ws.Words.Count);
+            Assert.Equal(1, ws.Words.SentenceCount);
+            Assert.False(store.State.IsOpen);
+            Assert.Null(store.State.Card);
+            Assert.Contains(labels, l => l.StartsWith("Saved sentence \"The squalor here is unusual.\"", StringComparison.Ordinal));
+            Assert.Contains(labels, l => l == "Panel closed after save");
+        }
+
+        [Fact]
+        public async Task Saving_a_sentence_card_after_the_answer_keeps_only_the_revealed_fields_and_updates_as_steps_reveal()
+        {
+            using var ws = new Workspace();
+            var explainer = new FakeExplainer
+            {
+                SentenceAnswer = new SentenceExplanation(
+                    "This place is very poor.",
+                    new[]
+                    {
+                        new SentenceChunk("The squalor here", "this place's extreme poverty"),
+                        new SentenceChunk("is unusual", "is not normal"),
+                    },
+                    "matter-of-fact",
+                    "subject + be + adjective",
+                    "notice the contrast with the previous line",
+                    "Здесь царит нищета."),
+            };
+            var cache = new SentenceCache(Path.Combine(ws.DirectoryPath, "sentence-cache"));
+            using var store = new StudyStore(new StudyDependencies(ConfiguredSettings(), Dictionary(), null, explainer, "cfg", cache, null, ws.Words, closeAfterSave: false));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.SentenceRequested(Line));
+            store.Dispatch(StudyIntent.RevealNext.Instance); // step 1: gist + chunks
+            await WaitUntilAsync(() => store.State.Card?.SentenceStatus == LlmStatus.Success);
+            Assert.Equal(1, store.State.Card!.RevealDepth);
+            store.Dispatch(StudyIntent.SaveCard.Instance);
+
+            var row = ws.Words.Sentences.Single();
+            Assert.Equal("The squalor here", row.KeyChunk);
+            Assert.Equal("This place is very poor.", row.Gist);
+            Assert.Equal(2, row.Chunks.Count);
+            Assert.Equal("The squalor here", row.Chunks[0].Text);
+            Assert.Equal("this place's extreme poverty", row.Chunks[0].Plain);
+            Assert.Equal(string.Empty, row.Notice);
+            Assert.Equal(string.Empty, row.Grammar);
+            Assert.Equal(string.Empty, row.Tone);
+            Assert.Equal(string.Empty, row.Translation);
+            Assert.True(store.State.Card!.Saved);
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // step 2: what to notice
+            var step2 = ws.Words.Sentences.Single();
+            Assert.Equal("notice the contrast with the previous line", step2.Notice);
+            Assert.Equal("subject + be + adjective", step2.Grammar);
+            Assert.Equal("matter-of-fact", step2.Tone);
+            Assert.Equal(string.Empty, step2.Translation);
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // step 3: translation
+            var step3 = ws.Words.Sentences.Single();
+            Assert.Equal("Здесь царит нищета.", step3.Translation);
+        }
+
+        [Fact]
+        public async Task Saving_a_sentence_card_while_the_ai_answer_is_loading_keeps_the_panel_open_and_fills_the_row_when_it_arrives()
+        {
+            using var ws = new Workspace();
+            var explainer = new FakeExplainer { SentencePending = new TaskCompletionSource<SentenceExplanation>() };
+            using var store = new StudyStore(new StudyDependencies(ConfiguredSettings(), Dictionary(), null, explainer, "cfg", null, null, ws.Words));
+            var labels = new List<string>();
+            store.ObserveLabels(label => labels.Add(label.Message));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.SentenceRequested(Line));
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(LlmStatus.Loading, store.State.Card!.SentenceStatus);
+            store.Dispatch(StudyIntent.SaveCard.Instance);
+
+            Assert.True(store.State.IsOpen);
+            Assert.True(store.State.Card!.Saved);
+            Assert.Contains("AI answer", store.State.Card.SaveNote);
+            Assert.Equal(string.Empty, ws.Words.Sentences.Single().Gist);
+            Assert.DoesNotContain(labels, l => l == "Panel closed after save");
+
+            explainer.SentencePending.SetResult(new SentenceExplanation(
+                "This place is very poor.",
+                new[] { new SentenceChunk("The squalor here", "extreme poverty") },
+                "matter-of-fact",
+                "grammar",
+                "notice",
+                "Здесь царит нищета."));
+            await WaitUntilAsync(() => store.State.Card?.SentenceStatus == LlmStatus.Success);
+
+            var filled = ws.Words.Sentences.Single();
+            Assert.Equal("This place is very poor.", filled.Gist);
+            Assert.Equal("The squalor here", filled.KeyChunk);
+            Assert.Single(filled.Chunks);
+            Assert.Equal("extreme poverty", filled.Chunks[0].Plain);
+            Assert.Equal(string.Empty, filled.Notice);
+            Assert.Equal(string.Empty, filled.Translation);
+            Assert.Contains(labels, l => l.Contains("Saved sentence") && l.Contains("updated with the revealed answers"));
+
+            store.Dispatch(StudyIntent.Close.Instance);
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.SentenceRequested(Line));
+            Assert.True(store.State.Card!.Saved);
         }
 
         [Fact]
@@ -636,6 +913,67 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
+        public void Saved_sentence_request_snapshots_only_revealed_fields()
+        {
+            var info = new SentenceExplanation(
+                "This place is very poor.",
+                new[]
+                {
+                    new SentenceChunk("The squalor here", "extreme poverty"),
+                    new SentenceChunk("is unusual", "is not normal"),
+                },
+                "matter-of-fact",
+                "subject + be + adjective",
+                "notice the contrast",
+                "Здесь царит нищета.");
+
+            var depth0 = SavedSentenceRequest.FromCard(
+                StudyCard.CreateSentence(Line, Line.Text, 0, 1, LlmStatus.Cached, info, string.Empty, revealDepth: 0),
+                "Russian");
+            Assert.Equal(Line.Text, depth0.Sentence);
+            Assert.Equal("Kim Kitsuragi", depth0.Speaker);
+            Assert.Equal("12:34", depth0.EntryKey);
+            Assert.Equal("Russian", depth0.Language);
+            Assert.Equal(string.Empty, depth0.Gist);
+            Assert.Empty(depth0.Chunks);
+            Assert.Equal(string.Empty, depth0.KeyChunk);
+            Assert.Equal(string.Empty, depth0.Notice);
+            Assert.Equal(string.Empty, depth0.Translation);
+
+            var depth1 = SavedSentenceRequest.FromCard(
+                StudyCard.CreateSentence(Line, Line.Text, 0, 1, LlmStatus.Success, info, string.Empty, revealDepth: 1),
+                "Russian");
+            Assert.Equal("This place is very poor.", depth1.Gist);
+            Assert.Equal(2, depth1.Chunks.Count);
+            Assert.Equal("The squalor here", depth1.KeyChunk);
+            Assert.Equal(string.Empty, depth1.Notice);
+            Assert.Equal(string.Empty, depth1.Grammar);
+            Assert.Equal(string.Empty, depth1.Tone);
+            Assert.Equal(string.Empty, depth1.Translation);
+
+            var depth2 = SavedSentenceRequest.FromCard(
+                StudyCard.CreateSentence(Line, Line.Text, 0, 1, LlmStatus.Success, info, string.Empty, revealDepth: 2),
+                "Russian");
+            Assert.Equal("notice the contrast", depth2.Notice);
+            Assert.Equal("subject + be + adjective", depth2.Grammar);
+            Assert.Equal("matter-of-fact", depth2.Tone);
+            Assert.Equal(string.Empty, depth2.Translation);
+
+            var depth3 = SavedSentenceRequest.FromCard(
+                StudyCard.CreateSentence(Line, Line.Text, 0, 1, LlmStatus.Success, info, string.Empty, revealDepth: 3),
+                "Russian");
+            Assert.Equal("Здесь царит нищета.", depth3.Translation);
+
+            var keyless = SavedSentenceRequest.FromCard(
+                StudyCard.CreateSentence(Line, Line.Text, 0, 1, LlmStatus.NotConfigured, null, string.Empty, revealDepth: 3)
+                    .WithTranslation(LlmStatus.Success, "Тут грязно.", string.Empty),
+                "Russian");
+            Assert.Equal("Тут грязно.", keyless.Translation);
+            Assert.Equal(string.Empty, keyless.Gist);
+            Assert.Equal(string.Empty, keyless.KeyChunk);
+        }
+
+        [Fact]
         public void Saved_flag_and_save_note_survive_every_card_update()
         {
             var card = new StudyCard(Line, "squalor", "squalor", "squalor", WordNetStatus.Found, Array.Empty<WordNetSense>(), LlmCard.Loading());
@@ -675,6 +1013,37 @@ namespace DiscoStudy.Core.Tests
 
     public class AnkiExporterTests
     {
+        private static SavedSentence Sentence(
+            string sentence = "The squalor here is unusual.",
+            string entryKey = "12:34",
+            string speaker = "Kim Kitsuragi",
+            string keyChunk = "The squalor here",
+            string gist = "This place is very poor.",
+            string notice = "notice the contrast",
+            string grammar = "subject + be + adjective",
+            string tone = "matter-of-fact",
+            string translation = "Здесь царит нищета.",
+            string language = "Russian") =>
+            new SavedSentence
+            {
+                Sentence = sentence,
+                Line = "The squalor here is unusual. It is cold.",
+                EntryKey = entryKey,
+                Speaker = speaker,
+                KeyChunk = keyChunk,
+                Gist = gist,
+                Chunks = new List<SavedChunk>
+                {
+                    new SavedChunk { Text = "The squalor here", Plain = "this place's extreme poverty" },
+                    new SavedChunk { Text = "is unusual", Plain = "is not normal" },
+                },
+                Notice = notice,
+                Grammar = grammar,
+                Tone = tone,
+                Translation = translation,
+                Language = language,
+            };
+
         private static SavedWord Word(
             string word = "squalor",
             string line = "The squalor here is unusual.",
@@ -805,6 +1174,81 @@ namespace DiscoStudy.Core.Tests
             var back = AnkiExporter.BuildBack(Word(translation: "<x>", language: "Klingon <y>"));
             Assert.Contains("<div class=\"label\">Translation · Klingon &lt;y&gt;</div>", back);
             Assert.Contains("<div class=\"translation\">&lt;x&gt;</div>", back);
+        }
+
+        [Fact]
+        public void Sentence_front_clozes_the_key_chunk_and_falls_back_to_the_whole_sentence()
+        {
+            var front = AnkiExporter.BuildSentenceFront(Sentence());
+
+            Assert.Contains("<div class=\"speaker\">Kim Kitsuragi</div>", front);
+            Assert.Contains("<div class=\"line\">{{c1::The squalor here}} is unusual.</div>", front);
+            Assert.Equal(1, CountOf(front, "{{c1::"));
+
+            var whole = AnkiExporter.BuildSentenceFront(Sentence(keyChunk: string.Empty, sentence: "Don't <stop> now."));
+            Assert.Contains("<div class=\"line\">{{c1::Don&#x27;t &lt;stop&gt; now.}}</div>", whole);
+            Assert.Equal(1, CountOf(whole, "{{c1::"));
+
+            Assert.Contains("A&amp;B &lt;i&gt;</div>", AnkiExporter.BuildSentenceFront(Sentence(speaker: "A&B <i>")));
+        }
+
+        [Fact]
+        public void Sentence_back_orders_gist_breakdown_notice_grammar_tone_and_translation()
+        {
+            var back = AnkiExporter.BuildSentenceBack(Sentence());
+
+            Assert.StartsWith("<div class=\"label\">Gist</div><div class=\"gist\">This place is very poor.</div>", back);
+            Assert.Contains("<div class=\"label\">Breakdown</div>", back);
+            Assert.Contains("<div class=\"chunk\">“The squalor here” — this place&#x27;s extreme poverty</div>", back);
+            Assert.Contains("<div class=\"label\">What to notice</div><div class=\"notice\">notice the contrast</div>", back);
+            Assert.Contains("<div class=\"label\">Grammar</div><div class=\"grammar\">subject + be + adjective</div>", back);
+            Assert.Contains("<div class=\"label\">Tone</div><div class=\"tone\">matter-of-fact</div>", back);
+            Assert.Contains("<div class=\"label\">Translation · Russian</div><div class=\"translation\">Здесь царит нищета.</div>", back);
+            Assert.True(back.IndexOf("Gist", StringComparison.Ordinal) < back.IndexOf("Breakdown", StringComparison.Ordinal));
+            Assert.True(back.IndexOf("Breakdown", StringComparison.Ordinal) < back.IndexOf("What to notice", StringComparison.Ordinal));
+            Assert.True(back.IndexOf("What to notice", StringComparison.Ordinal) < back.IndexOf("Grammar", StringComparison.Ordinal));
+            Assert.True(back.IndexOf("Grammar", StringComparison.Ordinal) < back.IndexOf("Tone", StringComparison.Ordinal));
+            Assert.True(back.IndexOf("Tone", StringComparison.Ordinal) < back.IndexOf("Translation · Russian", StringComparison.Ordinal));
+
+            var empty = new SavedSentence { Sentence = "Nothing saved.", Speaker = "Kim" };
+            Assert.Contains("No explanation was saved with this sentence.", AnkiExporter.BuildSentenceBack(empty));
+
+            var escaped = AnkiExporter.BuildSentenceBack(Sentence(
+                keyChunk: "<k>",
+                gist: "<b>bold</b>\nsecond line",
+                notice: string.Empty,
+                grammar: string.Empty,
+                tone: string.Empty,
+                translation: "<x>",
+                language: "Klingon <y>"));
+            Assert.Contains("<div class=\"gist\">&lt;b&gt;bold&lt;/b&gt;<br>second line</div>", escaped);
+            Assert.DoesNotContain("What to notice", escaped);
+            Assert.Contains("<div class=\"label\">Translation · Klingon &lt;y&gt;</div>", escaped);
+            Assert.Contains("<div class=\"translation\">&lt;x&gt;</div>", escaped);
+        }
+
+        [Fact]
+        public void Sentence_notes_dedupe_on_line_and_sentence_with_sentence_model_and_key()
+        {
+            var rows = new[]
+            {
+                Sentence(),
+                Sentence(sentence: "  THE SQUALOR HERE IS UNUSUAL. "), // duplicate
+                Sentence(sentence: "It is cold.", keyChunk: "It is cold"),
+                Sentence(sentence: "The squalor here is unusual.", entryKey: "12:35"),
+            };
+
+            var notes = AnkiExporter.BuildSentenceNotes(rows);
+
+            Assert.Equal(3, notes.Count);
+            Assert.All(notes, n => Assert.Equal(AnkiExporter.SentenceModelName, n.Model));
+            Assert.All(notes, n => Assert.Equal(1, CountOf(n.Front, "{{c1::")));
+            Assert.Equal("disco-study lang::russian", notes[0].Tags);
+            Assert.Equal("12:34", notes[0].EntryKey);
+            Assert.Equal("12:34\n" + WordStore.NormalizeWord("The squalor here is unusual."), notes[0].Key);
+            Assert.Equal("It is cold", notes[1].Word);
+            Assert.Equal("disco-study", AnkiExporter.BuildSentenceTags(Sentence(language: "  ")));
+            Assert.Equal("disco-study lang::brazilian-portuguese", AnkiExporter.BuildSentenceTags(Sentence(language: "Brazilian Portuguese")));
         }
 
         [Fact]

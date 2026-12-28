@@ -249,7 +249,8 @@ namespace DiscoStudy.Core
             string errorMessage = "",
             int revealDepth = 0,
             bool replyOption = false,
-            string context = "")
+            string context = "",
+            bool saved = false)
         {
             return new StudyCard(
                 StudyCardScope.Sentence,
@@ -270,7 +271,7 @@ namespace DiscoStudy.Core
                 null,
                 string.Empty,
                 string.Empty,
-                false,
+                saved,
                 string.Empty,
                 revealDepth,
                 replyOption,

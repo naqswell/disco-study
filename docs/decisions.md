@@ -21,8 +21,10 @@ Agreed decisions for the project (from planning rounds).
    — the IL2CPP plugin stays free of native libraries on macOS and Windows, and
    `tools/anki/export_anki.py` (Python stdlib) reads it directly to build the
    sentence-cloze `.apkg`. Explicit Save only (card `Save` chip or `Ctrl/Cmd+S`;
-   tapping never saves); dedupe per line + word; `CloseAfterSave` on by default;
-   sentence-card notes come later.
+   tapping never saves); dedupe per line + word/sentence; `CloseAfterSave` on by
+   default; sentence cards save into the same `words.json` (`sentences` list) and
+   export as their own `DiscoStudy Sentence` cloze note type (one key chunk clozed;
+   back = gist, breakdown, notice/grammar/tone, translation).
    *Updated 2026-12-28 (product direction):* **the mod does not manage learning** —
    in game the user can only look things up (definitions, translation, grammar
    explanations) and add cards to Anki. Removed the session caps (8/12), recap

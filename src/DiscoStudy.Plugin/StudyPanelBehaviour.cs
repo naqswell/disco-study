@@ -2086,7 +2086,23 @@ namespace DiscoStudy.Plugin
             TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
             _cardObjects.Add(aiLabel.gameObject);
             CardPill(language, 13, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 22f, 8f);
-            y += 32f;
+
+            CardActionChip(
+                card.Saved ? "✓ Saved" : "Save",
+                14,
+                ContentWidth - 2f,
+                y - 3f,
+                () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
+                card.Saved ? SoftTextColor : GoldColor,
+                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
+                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
+                rightAligned: true);
+            y += 38f;
+
+            if (!string.IsNullOrEmpty(card.SaveNote))
+            {
+                y += CardBlock(card.SaveNote, 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 6f;
+            }
 
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
             var info = card.SentenceInfo;
@@ -3344,14 +3360,14 @@ namespace DiscoStudy.Plugin
             var state = _store!.State;
             var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
 
-            // Ctrl/Cmd+S is the Save shortcut for an open word/phrase card (S alone opens the
-            // sentence card). Any Ctrl/Cmd+S is consumed here, even with no word card open, so a
-            // modified S can never fall through to the plain-S sentence card branch below.
+            // Ctrl/Cmd+S is the Save shortcut for any open card (S alone opens the sentence
+            // card). Any Ctrl/Cmd+S is consumed here, even with no card open, so a modified S can
+            // never fall through to the plain-S sentence card branch below.
             if (Input.GetKeyDown(KeyCode.S) &&
                 (Input.GetKey(KeyCode.LeftControl) || Input.GetKey(KeyCode.RightControl) ||
                  Input.GetKey(KeyCode.LeftCommand) || Input.GetKey(KeyCode.RightCommand)))
             {
-                if (state.Card != null && state.Card.Scope == StudyCardScope.Word)
+                if (state.Card != null)
                 {
                     _store!.Dispatch(StudyIntent.SaveCard.Instance);
                 }

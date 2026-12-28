@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-28, after MVI review fixes and reply-list styling)
+# Session brief — Disco Study (state at 2026-12-28, after sentence-card Anki notes)
 
 ## What it is
 
@@ -35,14 +35,14 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = MVI review fixes (queued
-  observer/label notifications with snapshots, observer error handler wired to Plugin.Logger,
-  `context.Synchronized` for atomic async guard + side effects + Send, narrowed async try/catch,
-  docs; earlier: `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes, `6471c59`
-  mining-only simplification, `7b0941b` star chip, `af3abba` UI polish, `42886de` gating/sentence
-  cards, `b1a69c8` Save + Anki, `cf286a8` handoff).
-- Tests: 232 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
-  + 15 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = sentence-card Anki notes
+  (sentence Save chip + Ctrl/Cmd+S, `SavedSentence` in `words.json` with `sentences` list,
+  `DiscoStudy Sentence` cloze note type, `disco-study.apkg` exports both note types; earlier:
+  `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes,
+  `6471c59` mining-only simplification, `7b0941b` star chip, `af3abba` UI polish, `42886de`
+  gating/sentence cards, `b1a69c8` Save + Anki, `cf286a8` handoff).
+- Tests: 241 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+  + 20 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
 - Deployed to `<game>/BepInEx/plugins/DiscoStudy/` (DiscoStudy.Plugin.dll + DiscoStudy.Core.dll +
@@ -107,7 +107,10 @@ WordNet + keyless web translation only).
   `Translate to <lang>` → step 3 TRANSLATION (counted). Offline: note + Translate chip. Errors at
   word rung 2 / sentence step 1 offer `✦ Try again`. Advice line after 3 translations in a row
   (streak survives dismiss of translated cards, close/reopen panel, keyless repeats; resets when
-  a card is replaced/dismissed before its translation). Sentence card has no Save chip yet.
+  a card is replaced/dismissed before its translation). Sentence card has the same gold `Save`
+  chip right-aligned in its AI header row (muted `✓ Saved` after saving; `SaveNote` under the
+  header) and `Ctrl/Cmd+S` saves either card scope; a sentence save closes the panel with
+  `CloseAfterSave` unless the AI answer is loading (then `RequestSentenceAsync` fills the row).
 - Hit-testing: word chips and card buttons only inside `_viewportRect`; same word click again
   dismisses card; `×` dismisses; star/hint hit-tested on the panel top row.
 - HUD button: `.GameView` rect = main camera pixelRect in canvas units (native 2940x1912 →
@@ -191,21 +194,27 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 
 - Core `WordStore` (`src/DiscoStudy.Core/WordStore.cs`): `words.json` beside the caches (JSON, not
   SQLite: no native lib in the IL2CPP plugin, Python exporter reads it directly; recorded in
-  `docs/decisions.md` #5). Rows: word, lemma, line, speaker, entryKey, gloss (up to 2 WordNet
-  senses "(pos) gloss" per line), meaning/rephrase/translation (AI fields if fetched; keyless
-  Translate answer kept as translation), language, savedAtUtc, status `learning`|`tray`. Dedupe =
-  entryKey + case-insensitive word. Session = 20-min gap between saves: 1–8 `learning`, 9–12
-  `tray` (recap tray, excluded from Anki export), 13th `SessionFull`. Atomic temp+replace write,
-  rollback on I/O failure, unreadable file moved to `words.json.corrupt-<time>` (`LoadError`).
-- Core `AnkiExporter`: one note per `learning` row deduped word+line; front = speaker + line with
-  one `{{c1::word}}` (first whole-word case-insensitive match; HTML-escaped; appended-cloze
-  fallback); back = meaning (L1) else WordNet gloss, then Plain English rephrase, then
-  Translation · <lang>; tags `disco-study lang::<slug>`. Mirrored in
-  `tools/anki/export_anki.py` (stdlib only): `python3 tools/anki/export_anki.py <words.json>
-  --out DIR` → `disco-study.apkg` (legacy schema-11 package, cloze note type "DiscoStudy
-  Sentence Cloze", deck "Disco Study"; GUID = sha1(entryKey+"\n"+word)) + `disco-study.csv`.
-  Verified by importing the .apkg into Anki's Python backend (25.09.5): cloze renders `[...]`,
-  answer fields render, re-import dedupes.
+  `docs/decisions.md` #5). `words` rows: word, lemma, line, speaker, entryKey, gloss (up to 3
+  WordNet senses "(pos) gloss" per line), meaning/rephrase/translation (AI fields if fetched;
+  keyless Translate answer kept as translation), language, savedAtUtc, status `saved` (legacy
+  `learning`/`tray`/`dropped` kept verbatim and exported). `sentences` rows: sentence, speaker,
+  line, entryKey, keyChunk (first revealed chunk; empty => whole-sentence cloze fallback), gist,
+  chunks [{text, plain}] (up to `SentenceExplanation.MaxChunks`), notice, grammar, tone,
+  translation, language, savedAtUtc, status. Dedupe = entryKey + case-insensitive word/sentence.
+  `SavedWordRequest.FromCard` / `SavedSentenceRequest.FromCard` snapshot only revealed fields;
+  `UpdateAnswers` / `UpdateSentenceAnswers` fill later reveals once and persist. Atomic
+  temp+replace write, rollback on I/O failure, unreadable file moved to
+  `words.json.corrupt-<time>` (`LoadError`).
+- Core `AnkiExporter` + `tools/anki/export_anki.py` (stdlib only): `python3
+  tools/anki/export_anki.py <words.json> --out DIR` → `disco-study.apkg` (legacy schema-11
+  package, deck "Disco Study") + `disco-study.csv`. Word notes (`DiscoStudy Sentence Cloze`):
+  dedupe line+word, front speaker + line with one `{{c1::word}}`, back meaning/WordNet gloss,
+  Plain English rephrase, Translation · <lang>; GUID = sha1(entryKey+"\n"+word). Sentence notes
+  (`DiscoStudy Sentence`, cloze model `SENTENCE_MODEL_ID = 1798761600003`): dedupe
+  line+sentence (normalized), front speaker + sentence with one `{{c1::keyChunk}}` (whole
+  sentence fallback), back Gist, Breakdown chunks (`“text” — plain`), What to notice, Grammar,
+  Tone, Translation · <lang>; GUID = sha1(entryKey+"\n"+sentence). Tags `disco-study
+  lang::<slug>` for both. Exporter reads `words` + `sentences` lists from `words.json`.
 - MVI: aligned with MVIKotlin's separate channels — `StudyMsg` only reaches the pure reducer
   (`Send`), `StudyAction` is the executor-only channel (`Forward`, empty today), `StudyLabel` is
   the one-off side-effect channel (`ObserveLabels`); executor side effects (labels, saved-row
@@ -222,11 +231,9 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   AI header; re-tapping a saved word shows `✓ Saved`.
 - Plugin: `[Study] CloseAfterSave` config (default true); `WordStore` at
   `BepInEx/plugins/DiscoStudy/words.json`; gold `Save` chip right-aligned in the word/phrase
-  card's AI header row (muted `✓ Saved` after saving; `✓` and `Save` render fine); `Ctrl/Cmd+S`
-  shortcut consumed for any Ctrl/Cmd+S (with a word/phrase card open it saves; on a sentence card
-  or with no card it does nothing — never falls through to plain `S`). Ctrl verified live with
-  synthetic key events; Cmd chord untested live — synthetic Cmd+flag events reached the panel as
-  plain S, likely a harness limitation, check on real keyboard. Sentence card has no Save chip yet.
+  AND sentence card AI header row (muted `✓ Saved` after saving; `SaveNote` under the header for
+  duplicate/waiting/failure); `Ctrl/Cmd+S` saves any open card (consumed even with no card so it
+  never falls through to plain `S`).
 - Review fixes applied after the subagent review: saving while the AI card is still loading keeps
   the panel open and `WordStore.UpdateAnswers` fills the row when `LlmUpdated(Success)` lands
   (no auto-close while loading); unknown/missing stored statuses preserved (only empty → learning)
@@ -327,19 +334,17 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
    never blocks saving. Not required for the deck-file workflow.
 2. **Export convenience**: the Python exporter already writes a portable `disco-study.apkg` +
    CSV; optional next step could be a double-click launcher or an in-game export action.
-3. **Sentence-card notes** (mining only): save a sentence card as one Anki note (`DiscoStudy
-   Sentence`, one key chunk clozed, speaker, gist, breakdown, translation) — no caps/trays.
-4. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
+3. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
    collide when replies share a destination; LLM requests not wired to a per-lookup CTS (client
    honours token only); full transcript rebuild on every state change / scroll step (no pooling);
    `Explain grammar` from a word in a multi-sentence line opens sentence 0; cache Set is
    delete-then-move; HttpClient / static canvas / generated sprites not disposed on rebuild; dead
    StudyFormat helpers + tests only; `LlmExplanation` non-object JSON; SentenceSplitter
    digit-start "3. 5".
-5. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
+4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
    / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
    triage / tray / caps are **dropped** by the product direction above.)
-6. **Blocked on user**: real LLM API key (only mock tested live), Windows build/test
+5. **Blocked on user**: real LLM API key (only mock tested live), Windows build/test
    (`scripts/install-windows.ps1` missing), pushing repo to GitHub.
-7. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
+6. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
    after each increment. Re-review with a subagent after big increments.

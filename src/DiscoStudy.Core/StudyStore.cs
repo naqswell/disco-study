@@ -617,10 +617,22 @@ namespace DiscoStudy.Core
             var state = context.State;
             if (state.LookupId == lookupId && state.Card != null && state.Card.Saved)
             {
-                UpdateSavedRow(card, context);
+                UpdateSavedCard(card, context);
             }
 
             context.Send(new StudyMsg.CardRevealed(lookupId, card));
+        }
+
+        private void UpdateSavedCard(StudyCard card, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            if (card.Scope == StudyCardScope.Word)
+            {
+                UpdateSavedRow(card, context);
+            }
+            else
+            {
+                UpdateSavedSentence(card, context);
+            }
         }
 
         /// <summary>
@@ -646,6 +658,32 @@ namespace DiscoStudy.Core
             catch (Exception e)
             {
                 context.Publish(new StudyLabel("Could not update the saved word: " + e.Message));
+            }
+        }
+
+        /// <summary>
+        /// Writes the revealed answers of a saved sentence card into its row (only revealed fields:
+        /// step 1 gist/chunks/key chunk, step 2 notice/grammar/tone, step 3 translation).
+        /// </summary>
+        private void UpdateSavedSentence(StudyCard card, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var savedWords = _dependencies.SavedWords;
+            if (savedWords == null || card.Scope != StudyCardScope.Sentence)
+            {
+                return;
+            }
+
+            try
+            {
+                var request = SavedSentenceRequest.FromCard(card, _dependencies.Settings.TargetLanguage);
+                if (savedWords.UpdateSentenceAnswers(request))
+                {
+                    context.Publish(new StudyLabel($"Saved sentence \"{StudyFormat.Clip(card.Sentence, 60)}\" updated with the revealed answers"));
+                }
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("Could not update the saved sentence: " + e.Message));
             }
         }
 
@@ -1023,8 +1061,14 @@ namespace DiscoStudy.Core
         {
             var state = context.State;
             var card = state.Card;
-            if (card == null || card.Scope != StudyCardScope.Word)
+            if (card == null)
             {
+                return;
+            }
+
+            if (card.Scope == StudyCardScope.Sentence)
+            {
+                ExecuteSaveSentenceCard(state, card, context);
                 return;
             }
 
@@ -1069,6 +1113,56 @@ namespace DiscoStudy.Core
 
                 case SaveOutcome.Duplicate:
                     context.Publish(new StudyLabel($"Already saved: \"{card.Word}\" in {card.Line.Key}"));
+                    break;
+            }
+        }
+
+        /// <summary>
+        /// Explicit Save on the open sentence card: snapshots the revealed sentence answers into the
+        /// saved sentence list. Keeps the panel open while the AI answer is still loading so the
+        /// row can be filled when it arrives; otherwise CloseAfterSave closes it like a word save.
+        /// </summary>
+        private void ExecuteSaveSentenceCard(StudyState state, StudyCard card, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var words = _dependencies.SavedWords;
+            if (words == null)
+            {
+                context.Publish(new StudyLabel("Save unavailable: the word list could not be opened"));
+                context.Send(new StudyMsg.CardSaved(state.LookupId, card.Saved, "Saving is not available: the word list could not be opened."));
+                return;
+            }
+
+            SentenceSaveResult result;
+            try
+            {
+                result = words.SaveSentence(SavedSentenceRequest.FromCard(card, _dependencies.Settings.TargetLanguage));
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("Save failed: " + e.Message));
+                context.Send(new StudyMsg.CardSaved(state.LookupId, card.Saved, "Save failed — see the log."));
+                return;
+            }
+
+            var saved = card.Saved || result.Added || result.Outcome == SaveOutcome.Duplicate;
+            var waitingForAi = result.Added && card.SentenceStatus == LlmStatus.Loading;
+            var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
+            context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
+            switch (result.Outcome)
+            {
+                case SaveOutcome.Saved:
+                    context.Publish(new StudyLabel(
+                        $"Saved sentence \"{StudyFormat.Clip(card.Sentence, 60)}\" from {card.Line.Key} to the sentence list (#{result.TotalCount})"));
+                    if (_dependencies.CloseAfterSave && !waitingForAi)
+                    {
+                        context.Send(StudyMsg.PanelClosed.Instance);
+                        context.Publish(new StudyLabel("Panel closed after save"));
+                    }
+
+                    break;
+
+                case SaveOutcome.Duplicate:
+                    context.Publish(new StudyLabel($"Already saved: \"{StudyFormat.Clip(card.Sentence, 60)}\" in {card.Line.Key}"));
                     break;
             }
         }
@@ -1156,9 +1250,10 @@ namespace DiscoStudy.Core
                 (current != null && current.Scope == StudyCardScope.Sentence && StudyReducer.SameLine(current.Line, line)
                     ? context.State.CardAnchorSeq
                     : null);
+            var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.ContainsSentence(line.Key, sentence);
             context.Send(new StudyMsg.CardShown(
                 lookupId,
-                StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 0, replyOption: intent.ReplyOption, context: previousSentence),
+                StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 0, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
                 anchorSeq));
         }
 
@@ -1226,7 +1321,7 @@ namespace DiscoStudy.Core
                     if (card.Saved)
                     {
                         var withTranslation = card.WithTranslation(LlmStatus.Success, translated, string.Empty);
-                        UpdateSavedRow(withTranslation.WithReveal(withTranslation.FinalDepth), context);
+                        UpdateSavedCard(withTranslation.WithReveal(withTranslation.FinalDepth), context);
                     }
                 }
 
@@ -1288,11 +1383,16 @@ namespace DiscoStudy.Core
 
             context.Synchronized(state =>
             {
-                if (CurrentOpenCard(state, lookupId, StudyCardScope.Sentence) != null)
+                var card = CurrentOpenCard(state, lookupId, StudyCardScope.Sentence);
+                if (card != null)
                 {
                     context.Publish(new StudyLabel(
                         $"Sentence card shown (cache=False, language={_dependencies.Settings.TargetLanguage}): " +
                         $"gist=\"{StudyFormat.Clip(answer.Gist, 60)}\" translation=\"{StudyFormat.Clip(answer.Translation, 60)}\""));
+                    if (card.Saved)
+                    {
+                        UpdateSavedCard(card.WithSentence(LlmStatus.Success, answer, string.Empty), context);
+                    }
                 }
 
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Success, answer));

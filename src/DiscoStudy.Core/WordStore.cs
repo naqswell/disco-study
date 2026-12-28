@@ -133,6 +133,183 @@ namespace DiscoStudy.Core
         }
     }
 
+    /// <summary>One saved verbatim chunk of a sentence with its plain-English gloss.</summary>
+    public sealed class SavedChunk
+    {
+        public string Text { get; set; } = string.Empty;
+
+        public string Plain { get; set; } = string.Empty;
+    }
+
+    /// <summary>One saved sentence card together with its line context and the answers revealed at save time.</summary>
+    public sealed class SavedSentence
+    {
+        public int Id { get; set; }
+
+        /// <summary>The sentence shown on the card (verbatim from its line).</summary>
+        public string Sentence { get; set; } = string.Empty;
+
+        public string Speaker { get; set; } = string.Empty;
+
+        /// <summary>The full dialogue line (or reply option) the sentence came from.</summary>
+        public string Line { get; set; } = string.Empty;
+
+        /// <summary>Stable line key, "conversationId:entryId".</summary>
+        public string EntryKey { get; set; } = string.Empty;
+
+        /// <summary>The key chunk to cloze (the first revealed chunk); empty falls back to the whole sentence.</summary>
+        public string KeyChunk { get; set; } = string.Empty;
+
+        public string Gist { get; set; } = string.Empty;
+
+        public List<SavedChunk> Chunks { get; set; } = new List<SavedChunk>();
+
+        public string Notice { get; set; } = string.Empty;
+
+        public string Grammar { get; set; } = string.Empty;
+
+        public string Tone { get; set; } = string.Empty;
+
+        public string Translation { get; set; } = string.Empty;
+
+        public string Language { get; set; } = string.Empty;
+
+        /// <summary>UTC timestamp, ISO-8601 ("2026-12-28T10:15:00Z").</summary>
+        public string SavedAtUtc { get; set; } = string.Empty;
+
+        public string Status { get; set; } = WordStore.StatusSaved;
+    }
+
+    /// <summary>Everything the executor sends when the reader explicitly saves a sentence card.</summary>
+    public sealed class SavedSentenceRequest
+    {
+        public string Sentence { get; set; } = string.Empty;
+
+        public string Speaker { get; set; } = string.Empty;
+
+        public string Line { get; set; } = string.Empty;
+
+        public string EntryKey { get; set; } = string.Empty;
+
+        public string KeyChunk { get; set; } = string.Empty;
+
+        public string Gist { get; set; } = string.Empty;
+
+        public List<SavedChunk> Chunks { get; set; } = new List<SavedChunk>();
+
+        public string Notice { get; set; } = string.Empty;
+
+        public string Grammar { get; set; } = string.Empty;
+
+        public string Tone { get; set; } = string.Empty;
+
+        public string Translation { get; set; } = string.Empty;
+
+        public string Language { get; set; } = string.Empty;
+
+        /// <summary>
+        /// Snapshots only the parts of the sentence card that are revealed right now: step 1 adds the
+        /// gist, up to <see cref="SentenceExplanation.MaxChunks"/> chunks and the first chunk as key;
+        /// step 2 adds notice/grammar/tone; step 3 (or a keyless translation) adds the translation.
+        /// </summary>
+        public static SavedSentenceRequest FromCard(StudyCard card, string language)
+        {
+            if (card == null)
+            {
+                throw new ArgumentNullException(nameof(card));
+            }
+
+            var depth = card.RevealDepth;
+            var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
+            var info = (status == LlmStatus.Success || status == LlmStatus.Cached) ? card.SentenceInfo : null;
+
+            var keyChunk = string.Empty;
+            var gist = string.Empty;
+            var chunks = new List<SavedChunk>();
+            var notice = string.Empty;
+            var grammar = string.Empty;
+            var tone = string.Empty;
+            var translation = string.Empty;
+
+            if (info != null && depth >= 1)
+            {
+                gist = info.Gist ?? string.Empty;
+                for (var i = 0; i < info.Chunks.Count && i < SentenceExplanation.MaxChunks; i++)
+                {
+                    var chunk = info.Chunks[i];
+                    if (chunk == null)
+                    {
+                        continue;
+                    }
+
+                    chunks.Add(new SavedChunk { Text = chunk.Text ?? string.Empty, Plain = chunk.Plain ?? string.Empty });
+                }
+
+                if (chunks.Count > 0)
+                {
+                    keyChunk = chunks[0].Text;
+                }
+            }
+
+            if (info != null && depth >= 2)
+            {
+                notice = info.Notice ?? string.Empty;
+                grammar = info.Grammar ?? string.Empty;
+                tone = info.Tone ?? string.Empty;
+            }
+
+            if (info != null && depth >= card.FinalDepth)
+            {
+                translation = info.Translation ?? string.Empty;
+            }
+
+            if (translation.Length == 0 && card.TranslationStatus == LlmStatus.Success && card.TranslationRevealed)
+            {
+                translation = card.Translation ?? string.Empty;
+            }
+
+            return new SavedSentenceRequest
+            {
+                Sentence = card.Sentence,
+                Speaker = card.Line.Speaker,
+                Line = card.Line.Text,
+                EntryKey = card.Line.Key,
+                KeyChunk = keyChunk,
+                Gist = gist,
+                Chunks = chunks,
+                Notice = notice,
+                Grammar = grammar,
+                Tone = tone,
+                Translation = translation,
+                Language = language ?? string.Empty,
+            };
+        }
+    }
+
+    public sealed class SentenceSaveResult
+    {
+        public SentenceSaveResult(SaveOutcome outcome, SavedSentence? sentence, int totalCount, string note)
+        {
+            Outcome = outcome;
+            Sentence = sentence;
+            TotalCount = totalCount;
+            Note = note ?? string.Empty;
+        }
+
+        public SaveOutcome Outcome { get; }
+
+        /// <summary>The new or existing row.</summary>
+        public SavedSentence? Sentence { get; }
+
+        /// <summary>Number of saved sentences after this save attempt.</summary>
+        public int TotalCount { get; }
+
+        /// <summary>Short line shown on the card after the save attempt.</summary>
+        public string Note { get; }
+
+        public bool Added => Outcome == SaveOutcome.Saved;
+    }
+
     public enum SaveOutcome
     {
         /// <summary>A new row was added to the saved word list.</summary>
@@ -193,6 +370,7 @@ namespace DiscoStudy.Core
         private readonly string _path;
         private readonly object _gate = new object();
         private readonly List<SavedWord> _words = new List<SavedWord>();
+        private readonly List<SavedSentence> _sentences = new List<SavedSentence>();
         private int _nextId = 1;
         private bool _unreadableOnDisk;
 
@@ -241,6 +419,39 @@ namespace DiscoStudy.Core
             lock (_gate)
             {
                 return FindLocked(entryKey, word) != null;
+            }
+        }
+
+        /// <summary>Number of saved sentence cards.</summary>
+        public int SentenceCount
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _sentences.Count;
+                }
+            }
+        }
+
+        /// <summary>Snapshot of all saved sentence rows, oldest first.</summary>
+        public IReadOnlyList<SavedSentence> Sentences
+        {
+            get
+            {
+                lock (_gate)
+                {
+                    return _sentences.ToArray();
+                }
+            }
+        }
+
+        /// <summary>True when this sentence (normalised, case-insensitive) was already saved from this line.</summary>
+        public bool ContainsSentence(string entryKey, string sentence)
+        {
+            lock (_gate)
+            {
+                return FindSentenceLocked(entryKey, sentence) != null;
             }
         }
 
@@ -370,6 +581,174 @@ namespace DiscoStudy.Core
             }
         }
 
+        /// <summary>
+        /// Explicit save of a sentence card. Dedupes on line + sentence, persists immediately and
+        /// shares the monotonic id counter with saved words (separate list in words.json).
+        /// </summary>
+        public SentenceSaveResult SaveSentence(SavedSentenceRequest request)
+        {
+            if (request == null)
+            {
+                throw new ArgumentNullException(nameof(request));
+            }
+
+            lock (_gate)
+            {
+                var sentence = (request.Sentence ?? string.Empty).Trim();
+                if (sentence.Length == 0)
+                {
+                    throw new ArgumentException("A sentence is required.", nameof(request));
+                }
+
+                var entryKey = request.EntryKey ?? string.Empty;
+                var existing = FindSentenceLocked(entryKey, sentence);
+                if (existing != null)
+                {
+                    return new SentenceSaveResult(
+                        SaveOutcome.Duplicate,
+                        existing,
+                        _sentences.Count,
+                        "Already saved — not added again.");
+                }
+
+                var row = new SavedSentence
+                {
+                    Id = _nextId,
+                    Sentence = sentence,
+                    Speaker = (request.Speaker ?? string.Empty).Trim(),
+                    Line = request.Line ?? string.Empty,
+                    EntryKey = entryKey,
+                    KeyChunk = (request.KeyChunk ?? string.Empty).Trim(),
+                    Gist = (request.Gist ?? string.Empty).Trim(),
+                    Chunks = CopyChunks(request.Chunks),
+                    Notice = (request.Notice ?? string.Empty).Trim(),
+                    Grammar = (request.Grammar ?? string.Empty).Trim(),
+                    Tone = (request.Tone ?? string.Empty).Trim(),
+                    Translation = (request.Translation ?? string.Empty).Trim(),
+                    Language = (request.Language ?? string.Empty).Trim(),
+                    SavedAtUtc = DateTime.UtcNow.ToString("yyyy-MM-ddTHH:mm:ssZ", CultureInfo.InvariantCulture),
+                    Status = StatusSaved,
+                };
+                _sentences.Add(row);
+                _nextId++;
+                try
+                {
+                    PersistLocked();
+                }
+                catch (Exception)
+                {
+                    _sentences.Remove(row);
+                    _nextId--;
+                    throw;
+                }
+
+                return new SentenceSaveResult(SaveOutcome.Saved, row, _sentences.Count, "Saved ✓");
+            }
+        }
+
+        /// <summary>
+        /// Fills in the revealed answers of a sentence saved while the AI answer was still loading
+        /// (or before reveal steps). Only non-empty fields are written; returns true when the row
+        /// changed. The key chunk is allowed to replace an earlier empty fallback.
+        /// </summary>
+        public bool UpdateSentenceAnswers(SavedSentenceRequest request)
+        {
+            if (request == null)
+            {
+                throw new ArgumentNullException(nameof(request));
+            }
+
+            lock (_gate)
+            {
+                var row = FindSentenceLocked(request.EntryKey ?? string.Empty, request.Sentence ?? string.Empty);
+                if (row == null)
+                {
+                    return false;
+                }
+
+                var oldKeyChunk = row.KeyChunk;
+                var oldGist = row.Gist;
+                var oldChunks = CopyChunks(row.Chunks);
+                var oldNotice = row.Notice;
+                var oldGrammar = row.Grammar;
+                var oldTone = row.Tone;
+                var oldTranslation = row.Translation;
+                var changed = false;
+
+                var newKeyChunk = (request.KeyChunk ?? string.Empty).Trim();
+                if (newKeyChunk.Length > 0 && row.KeyChunk != newKeyChunk)
+                {
+                    row.KeyChunk = newKeyChunk;
+                    changed = true;
+                }
+
+                var newGist = (request.Gist ?? string.Empty).Trim();
+                if (newGist.Length > 0 && row.Gist != newGist)
+                {
+                    row.Gist = newGist;
+                    changed = true;
+                }
+
+                var newChunks = CopyChunks(request.Chunks);
+                if (newChunks.Count > 0 && !SameChunks(row.Chunks, newChunks))
+                {
+                    row.Chunks = newChunks;
+                    changed = true;
+                }
+
+                var newNotice = (request.Notice ?? string.Empty).Trim();
+                if (newNotice.Length > 0 && row.Notice != newNotice)
+                {
+                    row.Notice = newNotice;
+                    changed = true;
+                }
+
+                var newGrammar = (request.Grammar ?? string.Empty).Trim();
+                if (newGrammar.Length > 0 && row.Grammar != newGrammar)
+                {
+                    row.Grammar = newGrammar;
+                    changed = true;
+                }
+
+                var newTone = (request.Tone ?? string.Empty).Trim();
+                if (newTone.Length > 0 && row.Tone != newTone)
+                {
+                    row.Tone = newTone;
+                    changed = true;
+                }
+
+                var newTranslation = (request.Translation ?? string.Empty).Trim();
+                if (newTranslation.Length > 0 && row.Translation != newTranslation)
+                {
+                    row.Translation = newTranslation;
+                    changed = true;
+                }
+
+                if (!changed)
+                {
+                    return false;
+                }
+
+                try
+                {
+                    PersistLocked();
+                }
+                catch (Exception)
+                {
+                    row.KeyChunk = oldKeyChunk;
+                    row.Gist = oldGist;
+                    row.Chunks = oldChunks;
+                    row.Notice = oldNotice;
+                    row.Grammar = oldGrammar;
+                    row.Tone = oldTone;
+                    row.Translation = oldTranslation;
+                    throw;
+                }
+
+                return true;
+            }
+        }
+
         private SavedWord? FindLocked(string entryKey, string word)
         {
             var key = NormalizeWord(word);
@@ -384,6 +763,66 @@ namespace DiscoStudy.Core
             }
 
             return null;
+        }
+
+        private SavedSentence? FindSentenceLocked(string entryKey, string sentence)
+        {
+            var key = NormalizeWord(sentence);
+            var entry = entryKey ?? string.Empty;
+            for (var i = 0; i < _sentences.Count; i++)
+            {
+                var row = _sentences[i];
+                if (row.EntryKey == entry && NormalizeWord(row.Sentence) == key)
+                {
+                    return row;
+                }
+            }
+
+            return null;
+        }
+
+        private static List<SavedChunk> CopyChunks(IReadOnlyList<SavedChunk>? chunks)
+        {
+            var copy = new List<SavedChunk>();
+            if (chunks == null)
+            {
+                return copy;
+            }
+
+            for (var i = 0; i < chunks.Count && i < SentenceExplanation.MaxChunks; i++)
+            {
+                var chunk = chunks[i];
+                if (chunk == null)
+                {
+                    continue;
+                }
+
+                copy.Add(new SavedChunk
+                {
+                    Text = (chunk.Text ?? string.Empty).Trim(),
+                    Plain = (chunk.Plain ?? string.Empty).Trim(),
+                });
+            }
+
+            return copy;
+        }
+
+        private static bool SameChunks(IReadOnlyList<SavedChunk> a, IReadOnlyList<SavedChunk> b)
+        {
+            if (a.Count != b.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < a.Count; i++)
+            {
+                if (a[i].Text != b[i].Text || a[i].Plain != b[i].Plain)
+                {
+                    return false;
+                }
+            }
+
+            return true;
         }
 
         /// <summary>
@@ -407,6 +846,8 @@ namespace DiscoStudy.Core
             public int Version { get; set; } = 1;
 
             public List<SavedWord> Words { get; set; } = new List<SavedWord>();
+
+            public List<SavedSentence> Sentences { get; set; } = new List<SavedSentence>();
         }
 
         private void Load()
@@ -458,12 +899,46 @@ namespace DiscoStudy.Core
                         _nextId = row.Id + 1;
                     }
                 }
+
+                if (file.Sentences != null)
+                {
+                    foreach (var row in file.Sentences)
+                    {
+                        if (row == null || string.IsNullOrWhiteSpace(row.Sentence))
+                        {
+                            continue;
+                        }
+
+                        row.Sentence = row.Sentence.Trim();
+                        row.Chunks = CopyChunks(row.Chunks);
+                        if (string.IsNullOrWhiteSpace(row.Status))
+                        {
+                            row.Status = StatusSaved;
+                        }
+                        else
+                        {
+                            row.Status = row.Status.Trim();
+                        }
+
+                        if (row.Id <= 0 || _sentences.Any(s => s.Id == row.Id) || _words.Any(w => w.Id == row.Id))
+                        {
+                            row.Id = _nextId;
+                        }
+
+                        _sentences.Add(row);
+                        if (row.Id >= _nextId)
+                        {
+                            _nextId = row.Id + 1;
+                        }
+                    }
+                }
             }
             catch (Exception e) when (e is IOException || e is JsonException || e is UnauthorizedAccessException || e is NotSupportedException)
             {
                 // Keep the unreadable file for inspection instead of overwriting it on the next save.
                 LoadError = e.Message;
                 _words.Clear();
+                _sentences.Clear();
                 _nextId = 1;
                 try
                 {
@@ -499,7 +974,7 @@ namespace DiscoStudy.Core
                 _unreadableOnDisk = false;
             }
 
-            var payload = JsonSerializer.Serialize(new WordFile { Version = 1, Words = _words }, JsonOptions);
+            var payload = JsonSerializer.Serialize(new WordFile { Version = 1, Words = _words, Sentences = _sentences }, JsonOptions);
             var temp = _path + "." + Guid.NewGuid().ToString("N") + ".tmp";
             try
             {

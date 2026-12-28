@@ -6,11 +6,13 @@
 WORDS_JSON defaults to the plugin's words.json in the Disco Elysium Steam install
 (or $DISCO_WORDS). Outputs, in --out (default: the folder of words.json):
 
-    disco-study.apkg   double-click to import into Anki (note type "DiscoStudy Sentence Cloze")
+    disco-study.apkg   double-click to import into Anki (note types "DiscoStudy Sentence Cloze"
+                       for saved words and "DiscoStudy Sentence" for saved sentence cards)
     disco-study.csv    plain CSV fallback (columns: Text, Back Extra, Tags)
 
-One note per saved word (every row in words.json is exported; the mod keeps no
-learning status, caps or trays), one cloze per note, no duplicates for word + line.
+One note per saved word or sentence card (every row in words.json is exported; the
+mod keeps no learning status, caps or trays), one cloze per note, no duplicates for
+line + word/sentence.
 The cloze/back rules mirror src/DiscoStudy.Core/AnkiExporter.cs - keep the two in
 sync (tools/anki/test_export_anki.py pins this side, Core tests pin the C# side).
 
@@ -32,11 +34,13 @@ import zipfile
 
 DECK_NAME = "Disco Study"
 MODEL_NAME = "DiscoStudy Sentence Cloze"
+SENTENCE_MODEL_NAME = "DiscoStudy Sentence"
 BASE_TAG = "disco-study"
 
-# Fixed ids so re-imports map to the same note type and deck instead of duplicating them.
+# Fixed ids so re-imports map to the same note types and deck instead of duplicating them.
 MODEL_ID = 1798761600001
 DECK_ID = 1798761600002
+SENTENCE_MODEL_ID = 1798761600003
 
 STYLE = """\
 .card { font-family: -apple-system, "Helvetica Neue", Arial, sans-serif; font-size: 20px;
@@ -49,7 +53,7 @@ STYLE = """\
 .label { font-size: 11px; font-weight: bold; letter-spacing: 0.08em; text-transform: uppercase;
          color: #7c818c; margin-top: 12px; margin-bottom: 2px; }
 .meaning { font-size: 19px; }
-.rephrase, .translation { font-size: 18px; }
+.rephrase, .translation, .gist, .chunk, .notice, .grammar, .tone { font-size: 18px; }
 .muted { color: #8a8f98; font-style: italic; }
 """
 
@@ -200,26 +204,112 @@ def slug(text):
     return "".join(out).strip("-")
 
 
-def build_tags(word):
+def tags_for_language(language):
     tags = [BASE_TAG]
-    language = slug(as_text(word.get("language")))
-    if language:
-        tags.append("lang::" + language)
+    lang = slug(language)
+    if lang:
+        tags.append("lang::" + lang)
     return " ".join(tags)
 
 
-def load_words(path):
+def build_tags(word):
+    return tags_for_language(as_text(word.get("language")))
+
+
+def sentence_cloze(sentence, key_chunk):
+    """Cloze the key chunk; with no revealed chunk, cloze the whole sentence."""
+    sentence = sentence or ""
+    key_chunk = (key_chunk or "").strip()
+    if not key_chunk:
+        return "{{c1::" + escape(sentence) + "}}"
+    return cloze_sentence(sentence, key_chunk)
+
+
+def build_sentence_front(sentence):
+    parts = []
+    speaker = as_text(sentence.get("speaker"))
+    if speaker:
+        parts.append('<div class="speaker">' + escape(speaker) + "</div>")
+    parts.append(
+        '<div class="line">'
+        + sentence_cloze(as_text(sentence.get("sentence")), as_text(sentence.get("keyChunk")))
+        + "</div>"
+    )
+    return "".join(parts)
+
+
+def sentence_chunks(sentence):
+    raw = sentence.get("chunks")
+    if not isinstance(raw, list):
+        return []
+    chunks = []
+    for chunk in raw:
+        if not isinstance(chunk, dict):
+            continue
+        text = as_text(chunk.get("text"))
+        plain = as_text(chunk.get("plain"))
+        if text or plain:
+            chunks.append((text, plain))
+    return chunks
+
+
+def build_sentence_back(sentence):
+    gist = as_text(sentence.get("gist"))
+    notice = as_text(sentence.get("notice"))
+    grammar = as_text(sentence.get("grammar"))
+    tone = as_text(sentence.get("tone"))
+    translation = as_text(sentence.get("translation"))
+    language = as_text(sentence.get("language"))
+
+    parts = []
+    if gist:
+        parts.append('<div class="label">Gist</div>')
+        parts.append('<div class="gist">' + multiline(gist) + "</div>")
+    chunks = sentence_chunks(sentence)
+    if chunks:
+        parts.append('<div class="label">Breakdown</div>')
+        for text, plain in chunks:
+            parts.append('<div class="chunk">“' + escape(text) + "” — " + multiline(plain) + "</div>")
+    for label, css_class, value in (
+        ("What to notice", "notice", notice),
+        ("Grammar", "grammar", grammar),
+        ("Tone", "tone", tone),
+    ):
+        if value:
+            parts.append('<div class="label">' + escape(label) + "</div>")
+            parts.append('<div class="' + css_class + '">' + multiline(value) + "</div>")
+    if translation:
+        label = "Translation · " + language if language else "Translation"
+        parts.append('<div class="label">' + escape(label) + "</div>")
+        parts.append('<div class="translation">' + multiline(translation) + "</div>")
+    if not parts:
+        parts.append('<div class="muted">No explanation was saved with this sentence.</div>')
+    return "".join(parts)
+
+
+def build_sentence_tags(sentence):
+    return tags_for_language(as_text(sentence.get("language")))
+
+
+def load_store(path):
     with open(path, "r", encoding="utf-8") as handle:
         data = json.load(handle)
     if isinstance(data, list):
-        words = data
+        words, sentences = data, []
     elif isinstance(data, dict):
         words = data.get("words") or []
+        sentences = data.get("sentences") or []
     else:
         raise ValueError("words.json must contain an object with a 'words' list")
     if not isinstance(words, list):
         raise ValueError("words.json: 'words' must be a list")
-    return words
+    if not isinstance(sentences, list):
+        raise ValueError("words.json: 'sentences' must be a list")
+    return words, sentences
+
+
+def load_words(path):
+    return load_store(path)[0]
 
 
 def build_notes(words):
@@ -243,8 +333,40 @@ def build_notes(words):
             "tags": build_tags(word),
             "word": text,
             "entryKey": entry_key,
+            "model": MODEL_NAME,
+            "guidKey": key,
         })
     return notes
+
+
+def build_sentence_notes(sentences):
+    notes = []
+    seen = set()
+    for sentence in sentences:
+        if not isinstance(sentence, dict):
+            continue
+        text = as_text(sentence.get("sentence"))
+        if not text:
+            continue
+        entry_key = as_text(sentence.get("entryKey"))
+        key = entry_key + "\n" + normalize_word(text)
+        if key in seen:
+            continue
+        seen.add(key)
+        notes.append({
+            "front": build_sentence_front(sentence),
+            "back": build_sentence_back(sentence),
+            "tags": build_sentence_tags(sentence),
+            "word": as_text(sentence.get("keyChunk")),
+            "entryKey": entry_key,
+            "model": SENTENCE_MODEL_NAME,
+            "guidKey": key,
+        })
+    return notes
+
+
+def build_all_notes(words, sentences):
+    return build_notes(words) + build_sentence_notes(sentences)
 
 
 def default_dconf(mod):
@@ -267,9 +389,9 @@ def deck_entry(deck_id, name, mod):
     }
 
 
-def model_entry(mod):
+def model_entry(mod, model_id=MODEL_ID, model_name=MODEL_NAME):
     return {
-        "id": MODEL_ID, "name": MODEL_NAME, "type": 1, "mod": mod, "usn": 0, "sortf": 0,
+        "id": model_id, "name": model_name, "type": 1, "mod": mod, "usn": 0, "sortf": 0,
         "did": DECK_ID, "tags": [], "vers": [],
         "tmpls": [{
             "name": "Cloze", "ord": 0,
@@ -307,7 +429,10 @@ def build_collection_sqlite(path, notes):
             "timeLim": 0, "sortBackwards": False, "addToCur": True, "curDeck": 1, "newBury": True,
             "newSpread": 0, "dueCounts": True, "curModel": MODEL_ID, "collapseTime": 1200,
         }
-        models = {str(MODEL_ID): model_entry(now_sec)}
+        models = {
+            str(MODEL_ID): model_entry(now_sec, MODEL_ID, MODEL_NAME),
+            str(SENTENCE_MODEL_ID): model_entry(now_sec, SENTENCE_MODEL_ID, SENTENCE_MODEL_NAME),
+        }
         decks = {
             "1": deck_entry(1, "Default", now_sec),
             str(DECK_ID): deck_entry(DECK_ID, DECK_NAME, now_sec),
@@ -322,14 +447,17 @@ def build_collection_sqlite(path, notes):
         for index, note in enumerate(notes):
             note_id = now_ms + index
             card_id = now_ms + 100000 + index
-            guid = hashlib.sha1((note["entryKey"] + "\n" + normalize_word(note["word"])).encode("utf-8")).hexdigest()[:16]
+            model_name = note.get("model") or MODEL_NAME
+            model_id = SENTENCE_MODEL_ID if model_name == SENTENCE_MODEL_NAME else MODEL_ID
+            guid_key = note.get("guidKey") or (note["entryKey"] + "\n" + normalize_word(note["word"]))
+            guid = hashlib.sha1(guid_key.encode("utf-8")).hexdigest()[:16]
             fields = note["front"] + "\x1f" + note["back"]
             sfld = strip_html(note["front"])
             tags = " " + note["tags"] + " "
             db.execute(
                 "INSERT INTO notes (id, guid, mid, mod, usn, tags, flds, sfld, csum, flags, data) "
                 "VALUES (?, ?, ?, ?, -1, ?, ?, ?, ?, 0, '')",
-                (note_id, guid, MODEL_ID, now_sec, tags, fields, sfld, field_checksum(sfld)),
+                (note_id, guid, model_id, now_sec, tags, fields, sfld, field_checksum(sfld)),
             )
             db.execute(
                 "INSERT INTO cards (id, nid, did, ord, mod, usn, type, queue, due, ivl, factor, reps, "
@@ -406,13 +534,13 @@ def main(argv=None):
         return 1
 
     try:
-        words = load_words(path)
-        notes = build_notes(words)
+        words, sentences = load_store(path)
+        notes = build_all_notes(words, sentences)
     except (OSError, ValueError) as error:
         print("Could not read %s: %s" % (path, error), file=sys.stderr)
         return 1
     if not notes:
-        print("No saved words to export.", file=sys.stderr)
+        print("No saved cards to export.", file=sys.stderr)
         return 1
 
     out_dir = args.out or os.path.dirname(os.path.abspath(path))

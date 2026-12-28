@@ -28,19 +28,22 @@ word definitions, plain-English rephrasing and translation into your language.
 - **Sentence card** — click a reply option's number chip (`1.`, …) or the small
   gold `✦` chip at the panel's top-right corner (for the newest line; hover it
   for the `Explain sentence · S` hint): attempt first, then gist + verbatim
-  chunks, what to notice, and the translation last. Too-short lines and short
-  skill-voice lines are refused with a notice on the top row; the third
-  translation in a row shows one line of advice.
+  chunks, what to notice, and the translation last. The sentence card also has a
+  `Save` chip (or `Ctrl/Cmd+S`) that mines the sentence into the Anki deck with its
+  key chunk clozed. Too-short lines and short skill-voice lines are refused with a
+  notice on the top row; the third translation in a row shows one line of advice.
 - **Your language** — the explanation language defaults to the game's own
   secondary language and can be changed; offline dictionary packs come from
   Wiktionary extracts (any language), with an LLM fallback for the rest.
-- **Review outside the game** — an explicit `Save` on the word/phrase card adds
-  the word, its original line and the answers shown to a local saved-word list
-  (`words.json`); looked-up words are never saved by tapping. There are no caps,
-  trays or learning statuses in the game: `tools/anki/export_anki.py` turns every
-  saved word into an Anki sentence-cloze `.apkg` (and CSV), a self-contained deck
-  file you can send or import whenever you want — no Anki server needed. How you
-  study the cards is up to you (Anki deck options, scheduling, etc.).
+- **Review outside the game** — an explicit `Save` on a word/phrase or sentence
+  card adds it, its original line and the answers shown to a local list
+  (`words.json`); lookups are never saved by tapping. There are no caps, trays or
+  learning statuses in the game: `tools/anki/export_anki.py` turns every saved word
+  and sentence into an `.apkg` (and CSV) with two cloze note types (`DiscoStudy
+  Sentence Cloze` for words, `DiscoStudy Sentence` for sentence cards), a
+  self-contained deck file you can send or import whenever you want — no Anki
+  server needed. How you study the cards is up to you (Anki deck options,
+  scheduling, etc.).
 - **Easy English pack** — optional local generator that rewrites dialogue into
   simpler English; toggle it in game with the built-in `Q` language switch.
 
@@ -100,10 +103,12 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
 `tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
 generator come in later steps.
 
-### Saved words → Anki
+### Saved cards → Anki
 
-While playing, open a word or phrase card and click `Save` (or press `Ctrl/Cmd+S`).
-Saved words live in `BepInEx/plugins/DiscoStudy/words.json`. To build an Anki deck:
+While playing, open a word, phrase or sentence card and click `Save` (or press
+`Ctrl/Cmd+S`). Saved words and sentence cards live in
+`BepInEx/plugins/DiscoStudy/words.json` (`words` and `sentences` lists). To build an
+Anki deck:
 
 ```sh
 python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
@@ -111,9 +116,12 @@ python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
 # -> disco-study.csv   (plain CSV fallback)
 ```
 
-One note per saved word (every saved row is exported, deduped on word + line):
-front = speaker + the line with the word clozed; back = meaning in your language
-(or the WordNet gloss), plain-English rephrase, translation. Re-running the export
+One note per saved word or sentence (every saved row is exported; deduped on
+line + word / line + sentence): word front = speaker + the line with the word
+clozed, back = meaning in your language (or the WordNet gloss), plain-English
+rephrase, translation; sentence front = speaker + the sentence with its first
+chunk clozed (whole sentence when no chunk was revealed), back = gist, chunk
+breakdown, what to notice / grammar / tone, translation. Re-running the export
 after more saves only adds new notes — existing cards keep their review history.
 Set `[Study] CloseAfterSave = false` in the plugin config to keep the panel open
 after saving.

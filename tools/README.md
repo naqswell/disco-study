@@ -7,13 +7,17 @@ Tools:
 
 - `wordnet/build_wordnet.py` — builds the compact offline WordNet dictionary
   (`wordnet-en.tsv`) from a local WordNet 3.1 dict directory.
-- `anki/export_anki.py` — turns the plugin's saved words (`words.json`) into an
-  Anki sentence-cloze deck: `disco-study.apkg` (note type "DiscoStudy Sentence
-  Cloze", deck "Disco Study") and a plain `disco-study.csv` fallback. One cloze
-  per note (the saved word in its original line), one note per saved word, no
-  duplicates for word + line. Every saved row is exported (no status filtering).
-  The .apkg is a self-contained deck file: send or import it when you need it —
-  no Anki server required. Stdlib only.
+- `anki/export_anki.py` — turns the plugin's saved words and sentence cards
+  (`words.json`: `words` and `sentences` lists) into an Anki deck:
+  `disco-study.apkg` (cloze note types "DiscoStudy Sentence Cloze" for words and
+  "DiscoStudy Sentence" for sentence cards, deck "Disco Study") and a plain
+  `disco-study.csv` fallback. One cloze per note, one note per saved word or
+  sentence, no duplicates for line + word/sentence. Word notes cloze the saved
+  word in its line; sentence notes cloze the first revealed chunk (or the whole
+  sentence when no chunk was revealed) and show gist, breakdown,
+  notice/grammar/tone and translation on the back. Every saved row is exported
+  (no status filtering). The .apkg is a self-contained deck file: send or import
+  it when you need it — no Anki server required. Stdlib only.
 
   ```sh
   python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>

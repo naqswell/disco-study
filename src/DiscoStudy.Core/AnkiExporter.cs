@@ -7,13 +7,24 @@ namespace DiscoStudy.Core
     /// <summary>One Anki note: a sentence with the saved word clozed on the front and the answers on the back.</summary>
     public sealed class AnkiNote
     {
-        public AnkiNote(string front, string back, string tags, string word, string entryKey)
+        public AnkiNote(
+            string front,
+            string back,
+            string tags,
+            string word,
+            string entryKey,
+            string? model = null,
+            string? key = null)
         {
             Front = front ?? string.Empty;
             Back = back ?? string.Empty;
             Tags = tags ?? string.Empty;
             Word = word ?? string.Empty;
             EntryKey = entryKey ?? string.Empty;
+            Model = string.IsNullOrEmpty(model) ? AnkiExporter.ModelName : model!;
+            Key = string.IsNullOrEmpty(key)
+                ? (EntryKey + "\n" + WordStore.NormalizeWord(Word))
+                : key!;
         }
 
         /// <summary>HTML: speaker + the line with one {{c1::…}} cloze (the "Text" field).</summary>
@@ -27,6 +38,12 @@ namespace DiscoStudy.Core
         public string Word { get; }
 
         public string EntryKey { get; }
+
+        /// <summary>Anki note type: <see cref="AnkiExporter.ModelName"/> or <see cref="AnkiExporter.SentenceModelName"/>.</summary>
+        public string Model { get; }
+
+        /// <summary>Stable GUID key shared with tools/anki/export_anki.py (line key + normalized unit).</summary>
+        public string Key { get; }
     }
 
     /// <summary>
@@ -38,6 +55,7 @@ namespace DiscoStudy.Core
     {
         public const string DeckName = "Disco Study";
         public const string ModelName = "DiscoStudy Sentence Cloze";
+        public const string SentenceModelName = "DiscoStudy Sentence";
         public const string BaseTag = "disco-study";
 
         /// <summary>Builds one note per saved word, deduped on line + word.</summary>
@@ -68,7 +86,45 @@ namespace DiscoStudy.Core
                     BuildBack(word),
                     BuildTags(word),
                     word.Word,
-                    word.EntryKey ?? string.Empty));
+                    word.EntryKey ?? string.Empty,
+                    ModelName,
+                    dedupeKey));
+            }
+
+            return notes;
+        }
+
+        /// <summary>Builds one sentence note per saved sentence, deduped on line + sentence.</summary>
+        public static IReadOnlyList<AnkiNote> BuildSentenceNotes(IEnumerable<SavedSentence> sentences)
+        {
+            var notes = new List<AnkiNote>();
+            if (sentences == null)
+            {
+                return notes;
+            }
+
+            var seen = new HashSet<string>(StringComparer.Ordinal);
+            foreach (var sentence in sentences)
+            {
+                if (sentence == null || string.IsNullOrWhiteSpace(sentence.Sentence))
+                {
+                    continue;
+                }
+
+                var dedupeKey = (sentence.EntryKey ?? string.Empty) + "\n" + WordStore.NormalizeWord(sentence.Sentence);
+                if (!seen.Add(dedupeKey))
+                {
+                    continue;
+                }
+
+                notes.Add(new AnkiNote(
+                    BuildSentenceFront(sentence),
+                    BuildSentenceBack(sentence),
+                    BuildSentenceTags(sentence),
+                    sentence.KeyChunk ?? string.Empty,
+                    sentence.EntryKey ?? string.Empty,
+                    SentenceModelName,
+                    dedupeKey));
             }
 
             return notes;
@@ -150,16 +206,127 @@ namespace DiscoStudy.Core
             return builder.ToString();
         }
 
-        public static string BuildTags(SavedWord word)
+        public static string BuildTags(SavedWord word) => BuildTags(word.Language);
+
+        private static string BuildTags(string? languageName)
         {
             var tags = new List<string> { BaseTag };
-            var language = Slug(word.Language);
+            var language = Slug(languageName);
             if (language.Length > 0)
             {
                 tags.Add("lang::" + language);
             }
 
             return string.Join(" ", tags);
+        }
+
+        /// <summary>Speaker above the sentence with one cloze: the key chunk, or the whole sentence when no chunk was revealed.</summary>
+        public static string BuildSentenceFront(SavedSentence sentence)
+        {
+            var builder = new StringBuilder();
+            var speaker = (sentence.Speaker ?? string.Empty).Trim();
+            if (speaker.Length > 0)
+            {
+                builder.Append("<div class=\"speaker\">").Append(Escape(speaker)).Append("</div>");
+            }
+
+            builder.Append("<div class=\"line\">")
+                .Append(SentenceCloze(sentence.Sentence ?? string.Empty, sentence.KeyChunk ?? string.Empty))
+                .Append("</div>");
+            return builder.ToString();
+        }
+
+        /// <summary>Clozes the key chunk in the sentence; falls back to clozeing the whole sentence when no chunk is available.</summary>
+        public static string SentenceCloze(string sentence, string keyChunk)
+        {
+            sentence = sentence ?? string.Empty;
+            keyChunk = (keyChunk ?? string.Empty).Trim();
+            if (keyChunk.Length == 0)
+            {
+                return "{{c1::" + Escape(sentence) + "}}";
+            }
+
+            return ClozeSentence(sentence, keyChunk);
+        }
+
+        /// <summary>Back of a sentence card: gist, chunk breakdown, notice/grammar/tone, translation.</summary>
+        public static string BuildSentenceBack(SavedSentence sentence)
+        {
+            var builder = new StringBuilder();
+            var gist = (sentence.Gist ?? string.Empty).Trim();
+            if (gist.Length > 0)
+            {
+                builder.Append("<div class=\"label\">Gist</div>");
+                builder.Append("<div class=\"gist\">").Append(Multiline(gist)).Append("</div>");
+            }
+
+            var chunks = new List<SavedChunk>();
+            if (sentence.Chunks != null)
+            {
+                foreach (var chunk in sentence.Chunks)
+                {
+                    if (chunk == null)
+                    {
+                        continue;
+                    }
+
+                    var text = (chunk.Text ?? string.Empty).Trim();
+                    var plain = (chunk.Plain ?? string.Empty).Trim();
+                    if (text.Length == 0 && plain.Length == 0)
+                    {
+                        continue;
+                    }
+
+                    chunks.Add(new SavedChunk { Text = text, Plain = plain });
+                }
+            }
+
+            if (chunks.Count > 0)
+            {
+                builder.Append("<div class=\"label\">Breakdown</div>");
+                foreach (var chunk in chunks)
+                {
+                    builder.Append("<div class=\"chunk\">“")
+                        .Append(Escape(chunk.Text))
+                        .Append("” — ")
+                        .Append(Multiline(chunk.Plain))
+                        .Append("</div>");
+                }
+            }
+
+            AppendSentenceSection(builder, "What to notice", "notice", sentence.Notice);
+            AppendSentenceSection(builder, "Grammar", "grammar", sentence.Grammar);
+            AppendSentenceSection(builder, "Tone", "tone", sentence.Tone);
+
+            var translation = (sentence.Translation ?? string.Empty).Trim();
+            if (translation.Length > 0)
+            {
+                var language = (sentence.Language ?? string.Empty).Trim();
+                var label = language.Length > 0 ? "Translation · " + language : "Translation";
+                builder.Append("<div class=\"label\">").Append(Escape(label)).Append("</div>");
+                builder.Append("<div class=\"translation\">").Append(Multiline(translation)).Append("</div>");
+            }
+
+            if (builder.Length == 0)
+            {
+                builder.Append("<div class=\"muted\">No explanation was saved with this sentence.</div>");
+            }
+
+            return builder.ToString();
+        }
+
+        public static string BuildSentenceTags(SavedSentence sentence) => BuildTags(sentence.Language);
+
+        private static void AppendSentenceSection(StringBuilder builder, string label, string cssClass, string? text)
+        {
+            var value = (text ?? string.Empty).Trim();
+            if (value.Length == 0)
+            {
+                return;
+            }
+
+            builder.Append("<div class=\"label\">").Append(Escape(label)).Append("</div>");
+            builder.Append("<div class=\"").Append(cssClass).Append("\">").Append(Multiline(value)).Append("</div>");
         }
 
         private static int FindOccurrence(string line, string word)

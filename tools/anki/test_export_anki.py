@@ -39,6 +39,31 @@ def word(**overrides):
     return base
 
 
+def sentence(**overrides):
+    base = {
+        "id": 2,
+        "sentence": "The squalor here is unusual.",
+        "speaker": "Kim Kitsuragi",
+        "line": "The squalor here is unusual. It is cold.",
+        "entryKey": "12:34",
+        "keyChunk": "The squalor here",
+        "gist": "This place is very poor.",
+        "chunks": [
+            {"text": "The squalor here", "plain": "this place's extreme poverty"},
+            {"text": "is unusual", "plain": "is not normal"},
+        ],
+        "notice": "notice the contrast",
+        "grammar": "subject + be + adjective",
+        "tone": "matter-of-fact",
+        "translation": "Здесь царит нищета.",
+        "language": "Russian",
+        "savedAtUtc": "2026-12-28T12:05:00Z",
+        "status": "saved",
+    }
+    base.update(overrides)
+    return base
+
+
 class ClozeTests(unittest.TestCase):
     def test_wraps_first_whole_word_and_escapes_html(self):
         cloze = ex.cloze_sentence("\"Don't stop,\" Kim said. The stop was brief.", "stop")
@@ -142,6 +167,65 @@ class NotesTests(unittest.TestCase):
         self.assertEqual(2, len(notes))  # same rule as C#: İ does not fold onto i
 
 
+class SentenceFrontBackTagsTests(unittest.TestCase):
+    def test_sentence_front_clozes_the_key_chunk_and_falls_back_to_whole_sentence(self):
+        front = ex.build_sentence_front(sentence())
+        self.assertIn('<div class="speaker">Kim Kitsuragi</div>', front)
+        self.assertIn('<div class="line">{{c1::The squalor here}} is unusual.</div>', front)
+        self.assertEqual(1, front.count("{{c1::"))
+
+        whole = ex.build_sentence_front(sentence(keyChunk="", sentence="Don't <stop> now."))
+        self.assertIn('<div class="line">{{c1::Don&#x27;t &lt;stop&gt; now.}}</div>', whole)
+        self.assertEqual(1, whole.count("{{c1::"))
+        self.assertIn("A&amp;B &lt;i&gt;</div>", ex.build_sentence_front(sentence(speaker="A&B <i>")))
+
+    def test_sentence_back_orders_gist_breakdown_notice_grammar_tone_and_translation(self):
+        back = ex.build_sentence_back(sentence())
+        self.assertTrue(back.startswith('<div class="label">Gist</div><div class="gist">This place is very poor.</div>'))
+        self.assertIn('<div class="label">Breakdown</div>', back)
+        self.assertIn('<div class="chunk">“The squalor here” — this place&#x27;s extreme poverty</div>', back)
+        self.assertIn('<div class="label">What to notice</div><div class="notice">notice the contrast</div>', back)
+        self.assertIn('<div class="label">Grammar</div><div class="grammar">subject + be + adjective</div>', back)
+        self.assertIn('<div class="label">Tone</div><div class="tone">matter-of-fact</div>', back)
+        self.assertIn('<div class="label">Translation · Russian</div><div class="translation">Здесь царит нищета.</div>', back)
+        order = ["Gist", "Breakdown", "What to notice", "Grammar", "Tone", "Translation · Russian"]
+        self.assertEqual(sorted(order, key=back.index), order)
+
+        empty = ex.build_sentence_back({"sentence": "Nothing saved.", "speaker": "Kim"})
+        self.assertIn("No explanation was saved with this sentence.", empty)
+
+        escaped = ex.build_sentence_back(sentence(
+            keyChunk="<k>", gist="<b>bold</b>\nsecond line", notice="", grammar="", tone="",
+            translation="<x>", language="Klingon <y>"))
+        self.assertIn('<div class="gist">&lt;b&gt;bold&lt;/b&gt;<br>second line</div>', escaped)
+        self.assertNotIn("What to notice", escaped)
+        self.assertIn('<div class="label">Translation · Klingon &lt;y&gt;</div>', escaped)
+        self.assertIn('<div class="translation">&lt;x&gt;</div>', escaped)
+
+    def test_sentence_tags_match_word_tags(self):
+        self.assertEqual("disco-study lang::russian", ex.build_sentence_tags(sentence()))
+        self.assertEqual("disco-study lang::brazilian-portuguese", ex.build_sentence_tags(sentence(language="Brazilian Portuguese")))
+        self.assertEqual("disco-study", ex.build_sentence_tags(sentence(language="  ")))
+
+    def test_sentence_notes_dedupe_on_line_and_sentence_with_model_and_key(self):
+        rows = [
+            sentence(),
+            sentence(sentence="  THE SQUALOR HERE IS UNUSUAL. "),  # duplicate
+            sentence(sentence="It is cold.", keyChunk="It is cold"),
+            sentence(sentence="The squalor here is unusual.", entryKey="12:35"),
+            {"sentence": 5},
+            "not a dict",
+        ]
+        notes = ex.build_sentence_notes(rows)
+        self.assertEqual(3, len(notes))
+        self.assertTrue(all(n["model"] == ex.SENTENCE_MODEL_NAME for n in notes))
+        self.assertTrue(all(n["front"].count("{{c1::") == 1 for n in notes))
+        self.assertEqual("disco-study lang::russian", notes[0]["tags"])
+        self.assertEqual("12:34", notes[0]["entryKey"])
+        self.assertEqual("12:34\nthe squalor here is unusual.", notes[0]["guidKey"])
+        self.assertEqual("It is cold", notes[1]["word"])
+
+
 class ApkgTests(unittest.TestCase):
     def test_apkg_has_cloze_note_type_deck_and_cards(self):
         notes = ex.build_notes([word()])
@@ -184,6 +268,33 @@ class ApkgTests(unittest.TestCase):
                 lines = handle.read().splitlines()
             self.assertEqual("#columns:Text,Back Extra,Tags", lines[0])
             self.assertEqual(2, len(lines))
+
+    def test_apkg_exports_mixed_word_and_sentence_notes_with_two_note_types(self):
+        notes = ex.build_all_notes([word()], [sentence(), sentence()])
+        self.assertEqual(2, len(notes))
+        with tempfile.TemporaryDirectory() as folder:
+            apkg = os.path.join(folder, "disco-study.apkg")
+            ex.write_apkg(apkg, notes)
+            with zipfile.ZipFile(apkg) as archive:
+                db_path = os.path.join(folder, "collection.anki2")
+                with open(db_path, "wb") as handle:
+                    handle.write(archive.read("collection.anki2"))
+
+            db = sqlite3.connect(db_path)
+            try:
+                self.assertEqual(2, db.execute("select count(*) from notes").fetchone()[0])
+                mids = [row[0] for row in db.execute("select mid from notes order by id")]
+                self.assertEqual([ex.MODEL_ID, ex.SENTENCE_MODEL_ID], mids)
+                models = json.loads(db.execute("select models from col").fetchone()[0])
+                self.assertEqual(ex.MODEL_NAME, models[str(ex.MODEL_ID)]["name"])
+                self.assertEqual(ex.SENTENCE_MODEL_NAME, models[str(ex.SENTENCE_MODEL_ID)]["name"])
+                self.assertEqual(1, models[str(ex.SENTENCE_MODEL_ID)]["type"])
+                guids = [row[0] for row in db.execute("select guid from notes order by id")]
+                self.assertEqual(2, len(set(guids)))
+                flds = db.execute("select flds from notes where mid = ?", (ex.SENTENCE_MODEL_ID,)).fetchone()[0]
+                self.assertIn("{{c1::The squalor here}}", flds.split("\x1f")[0])
+            finally:
+                db.close()
 
 
 class CliTests(unittest.TestCase):
@@ -233,6 +344,18 @@ class CliTests(unittest.TestCase):
             with open(legacy, "w", encoding="utf-8") as handle:
                 json.dump({"words": [word(status="tray")]}, handle)
             self.assertEqual(0, self.run_main([legacy, "--out", out_dir])[0])
+
+            saved_sentences = os.path.join(folder, "sentences.json")
+            with open(saved_sentences, "w", encoding="utf-8") as handle:
+                json.dump({"version": 1, "words": [], "sentences": [sentence()]}, handle)
+            code, out, _ = self.run_main([saved_sentences, "--out", out_dir])
+            self.assertEqual(0, code)
+            self.assertIn("Exported 1 note(s)", out)
+
+            wrong_sentences = os.path.join(folder, "wrong-sentences.json")
+            with open(wrong_sentences, "w", encoding="utf-8") as handle:
+                json.dump({"words": [], "sentences": {}}, handle)
+            self.assertEqual(1, self.run_main([wrong_sentences])[0])
 
             empty = os.path.join(folder, "empty.json")
             with open(empty, "w", encoding="utf-8") as handle:
