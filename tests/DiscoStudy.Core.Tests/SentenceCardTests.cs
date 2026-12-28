@@ -205,7 +205,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Sentence_request_without_llm_opens_the_offline_card_at_the_attempt_step()
+        public void Sentence_request_without_llm_opens_the_offline_card_at_full_depth()
         {
             var store = Store(false, out var explainer, out _, out _, new List<string>());
             store.Dispatch(new StudyIntent.Open(Single, Array.Empty<DialogueLine>()));
@@ -216,7 +216,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("\"What do you want to know?\"", card.Sentence);
             Assert.Equal(0, card.SentenceIndex);
             Assert.Equal(1, card.SentenceCount);
-            Assert.Equal(0, card.RevealDepth);
+            Assert.Equal(3, card.RevealDepth);
             Assert.Equal(LlmStatus.NotConfigured, card.SentenceStatus);
             Assert.True(store.State.CardHeld);
             Assert.False(store.State.Follow);
@@ -263,20 +263,15 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Configured_sentence_request_opens_at_the_attempt_step_and_show_meaning_makes_the_first_call()
+        public async Task Configured_sentence_request_starts_the_call_immediately_and_cached_reopen_needs_no_call()
         {
             var store = Store(true, out var explainer, out _, out _, new List<string>());
             explainer.Pending = new TaskCompletionSource<SentenceExplanation>();
             store.Dispatch(new StudyIntent.Open(Single, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Single));
 
-            Assert.Equal(0, store.State.Card!.RevealDepth);
-            Assert.Equal(LlmStatus.NotFetched, store.State.Card.SentenceStatus);
-            Assert.Equal(0, explainer.SentenceCalls);
-
-            // "Show meaning": step 1, the first LLM call.
-            store.Dispatch(StudyIntent.RevealNext.Instance);
-            Assert.Equal(1, store.State.Card!.RevealDepth);
+            // One click opens the complete card and starts the only LLM call right away.
+            Assert.Equal(3, store.State.Card!.RevealDepth);
             Assert.Equal(LlmStatus.Loading, store.State.Card.SentenceStatus);
             Assert.Equal(1, explainer.SentenceCalls);
             explainer.Pending.SetResult(explainer.Answer);
@@ -289,26 +284,19 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(LlmStatus.Success, store.State.Card!.SentenceStatus);
             Assert.Equal("Что?", store.State.Card.SentenceInfo!.Translation);
             Assert.Equal(1, explainer.SentenceCalls);
+            Assert.Equal(0, store.State.TranslationStreak); // sentence cards do not count toward word-card advice
 
-            // Step 2 (what to notice) is free; step 3 reveals the translation and counts it.
-            store.Dispatch(StudyIntent.RevealNext.Instance);
-            Assert.Equal(2, store.State.Card!.RevealDepth);
-            Assert.Equal(0, store.State.TranslationStreak);
+            // RevealNext is a silent no-op on a complete sentence card (no ladder).
             store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(3, store.State.Card!.RevealDepth);
-            Assert.True(store.State.Card.TranslationRevealed);
-            Assert.Equal(1, store.State.TranslationStreak);
             Assert.Equal(1, explainer.SentenceCalls);
 
-            // Dismiss and ask again: the cached answer is attached at the attempt step; "Show meaning"
-            // reveals it at step 1 without a new LLM call.
+            // Dismiss and ask again: the cached answer opens complete with no new LLM call.
             store.Dispatch(StudyIntent.DismissCard.Instance);
             store.Dispatch(new StudyIntent.SentenceRequested(Single));
             Assert.Equal(LlmStatus.Cached, store.State.Card!.SentenceStatus);
-            Assert.Equal(0, store.State.Card.RevealDepth);
-            store.Dispatch(StudyIntent.RevealNext.Instance);
-            Assert.Equal(LlmStatus.Cached, store.State.Card!.SentenceStatus);
-            Assert.Equal(1, store.State.Card.RevealDepth);
+            Assert.Equal(3, store.State.Card.RevealDepth);
+            Assert.NotNull(store.State.Card.SentenceInfo);
             Assert.Equal(1, explainer.SentenceCalls);
         }
 

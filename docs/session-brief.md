@@ -35,10 +35,10 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = Apple Intelligence support
-  on macOS (default `Llm.Provider = auto`; `AppleIntelligenceClient` + `ProcessAppleIntelligenceRunner`
-  in Core, Swift FoundationModels helper `DiscoStudyAppleAI` built by `scripts/build-apple-ai.sh`;
-  earlier: `be189e8` sentence-card Anki notes, `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = sentence-card redesign
+  (no star chip; click speaker name or reply number; full explanation at once, no step ladder,
+  no sentence translation streak; Save chip left of close; earlier: `f8471ee` Apple Intelligence
+  default, `be189e8` sentence-card Anki notes, `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin
   alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification, `7b0941b`
   star chip, `af3abba` UI polish, `42886de` gating/sentence cards, `b1a69c8` Save + Anki,
   `cf286a8` handoff).
@@ -67,13 +67,11 @@ WordNet + keyless web translation only).
   painted procedural/torn background (calmer 512x1024 texture, softer outline, smaller corners,
   3 faint scratches; caption 11pt alpha .45 x=-14, ticks x=6 w=10 alpha .10 spacing 52),
   transcript log (history grey 22/28, newest line white 24/32, replies orange 22/30 with white
-  numbers and white `- ` dashes, no number background, RepliesGap 2), and a small gold `✦` star chip at the panel's top-right corner
-  (top row reserved by ViewportTopOffset 44) as the mouse control for the sentence card of the
-  focused card's line / newest line — no text sits under the log. Hovering the star shows
-  `Explain sentence · S` (or `Next sentence · S` on a multi-sentence card) on the top row; a
-  refusal notice (`Too short — tap a word`) shows there in gold. Each reply option's number
-  (`1.`, `2.`, …) is a white, backgroundless button in the marker column (hover gold) that opens that reply's sentence card (reply-first; zero extra
-  rows, so reply-heavy layouts don't shrink the transcript).
+  numbers and white `- ` dashes, no number background, RepliesGap 2). No star chip or hint text:
+  sentence cards open by clicking a speaker name in the log (`KIM KITSURAGI` / `YOU`, hover
+  highlight, anchored under that entry) or a reply option's white number (`1.`, `2.`, … hover
+  gold). The top row only shows a refusal notice (`Too short — tap a word`) in gold when a
+  request is refused; `S` remains a shortcut for the focused/newest line.
 - Transcript scroll: wheel anywhere over the panel (step matched to the game's original log:
   9.1 canvas units = ~15 screen px at 2940x1912 per notch; was 3 lines = 84 units), arrows /
   PgUp / PgDn / Home / End; Follow /
@@ -107,19 +105,20 @@ WordNet + keyless web translation only).
   TRANSLATION, last, counted). Offline/error: short note + keyless `Translate to <lang>` chip
   (FreeWebTranslator, `client=dict-chrome-ex`), success reveals rung 4 and counts. Cached word
   answers open at rung 1 too and reveal free. AI error at rung 2 → `✦ Try again` chip + keyless
-  fallback. Model `is_name` → skip note only, no further chips. Sentence card (reply number chip /
-  top-right ✦ star / `S`): heading + optional `REPLY OPTION — not chosen yet` tag + quote; step 0
-  attempt line + `Show meaning →` (cached opens at step 0 too) → step 1 GIST + BREAKDOWN
-  (`“verbatim text” — plain` rows) → `What to notice ›` → step 2 WHAT TO NOTICE / GRAMMAR / TONE →
-  `Translate to <lang>` → step 3 TRANSLATION (counted). Offline: note + Translate chip. Errors at
-  word rung 2 / sentence step 1 offer `✦ Try again`. Advice line after 3 translations in a row
-  (streak survives dismiss of translated cards, close/reopen panel, keyless repeats; resets when
-  a card is replaced/dismissed before its translation). Sentence card has the same gold `Save`
-  chip right-aligned in its AI header row (muted `✓ Saved` after saving; `SaveNote` under the
-  header) and `Ctrl/Cmd+S` saves either card scope; a sentence save closes the panel with
+  fallback. Model `is_name` → skip note only, no further chips. Sentence card (speaker name /
+  reply number / `S`): heading + `next › i / n` when cycling + `Save` chip left of the close `×`;
+  optional `REPLY OPTION — not chosen yet` tag; quote only for multi-sentence lines. One click
+  opens the full explanation at once (one LLM call or cached): GIST, BREAKDOWN (`“verbatim
+  text” — plain` rows), WHAT TO NOTICE, GRAMMAR, TONE, TRANSLATION · `<LANG>` — no attempt line,
+  no reveal chips, no advice line. Offline: AI-off note + keyless Translate chip; errors:
+  `✦ Try again` + Translate chip. Sentence cards never count toward or reset the word-card
+  translation streak/advice (the word-card advice line still appears after 3 word translations
+  in a row; streak survives close/reopen and resets on an untranslated word card replaced or
+  dismissed). `Ctrl/Cmd+S` saves either card scope; a sentence save closes the panel with
   `CloseAfterSave` unless the AI answer is loading (then `RequestSentenceAsync` fills the row).
-- Hit-testing: word chips and card buttons only inside `_viewportRect`; same word click again
-  dismisses card; `×` dismisses; star/hint hit-tested on the panel top row.
+- Hit-testing: word chips, speaker-name sentence triggers, reply-number triggers and card buttons
+  only inside `_viewportRect`; same word click again dismisses card; `×` dismisses; the top row
+  is display-only (notice).
 - HUD button: `.GameView` rect = main camera pixelRect in canvas units (native 2940x1912 →
   2940x1838 at y=37; 1600x1200 4:3 → 1600x1000 at y=100); CanvasScaler reference (1785.6, 1080)
   match 0 (width) = game's HUD scaling × 1.0754 constant; strip piece 100×82 units
@@ -130,10 +129,11 @@ WordNet + keyless web translation only).
   `UpdateHudVisibility` via `HudMenuController.Current` active + canvas alpha > 0.05; shown only
   when game HUD strip visible. HUD constants relative to GameView.
 - Mouse-first alternatives exist for everything: HUD button (toggle), click word, drag phrase,
-  reply number chip, top-right ✦ star, card primary reveal chips / Try again /
+  speaker name / reply number (sentence card), word-card primary reveal chips / Try again /
   Translate chip / Save chip, card `×`, sentence `next ›` chip, pill, wheel / arrows. Hotkeys
-  H / Backspace / S (sentence card) / E (reveal next step) / T (translation step) / Ctrl(Cmd)+S
-  (save) / arrows mirror them; Esc, digits, Q, O, L never intercepted.
+  H / Backspace / S (sentence card) / E (word reveal next step, sentence retry) / T (word
+  translation step) / Ctrl(Cmd)+S (save) / arrows mirror them; Esc, digits, Q, O, L never
+  intercepted.
 
 ## Core (src/DiscoStudy.Core) quick map
 

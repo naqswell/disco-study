@@ -158,24 +158,21 @@ game shows dialogue line
   (dictionary, settings, cache, `OpenAiCompatibleClient` as `IExplainer`, config path).
 - **Mouse first, hotkeys are shortcuts only.** Every function has a visible clickable control:
   panel toggle = HUD book button; word card = click a word; phrase card = drag across words;
-  sentence card = the reply number next to each reply option (`1.`, `2.`, …; white, no
-  background, clickable; reply-first:
-  two clicks from the screen to that option's card, and it lives in the marker column so it adds
-  no rows) and the small gold `✦` star chip at the panel's top-right corner (`_sentenceBtnRect`,
-  top row reserved by `ViewportTopOffset = 44`) for the focused card's line / newest line — no
-  text sits under the log; hovering the star shows `Explain sentence · S` (or `Next sentence · S`
-  on a multi-sentence card) on the top row; cycle sentences = the card's `next › 1 / 2` chip or
-  the star / S; reveal steps = the card's gold primary chip (`✦ Show me more →` → `Meaning in
-  <language> ›` → `Translate to <language>` on word/phrase cards; `Show meaning →` → `What to
-  notice ›` → `Translate to <language>` on sentence cards); translation = that last chip, or
-  the keyless `Translate to <language>` chip when AI is unavailable; save a word/phrase card =
-  the card's `Save` chip (gold, right of the AI header row; becomes a muted `✓ Saved` once in
-  the word list); scroll = wheel anywhere over the panel + the scrollbar; jump to latest = the
-  pill; close the card = the card's `×` button (top-right) or click the active word again; close
-  the panel = HUD button.
-  Hotkeys `H`, `Backspace`, `S` (sentence card), `E` (next reveal step), `T` (translation
-  step), `Ctrl/Cmd+S` (save an open word/phrase card; with any other card or none it does
-  nothing and never falls through to `S`), arrows/PgUp/PgDn/Home/End mirror the same actions;
+  sentence card = click the speaker name inside a spoken log entry (e.g. `KIM KITSURAGI` /
+  `YOU`, hover highlight, anchored under that entry) or the reply number next to a reply option
+  (`1.`, `2.`, …; white, no background, hover gold; no extra rows). There is no star chip or
+  top-row hint; the top row only shows a temporary refusal notice (gold). The card opens with the
+  full explanation at once (gist, breakdown, notice/grammar/tone, translation; one LLM call or
+  cached); cycling a multi-sentence line uses the card's `next › i / n` chip, the speaker/reply
+  trigger again, or `S`. Word/phrase cards keep the gold primary reveal chip (`✦ Show me more
+  →` → `Meaning in <language> ›` → `Translate to <language>`); keyless `Translate to
+  <language>` remains the offline fallback; save a word/phrase or sentence card = the card's
+  `Save` chip (becomes muted `✓ Saved`); scroll = wheel anywhere over the panel (step matched to
+  the game's original log) + the scrollbar; jump to latest = the pill; close the card = the card's
+  `×` button (top-right) or click the active word again; close the panel = HUD button.
+  Hotkeys `H`, `Backspace`, `S` (sentence card for the focused/newest line), `E` (next word
+  reveal step; retry a failed sentence call), `T` (word translation step), `Ctrl/Cmd+S` (save
+  any open card; never falls through to `S`), arrows/PgUp/PgDn/Home/End mirror the same actions;
   Esc, digits, `Q`, `O`, `L` are never intercepted.
 - The panel is a runtime Unity UI canvas (`ScreenSpaceOverlay`, sortingOrder 32000). CanvasScaler
   uses `ScaleWithScreenSize`, reference width 1785.6, `matchWidthOrHeight = 0` (width) - the same
@@ -186,7 +183,7 @@ game shows dialogue line
   picture on unsupported aspect ratios (e.g. 1600x1200 4:3 -> camera pixelRect 1600x1000 at
   y=100; native 2940x1912 -> main camera 2940x1838 at y=37). A `GameView` RectTransform is kept
   equal to the main camera's `pixelRect` in canvas units and all UI lives inside it: the panel,
-  the HUD strip piece and the top-right star follow the letterboxed view instead of drawing into
+  the HUD strip piece follow the letterboxed view instead of drawing into
   the black bars. HUD strip constants are relative to the view: strip `0..82` units above the
   view bottom, piece `-800..-700` from the view right edge, icon centre `-739` / `40`, 60-unit
   book glyph, 16-unit underline. The viewport source is the validated `Camera.main` pixelRect
@@ -306,26 +303,24 @@ game shows dialogue line
     (`StudyCard.SentenceContext`) and passed as `Context (do not explain)` (so repeated identical
     sentences still get their own context). Re-requesting the only eligible sentence of the open
     card is a no-op: its reveal progress is kept.
-  - "Explain sentence" is reply-first: each reply option's number (`1.`, `2.`, …) is a white,
-    backgroundless button in the marker column (hover gold; `_replySentenceButtons`, hit-tested in
-    `UpdateReplyButtons`); clicking dispatches `SentenceRequested(line, anchorSeq: null,
-    replyOption: true)` and the card carries the gold `REPLY OPTION — not chosen yet` tag (word
-    cards tapped in a reply option do too, and the prompt marks the line as a reply option). It
-    sits where the plain number used to be, so the replies block grows by nothing and long reply
-    lists cannot push the transcript/card out of the panel. The top-right `✦` star / `S` opens or
-    cycles the card for the focused card's line or the newest line. There is no footer button or
-    persistent control text under the log any more (`RepliesBottomNoCard = 46`); the top row
-    holds only the star, plus a hint (hover) or refusal notice (gold) to its left. A new card's
-    `CardAnchorSeq` is taken from the request only (null for reply/latest-line cards), so a
-    reply card always sits after the log rather than under an old transcript entry.
-  - Steps mirror the word ladder: step 0 attempt line only (`RevealDepth = 0`, **no call**) →
-    `Show meaning` → step 1 `GIST` + `BREAKDOWN` chunks (first LLM call) → `What to notice` →
-    step 2 `WHAT TO NOTICE` / `GRAMMAR` / `TONE` (same answer) → `Translate to <language>` →
-    step 3 `TRANSLATION · <LANG>` (gated, last, counted). A cached answer also opens at step 0
-    (attempt-first holds for cached cards; `Show meaning` reveals step 1 for free). Offline /
-    error cards show the attempt line, a short note and the keyless `Translate to <language>`
-    chip; its success reveals step 3 and counts. An AI error at step 1 (or at word rung 2)
-    shows a gold `✦ Try again` chip that re-issues the call (`RevealNext` at the error state).
+  - **Entry points (no extra chrome):** spoken entries have a clickable speaker prefix
+    (`_transcriptSentenceButtons`, hit-tested in `UpdateTranscriptSentenceButtons`), dispatching
+    `SentenceRequested(entry.Line, entry.Seq)` so the card anchors under that entry; multi-sentence
+    lines cycle on repeated clicks. Reply options keep a white, backgroundless clickable number
+    (`1.`, `2.`, …; `_replySentenceButtons`, `UpdateReplyButtons`), dispatching
+    `SentenceRequested(line, anchorSeq: null, replyOption: true)`; the card carries the gold
+    `REPLY OPTION — not chosen yet` tag. The top-right star and hover hint are gone; the top row
+    only shows `StudyState.Notice` (gold) when a request is refused. `S` (focused/newest line)
+    remains a shortcut.
+  - **One click, full reveal:** `ExecuteSentenceRequested` opens the card at `RevealDepth = 3`
+    and starts the single LLM call immediately when configured (no cached answer, no `Show
+    meaning`/`What to notice`/`Translate` ladder). Cached answers open complete with no call.
+    Offline / not configured shows the AI-off note plus the keyless `Translate to <language>`
+    chip; an AI error shows `✦ Try again` (`RevealNext` re-issues the call) plus the keyless
+    fallback. Sentence cards do not count toward or reset the word-card translation streak/advice.
+    Saved sentences snapshot the complete card (gist, chunks/key chunk, notice/grammar/tone,
+    translation) as soon as it is present; a save while loading waits for `SentenceUpdated` and
+    fills the row.
   - `SentenceExplanation` (prompt v4) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
     `text` must match whole words of the sentence (letters/digits/apostrophes are word chars;
     whitespace normalised, case-insensitive) or the chunk is dropped (invented words never
@@ -396,8 +391,8 @@ game shows dialogue line
   reducer success also sets `RevealDepth` to the final step so the reveal is counted.
   `ExplainGrammarTapped` (kept in Core for API compatibility/tests; the panel has no visible
   chip for it since the sentence card has its own controls) on a word/phrase card opens the
-  sentence card for its line (attempt step, no call); on an offline sentence card it shows a
-  hint (`StudyMsg.HintShown`). The jump pill is a rounded chip shown only when there are
+  sentence card for its line and starts its LLM call immediately; on an offline sentence card
+  it shows a hint (`StudyMsg.HintShown`). The jump pill is a rounded chip shown only when there are
   unseen lines or the log overflows.
 - **Save + Anki export** (word/phrase and sentence cards): tapping a word or opening a card
   never writes anything. `StudyIntent.SaveCard` (the card's `Save` chip, or `Ctrl/Cmd+S` while

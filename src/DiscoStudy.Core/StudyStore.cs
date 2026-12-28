@@ -245,9 +245,9 @@ namespace DiscoStudy.Core
 
         /// <summary>
         /// The card's primary reveal chip / E key (or T for the translation step): advance one
-        /// rung on a word card (rephrase → meaning in the target language → translation) or one
-        /// step on a sentence card (gist + chunks → what to notice → translation). The first LLM
-        /// call happens here, never on a tap.
+        /// rung on a word card (rephrase → meaning in the target language → translation), or retry
+        /// a failed sentence-card call (sentence cards otherwise reveal everything at once on open;
+        /// the first sentence call starts on open, never on a tap).
         /// </summary>
         public sealed class RevealNext : StudyIntent
         {
@@ -945,110 +945,39 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
-        /// Sentence steps: 0 (attempt only) → 1 (gist + chunks; the first LLM call happens here)
-        /// → 2 (what to notice: notice, grammar, tone; same answer) → 3 (translation, counted).
+        /// Sentence cards show the full explanation at once: the only reveal action is retrying a
+        /// failed first call (the card's "Try again" chip / E). Loading/success/offline cards are
+        /// already complete.
         /// </summary>
         private void RevealSentence(StudyCard card, StudyState state, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
-            var depth = card.RevealDepth;
-            if (depth >= card.FinalDepth)
+            var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
+            if (status != LlmStatus.Error)
+            {
+                return;
+            }
+
+            var explainer = _dependencies.Explainer;
+            var settings = _dependencies.Settings;
+            if (explainer == null || !settings.IsConfigured)
             {
                 return;
             }
 
             var lookupId = state.LookupId;
-            var settings = _dependencies.Settings;
-            var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
-
-            if (depth == 0)
-            {
-                if (status == LlmStatus.Success || status == LlmStatus.Cached)
-                {
-                    SendRevealed(context, lookupId, card.WithReveal(1));
-                    context.Publish(new StudyLabel(
-                        $"Sentence card shown (cache={status == LlmStatus.Cached}): gist=\"{StudyFormat.Clip(card.SentenceInfo?.Gist ?? string.Empty, 60)}\""));
-                    return;
-                }
-
-                if (status == LlmStatus.Loading)
-                {
-                    return;
-                }
-
-                var explainer = _dependencies.Explainer;
-                if (explainer == null)
-                {
-                    context.Send(new StudyMsg.HintShown(lookupId, "AI client is not initialised."));
-                    return;
-                }
-
-                if (!settings.IsConfigured || status == LlmStatus.NotConfigured || status == LlmStatus.NotInitialised)
-                {
-                    context.Send(new StudyMsg.HintShown(lookupId, "AI explanation needs Llm.ApiKey in " + _dependencies.ConfigFilePath + "."));
-                    return;
-                }
-
-                var key = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
-                SendRevealed(context, lookupId, card.WithReveal(1).WithSentence(LlmStatus.Loading, null, string.Empty));
-                context.Publish(new StudyLabel($"Sentence card: asking the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
-                _ = RequestSentenceAsync(
-                    explainer,
-                    _dependencies.SentenceCache,
-                    key,
-                    card.Line,
-                    card.Sentence,
-                    card.SentenceContext,
-                    card.IsReplyOption,
-                    lookupId,
-                    context);
-                return;
-            }
-
-            if (depth == 1)
-            {
-                if (status == LlmStatus.Success || status == LlmStatus.Cached)
-                {
-                    SendRevealed(context, lookupId, card.WithReveal(2));
-                    return;
-                }
-
-                if (status == LlmStatus.Error)
-                {
-                    // Retry the first sentence call (e.g. after a timeout or a fixed key).
-                    var retryExplainer = _dependencies.Explainer;
-                    if (retryExplainer == null || !settings.IsConfigured)
-                    {
-                        return;
-                    }
-
-                    var retryKey = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
-                    SendRevealed(context, lookupId, card.WithSentence(LlmStatus.Loading, null, string.Empty));
-                    context.Publish(new StudyLabel($"Sentence card: retrying the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
-                    _ = RequestSentenceAsync(
-                        retryExplainer,
-                        _dependencies.SentenceCache,
-                        retryKey,
-                        card.Line,
-                        card.Sentence,
-                        card.SentenceContext,
-                        card.IsReplyOption,
-                        lookupId,
-                        context);
-                }
-
-                return;
-            }
-
-            // depth == 2: the translation step.
-            var info = card.SentenceInfo;
-            if ((status == LlmStatus.Success || status == LlmStatus.Cached) && info != null && info.Translation.Length > 0)
-            {
-                SendRevealed(context, lookupId, card.WithReveal(3));
-                context.Publish(new StudyLabel($"Translation shown (language={settings.TargetLanguage}): \"{StudyFormat.Clip(info.Translation, 90)}\""));
-                return;
-            }
-
-            ExecuteTranslate(context);
+            var key = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
+            context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Loading, null, string.Empty));
+            context.Publish(new StudyLabel($"Sentence card: retrying the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
+            _ = RequestSentenceAsync(
+                explainer,
+                _dependencies.SentenceCache,
+                key,
+                card.Line,
+                card.Sentence,
+                card.SentenceContext,
+                card.IsReplyOption,
+                lookupId,
+                context);
         }
 
         /// <summary>
@@ -1219,14 +1148,17 @@ namespace DiscoStudy.Core
             context.Publish(new StudyLabel(
                 $"Sentence card requested: {line.Key} sentence {index + 1}/{eligible.Count} (\"{StudyFormat.Clip(sentence, 80)}\")"));
 
-            // Step 0 (attempt) only: no LLM call yet. A cached answer is attached but hidden until
-            // "Show meaning" reveals step 1 without a call.
+            // One click opens the complete sentence card: cached answers appear instantly, otherwise
+            // the first (and only) LLM call starts right away. The sentence card always saves its
+            // final reveal depth so whichever parts are present are shown/snapshotted together.
             var settings = _dependencies.Settings;
             var cache = _dependencies.SentenceCache;
             var explainer = _dependencies.Explainer;
             SentenceExplanation? cachedInfo = null;
             LlmStatus status;
-            if (cache != null && cache.TryGet(SentenceKey(settings, line, index, sentence), out var cached))
+            var key = SentenceKey(settings, line, index, sentence);
+            var startRequest = false;
+            if (cache != null && cache.TryGet(key, out var cached))
             {
                 cachedInfo = cached;
                 status = LlmStatus.Cached;
@@ -1241,7 +1173,8 @@ namespace DiscoStudy.Core
             }
             else
             {
-                status = LlmStatus.NotFetched;
+                status = LlmStatus.Loading;
+                startRequest = true;
             }
 
             // Cycling the open card's line keeps its anchor; a fresh request uses the intent's anchor
@@ -1253,8 +1186,23 @@ namespace DiscoStudy.Core
             var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.ContainsSentence(line.Key, sentence);
             context.Send(new StudyMsg.CardShown(
                 lookupId,
-                StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 0, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
+                StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 3, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
                 anchorSeq));
+
+            if (startRequest)
+            {
+                context.Publish(new StudyLabel($"Sentence card: asking the LLM for \"{StudyFormat.Clip(sentence, 70)}\""));
+                _ = RequestSentenceAsync(
+                    explainer!,
+                    cache,
+                    key,
+                    line,
+                    sentence,
+                    previousSentence,
+                    intent.ReplyOption,
+                    lookupId,
+                    context);
+            }
         }
 
         private void ExecuteTranslate(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)

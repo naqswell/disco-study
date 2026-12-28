@@ -170,12 +170,7 @@ namespace DiscoStudy.Plugin
         private RectTransform? _cardContent;
         private RectTransform? _cardCloseRect;
         private Image? _cardCloseBg;
-        private RectTransform? _sentenceBtnRect;
-        private Image? _sentenceBtnBg;
-        private Text? _sentenceBtnText;
-        private bool _sentenceBtnHover;
-        private RectTransform? _sentenceHintRect;
-        private Text? _sentenceHintText;
+        private Text? _noticeText;
         private struct PanelTick
         {
             public RectTransform Rect;
@@ -202,6 +197,18 @@ namespace DiscoStudy.Plugin
 
         private readonly List<ReplySentenceButton> _replySentenceButtons = new List<ReplySentenceButton>();
         private int _replyButtonHover = -1;
+
+        private struct TranscriptSentenceButton
+        {
+            public RectTransform Rect;
+            public Text Label;
+            public DialogueLine Line;
+            public int Seq;
+            public Color Normal;
+        }
+
+        private readonly List<TranscriptSentenceButton> _transcriptSentenceButtons = new List<TranscriptSentenceButton>();
+        private int _transcriptSentenceHover = -1;
         private int _renderedCardLookup = -1;
         private float _cardContentHeight;
         private bool _pendingCardScroll;
@@ -767,38 +774,13 @@ namespace DiscoStudy.Plugin
             TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
             _repliesPlaceholderText.text = "No reply choices on screen.";
 
-            // Sentence-card control: a small gold star chip at the panel's top-right corner (no
-            // persistent text under the log). Clicking it opens the sentence card for the focused
-            // card's line / newest line (and cycles sentences); the S key is only a shortcut.
-            // A hint or refusal notice shows on the same top row only on hover / after a refusal.
-            var sentenceBtnGo = new GameObject("SentenceButton");
-            var sentenceBtnBg = sentenceBtnGo.AddComponent<Image>();
-            sentenceBtnBg.sprite = RoundedSprite();
-            sentenceBtnBg.type = Image.Type.Sliced;
-            sentenceBtnBg.color = new Color(0.11f, 0.13f, 0.17f, 0.92f);
-            sentenceBtnBg.raycastTarget = false; // hit-tested manually like the reply chips
-            var sentenceBtnRect = sentenceBtnBg.rectTransform;
-            sentenceBtnRect.SetParent(panel, false);
-            TopLeft(sentenceBtnRect, Pad + ContentWidth - 28f, 9f, 28f, 28f);
-            _sentenceBtnRect = sentenceBtnRect;
-            _sentenceBtnBg = sentenceBtnBg;
-
-            var sentenceBtnText = CreateText(sentenceBtnRect, "SentenceButtonText", 16, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
-            sentenceBtnText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            sentenceBtnText.text = "✦";
-            var sentenceBtnTextRect = sentenceBtnText.rectTransform;
-            sentenceBtnTextRect.anchorMin = new Vector2(0f, 0f);
-            sentenceBtnTextRect.anchorMax = new Vector2(1f, 1f);
-            sentenceBtnTextRect.offsetMin = new Vector2(0f, 0f);
-            sentenceBtnTextRect.offsetMax = new Vector2(0f, 0f);
-            _sentenceBtnText = sentenceBtnText;
-
-            var hintText = CreateText(panel, "SentenceHint", 13, SoftTextColor, FontStyle.Normal, TextAnchor.MiddleRight);
-            hintText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            hintText.text = string.Empty;
-            TopLeft(hintText.rectTransform, Pad, 13f, ContentWidth - 36f, 20f);
-            _sentenceHintRect = hintText.rectTransform;
-            _sentenceHintText = hintText;
+            // Top-row notice (e.g. why a sentence card was refused). No persistent control text:
+            // sentence cards are opened from the speaker name / reply number in the log itself.
+            var noticeText = CreateText(panel, "Notice", 13, GoldColor, FontStyle.Normal, TextAnchor.MiddleRight);
+            noticeText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            noticeText.text = string.Empty;
+            TopLeft(noticeText.rectTransform, Pad, 13f, ContentWidth, 20f);
+            _noticeText = noticeText;
 
             // Inline card: a block inside the transcript content, positioned by RebuildTranscript
             // directly below the entry it explains (and at the end of the log for reply options).
@@ -1496,11 +1478,6 @@ namespace DiscoStudy.Plugin
                 _hovered = -1;
                 _tHovered = -1;
                 SetReplyButtonHover(-1);
-                if (_sentenceBtnHover)
-                {
-                    _sentenceBtnHover = false;
-                    RefreshSentenceButtonVisuals();
-                }
             }
 
             if (!ReferenceEquals(_renderedTranscript, state.Transcript))
@@ -1547,66 +1524,24 @@ namespace DiscoStudy.Plugin
                 _pillGo.SetActive(showPill);
             }
 
-            UpdateSentenceHint(state);
+            UpdateNotice(state);
             RefreshChipColors(state);
             RefreshHudVisuals(state.IsOpen);
         }
 
-        /// <summary>
-        /// Top-row hint / notice next to the star: a refusal notice (gold) wins; otherwise a short
-        /// hover hint while the pointer is over the star. Nothing is shown the rest of the time.
-        /// </summary>
-        private void UpdateSentenceHint(StudyState? state)
+        /// <summary>Top-row notice only (e.g. a refusal reason); ordinary sentence cards have no chrome here.</summary>
+        private void UpdateNotice(StudyState? state)
         {
-            if (_sentenceHintText == null)
+            if (_noticeText == null)
             {
                 return;
             }
 
-            string text;
-            Color color;
-            if (state != null && !string.IsNullOrEmpty(state.Notice))
+            var text = state != null ? state.Notice ?? string.Empty : string.Empty;
+            if (_noticeText.text != text)
             {
-                text = state.Notice;
-                color = GoldColor;
+                _noticeText.text = text;
             }
-            else if (_sentenceBtnHover && state != null)
-            {
-                var card = state.Card;
-                text = card != null && card.Scope == StudyCardScope.Sentence && card.SentenceCount > 1
-                    ? "Next sentence · S"
-                    : "Explain sentence · S";
-                color = SoftTextColor;
-            }
-            else
-            {
-                text = string.Empty;
-                color = SoftTextColor;
-            }
-
-            if (_sentenceHintText.text != text)
-            {
-                _sentenceHintText.text = text;
-            }
-
-            if (_sentenceHintText.color != color)
-            {
-                _sentenceHintText.color = color;
-            }
-        }
-
-        private void RefreshSentenceButtonVisuals()
-        {
-            if (_sentenceBtnBg == null || _sentenceBtnText == null)
-            {
-                return;
-            }
-
-            _sentenceBtnBg.color = _sentenceBtnHover
-                ? new Color(0.20f, 0.22f, 0.27f, 0.98f)
-                : new Color(0.11f, 0.13f, 0.17f, 0.92f);
-            _sentenceBtnText.color = _sentenceBtnHover ? HighlightColor : GoldColor;
-            UpdateSentenceHint(_store != null ? _store.State : null);
         }
 
         private void RenderCard(StudyState state)
@@ -2021,10 +1956,9 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
-        /// Sentence card: quoted sentence, then the gated AI teacher ladder: attempt → Show meaning
-        /// (gist + verbatim chunks; the first LLM call) → What to notice (notice, grammar, tone) →
-        /// Translate to &lt;lang&gt; (translation last, counted). Offline / error cards only get the
-        /// attempt line, a short note and the keyless Translate chip.
+        /// Sentence card: one click opens the full explanation — Gist, verbatim chunks, What to
+        /// notice / Grammar / Tone and Translation together (no reveal ladder). Offline shows the
+        /// AI-off note plus the keyless Translate fallback; errors show Try again + Translate.
         /// </summary>
         private void RebuildSentenceCard(StudyCard card, bool earlier, StudyDependencies dependencies, bool showAdvice)
         {
@@ -2032,6 +1966,7 @@ namespace DiscoStudy.Plugin
             var y = 0f;
             var language = dependencies.Settings.TargetLanguage;
 
+            // Heading row: title, sentence cycler when a line has several eligible sentences, Save.
             var heading = CreateText(_cardContent!, "SentenceHeading", 26, BodyTextColor, FontStyle.Bold, TextAnchor.UpperLeft);
             heading.horizontalOverflow = HorizontalWrapMode.Overflow;
             heading.text = "Sentence";
@@ -2041,7 +1976,6 @@ namespace DiscoStudy.Plugin
 
             if (card.SentenceCount > 1)
             {
-                // Clickable: advances to the next eligible sentence of the same line (S is a shortcut).
                 var sentenceLine = card.Line;
                 var replyOption = card.IsReplyOption;
                 CardActionChip("next › " + (card.SentenceIndex + 1) + " / " + card.SentenceCount, 13, headingWidth + 12f, 4f, () =>
@@ -2053,6 +1987,16 @@ namespace DiscoStudy.Plugin
                 });
             }
 
+            CardActionChip(
+                card.Saved ? "✓ Saved" : "Save",
+                14,
+                ContentWidth - 34f,
+                2f,
+                () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
+                card.Saved ? SoftTextColor : GoldColor,
+                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
+                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
+                rightAligned: true);
             y += 38f;
 
             if (card.IsReplyOption)
@@ -2065,43 +2009,28 @@ namespace DiscoStudy.Plugin
                 y += 20f;
             }
 
-            var quoteLines = WrapLines(card.Sentence, 17, ContentWidth - 16f, FontStyle.Italic);
-            var quoteHeight = quoteLines.Count * 24f;
-            var barGo = new GameObject("QuoteBar");
-            var bar = barGo.AddComponent<Image>();
-            bar.color = QuoteBarColor;
-            bar.raycastTarget = false;
-            var barRect = bar.rectTransform;
-            barRect.SetParent(_cardContent!, false);
-            TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
-            _cardObjects.Add(barGo);
+            // The card sits inline below the line it explains, so a single-sentence line is already
+            // visible above it. Only show the sentence again when cycling a multi-sentence line.
+            if (card.SentenceCount > 1)
+            {
+                var quoteLines = WrapLines(card.Sentence, 17, ContentWidth - 16f, FontStyle.Italic);
+                var quoteHeight = quoteLines.Count * 24f;
+                var barGo = new GameObject("QuoteBar");
+                var bar = barGo.AddComponent<Image>();
+                bar.color = QuoteBarColor;
+                bar.raycastTarget = false;
+                var barRect = bar.rectTransform;
+                barRect.SetParent(_cardContent!, false);
+                TopLeft(barRect, 0f, y, 3f, Mathf.Max(16f, quoteHeight - 2f));
+                _cardObjects.Add(barGo);
 
-            var quote = CreateText(_cardContent!, "Quote", 17, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
-            quote.horizontalOverflow = HorizontalWrapMode.Overflow;
-            quote.text = string.Join("\n", quoteLines);
-            TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
-            _cardObjects.Add(quote.gameObject);
-            y += quoteHeight + 10f;
-
-            var aiLabel = CreateText(_cardContent!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
-            aiLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
-            aiLabel.text = "✦ AI TUTOR";
-            var aiLabelWidth = aiLabel.preferredWidth;
-            TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
-            _cardObjects.Add(aiLabel.gameObject);
-            CardPill(language, 13, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 22f, 8f);
-
-            CardActionChip(
-                card.Saved ? "✓ Saved" : "Save",
-                14,
-                ContentWidth - 2f,
-                y - 3f,
-                () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
-                card.Saved ? SoftTextColor : GoldColor,
-                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
-                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
-                rightAligned: true);
-            y += 38f;
+                var quote = CreateText(_cardContent!, "Quote", 17, QuoteTextColor, FontStyle.Italic, TextAnchor.UpperLeft);
+                quote.horizontalOverflow = HorizontalWrapMode.Overflow;
+                quote.text = string.Join("\n", quoteLines);
+                TopLeft(quote.rectTransform, 13f, y, ContentWidth - 10f, quoteHeight + 2f);
+                _cardObjects.Add(quote.gameObject);
+                y += quoteHeight + 10f;
+            }
 
             if (!string.IsNullOrEmpty(card.SaveNote))
             {
@@ -2111,53 +2040,12 @@ namespace DiscoStudy.Plugin
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
             var info = card.SentenceInfo;
             var hasAnswer = (status == LlmStatus.Success || status == LlmStatus.Cached) && info != null;
-            var depth = card.RevealDepth;
 
-            if (depth == 0)
-            {
-                y += CardBlock("What does this mean? Say it in one line, then reveal.", 15, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth, 1.4f) + 8f;
-            }
-
-            if (depth == 0)
-            {
-                if (status == LlmStatus.NotFetched || status == LlmStatus.Cached)
-                {
-                    // "Show meaning": step 1, the first LLM call (or a cached reveal, free). This
-                    // stays true for a cached card too: attempt-first means the gist is hidden.
-                    PrimaryCardChip("Show meaning →", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                    y += 38f;
-                }
-                else
-                {
-                    if (status == LlmStatus.Error)
-                    {
-                        y += CardBlock("AI error: " + card.ErrorMessage, 16, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
-                    }
-                    else
-                    {
-                        var hint = status == LlmStatus.NotInitialised
-                            ? "AI client is not initialised."
-                            : "AI explanation is off — add Llm.ApiKey in the plugin config.";
-                        y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
-                    }
-
-                    if (card.TranslationStatus != null)
-                    {
-                        DrawTranslationSection(card, null, language, ref y);
-                    }
-
-                    if (!TranslationBusy(card))
-                    {
-                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                        y += 38f;
-                    }
-                }
-            }
-            else if (!hasAnswer && status == LlmStatus.Loading)
+            if (status == LlmStatus.Loading)
             {
                 y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
             }
-            else if (!hasAnswer && status == LlmStatus.Error)
+            else if (status == LlmStatus.Error)
             {
                 y += CardBlock("AI error: " + card.ErrorMessage, 16, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                 PrimaryCardChip("✦ Try again", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
@@ -2173,9 +2061,25 @@ namespace DiscoStudy.Plugin
                     y += 38f;
                 }
             }
-            else if (hasAnswer)
+            else if (!hasAnswer)
             {
-                // Step 1: gist + verbatim chunks.
+                var hint = status == LlmStatus.NotInitialised
+                    ? "AI client is not initialised."
+                    : "AI explanation is off — add Llm.ApiKey in the plugin config.";
+                y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
+                if (card.TranslationStatus != null)
+                {
+                    DrawTranslationSection(card, null, language, ref y);
+                }
+
+                if (!TranslationBusy(card))
+                {
+                    CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                    y += 38f;
+                }
+            }
+            else
+            {
                 CardSectionLabel("GIST", 0f, y, SectionLabelColor);
                 y += 22f;
                 y += CardBlock(info!.Gist, 20, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth, 1.4f) + 8f;
@@ -2199,63 +2103,39 @@ namespace DiscoStudy.Plugin
                     y += 4f;
                 }
 
-                // Step 2: what to notice (same answer, no new call).
-                if (depth >= 2)
+                if (info.Notice.Length > 0)
                 {
-                    if (info.Notice.Length > 0)
-                    {
-                        CardSectionLabel("WHAT TO NOTICE", 0f, y, SectionLabelColor);
-                        y += 22f;
-                        y += CardBlock(info.Notice, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
-                    }
-
-                    if (info.Grammar.Length > 0)
-                    {
-                        CardSectionLabel("GRAMMAR", 0f, y, SectionLabelColor);
-                        y += 22f;
-                        y += CardBlock(info.Grammar, 16, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
-                    }
-
-                    if (info.Tone.Length > 0)
-                    {
-                        CardSectionLabel("TONE", 0f, y, SectionLabelColor);
-                        y += 22f;
-                        y += CardBlock(info.Tone, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
-                    }
+                    CardSectionLabel("WHAT TO NOTICE", 0f, y, SectionLabelColor);
+                    y += 22f;
+                    y += CardBlock(info.Notice, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                 }
 
-                // Step 3: the translation (gated, last, counted).
-                if (depth >= 3 || card.TranslationStatus != null)
+                if (info.Grammar.Length > 0)
+                {
+                    CardSectionLabel("GRAMMAR", 0f, y, SectionLabelColor);
+                    y += 22f;
+                    y += CardBlock(info.Grammar, 16, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
+                }
+
+                if (info.Tone.Length > 0)
+                {
+                    CardSectionLabel("TONE", 0f, y, SectionLabelColor);
+                    y += 22f;
+                    y += CardBlock(info.Tone, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
+                }
+
+                if (info.Translation.Length > 0 || card.TranslationStatus != null)
                 {
                     DrawTranslationSection(card, info, language, ref y);
                 }
-
-                if (depth == 1)
+                else if (!TranslationBusy(card))
                 {
-                    PrimaryCardChip("What to notice ›", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                    CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
                     y += 38f;
                 }
-                else if (depth == 2)
-                {
-                    if (info.Translation.Length > 0)
-                    {
-                        PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                        y += 38f;
-                    }
-                    else if (!TranslationBusy(card))
-                    {
-                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                        y += 38f;
-                    }
-                }
-            }
-            else if (card.TranslationStatus != null || depth >= 3)
-            {
-                // Offline keyless translation revealed without any AI answer.
-                DrawTranslationSection(card, null, language, ref y);
             }
 
-            DrawAdviceAndHint(card, showAdvice, ref y);
+            DrawAdviceAndHint(card, false, ref y);
             SetCardContentHeight(y + 2f);
         }
 
@@ -2887,6 +2767,47 @@ namespace DiscoStudy.Plugin
             UpdateRepliesHeight(Mathf.Max(y, 28f));
         }
 
+        /// <summary>Hover + click for speaker names in the transcript (each spoken line's sentence-card trigger).</summary>
+        private bool UpdateTranscriptSentenceButtons(Vector2 mouse, bool overViewport)
+        {
+            if (_transcriptSentenceButtons.Count == 0)
+            {
+                return false;
+            }
+
+            var over = -1;
+            if (overViewport)
+            {
+                for (var i = 0; i < _transcriptSentenceButtons.Count; i++)
+                {
+                    if (RectTransformUtility.RectangleContainsScreenPoint(_transcriptSentenceButtons[i].Rect, mouse, null))
+                    {
+                        over = i;
+                        break;
+                    }
+                }
+            }
+
+            if (over != _transcriptSentenceHover)
+            {
+                _transcriptSentenceHover = over;
+                for (var i = 0; i < _transcriptSentenceButtons.Count; i++)
+                {
+                    var button = _transcriptSentenceButtons[i];
+                    button.Label.color = i == over ? HighlightColor : button.Normal;
+                }
+            }
+
+            if (over >= 0 && Input.GetMouseButtonDown(0))
+            {
+                var button = _transcriptSentenceButtons[over];
+                _store!.Dispatch(new StudyIntent.SentenceRequested(button.Line, button.Seq, replyOption: false));
+                return true;
+            }
+
+            return false;
+        }
+
         /// <summary>Hover + click for the reply-number buttons (each reply's sentence-card control, mouse-first).</summary>
         private bool UpdateReplyButtons(Vector2 mouse)
         {
@@ -3070,6 +2991,8 @@ namespace DiscoStudy.Plugin
 
             _tObjects.Clear();
             _tChips.Clear();
+            _transcriptSentenceButtons.Clear();
+            _transcriptSentenceHover = -1;
         }
 
         private void RebuildTranscript(StudyState state)
@@ -3310,6 +3233,14 @@ namespace DiscoStudy.Plugin
             }
 
             _tObjects.Add(prefix.gameObject);
+            _transcriptSentenceButtons.Add(new TranscriptSentenceButton
+            {
+                Rect = prefix.rectTransform,
+                Label = prefix,
+                Line = entry.Line,
+                Seq = entry.Seq,
+                Normal = color,
+            });
 
             foreach (var token in DialogueTokenizer.Tokenize(entry.Line.Text))
             {
@@ -3387,27 +3318,17 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
-            // Reply-number buttons (each reply's sentence card, reply-first; no extra rows).
-            if (UpdateReplyButtons(mouse))
+            // Speaker names / reply numbers are the sentence-card triggers, like the line anchors
+            // in the game's own log (no extra chrome).
+            if (UpdateTranscriptSentenceButtons(mouse, overViewport))
             {
                 return;
             }
 
-            // Footer "Explain sentence" / "Next sentence" button: opens or cycles the sentence card.
-            if (_sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf)
+            // Reply-number buttons (each reply's sentence card, reply-first; no extra rows).
+            if (UpdateReplyButtons(mouse))
             {
-                var btnOver = RectTransformUtility.RectangleContainsScreenPoint(_sentenceBtnRect, mouse, null);
-                if (btnOver != _sentenceBtnHover)
-                {
-                    _sentenceBtnHover = btnOver;
-                    RefreshSentenceButtonVisuals();
-                }
-
-                if (btnOver && Input.GetMouseButtonDown(0))
-                {
-                    RequestSentence(state);
-                    return;
-                }
+                return;
             }
 
             // Jump pill.

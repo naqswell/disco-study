@@ -440,7 +440,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Sentence_card_translation_is_gated_counted_and_three_in_a_row_show_advice_but_never_block()
+        public void Sentence_cards_show_the_translation_immediately_and_do_not_count_toward_the_word_streak()
         {
             using var env = new Env();
             var store = env.Store;
@@ -453,66 +453,32 @@ namespace DiscoStudy.Core.Tests
             };
             store.Dispatch(new StudyIntent.Open(lines[0], Array.Empty<DialogueLine>()));
 
-            void OpenAndReachTranslation(DialogueLine line)
+            foreach (var line in lines)
             {
                 store.Dispatch(new StudyIntent.SentenceRequested(line));
-                Assert.Equal(0, store.State.Card!.RevealDepth);
-                store.Dispatch(StudyIntent.RevealNext.Instance); // step 1: gist + chunks (the one call)
-                Assert.Equal(1, store.State.Card!.RevealDepth);
-                Assert.True(store.State.Card.SentenceStatus == LlmStatus.Success || store.State.Card.SentenceStatus == LlmStatus.Cached);
-                Assert.False(store.State.Card.TranslationRevealed);
-                store.Dispatch(StudyIntent.RevealNext.Instance); // step 2: what to notice
-                Assert.Equal(2, store.State.Card!.RevealDepth);
-                Assert.False(store.State.Card.TranslationRevealed);
+                var card = store.State.Card!;
+                Assert.Equal(3, card.RevealDepth);
+                Assert.True(card.SentenceStatus == LlmStatus.Success || card.SentenceStatus == LlmStatus.Cached);
+                Assert.True(card.TranslationRevealed);
                 Assert.False(store.State.ShowTranslationAdvice);
-                store.Dispatch(StudyIntent.RevealNext.Instance); // step 3: translation
-                Assert.Equal(3, store.State.Card!.RevealDepth);
-                Assert.True(store.State.Card.TranslationRevealed);
+                Assert.Equal(0, store.State.TranslationStreak); // sentence cards never count toward word-card advice
+                store.Dispatch(StudyIntent.DismissCard.Instance);
+                Assert.Equal(0, store.State.TranslationStreak);
             }
 
-            OpenAndReachTranslation(lines[0]);
-            Assert.Equal(1, store.State.TranslationStreak);
-            Assert.False(store.State.ShowTranslationAdvice);
-            store.Dispatch(StudyIntent.DismissCard.Instance);
-            Assert.Equal(1, store.State.TranslationStreak); // a translated card keeps the streak
-
-            OpenAndReachTranslation(lines[1]);
-            Assert.Equal(2, store.State.TranslationStreak);
-            Assert.False(store.State.ShowTranslationAdvice);
-            store.Dispatch(StudyIntent.DismissCard.Instance);
-
-            OpenAndReachTranslation(lines[2]);
-            Assert.Equal(3, store.State.TranslationStreak);
-            Assert.True(store.State.ShowTranslationAdvice);
-
-            // Advice is never a block: the 4th still reveals and still shows the advice line.
-            store.Dispatch(StudyIntent.DismissCard.Instance);
-            OpenAndReachTranslation(lines[3]);
-            Assert.Equal(4, store.State.TranslationStreak);
-            Assert.True(store.State.ShowTranslationAdvice);
             Assert.Equal(4, env.Explainer.SentenceCalls);
-
-            // A card dismissed before its translation resets the streak.
-            store.Dispatch(StudyIntent.DismissCard.Instance);
-            store.Dispatch(new StudyIntent.SentenceRequested(Line));
-            Assert.Equal(0, store.State.Card!.RevealDepth);
-            store.Dispatch(StudyIntent.DismissCard.Instance);
-            Assert.Equal(0, store.State.TranslationStreak);
-
-            OpenAndReachTranslation(lines[1]);
-            Assert.Equal(1, store.State.TranslationStreak);
             Assert.False(store.State.ShowTranslationAdvice);
         }
 
         [Fact]
-        public async Task Offline_sentence_card_translate_chip_reveals_the_translation_and_counts()
+        public async Task Offline_sentence_card_translate_chip_reveals_the_translation_without_counting_the_word_streak()
         {
             using var env = new Env(configured: false, withTranslator: true);
             var store = env.Store;
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             Assert.Equal(LlmStatus.NotConfigured, store.State.Card!.SentenceStatus);
-            Assert.Equal(0, store.State.Card.RevealDepth);
+            Assert.Equal(3, store.State.Card.RevealDepth);
 
             store.Dispatch(StudyIntent.TranslateTapped.Instance);
             await WaitUntilAsync(() => store.State.Card?.TranslationStatus == LlmStatus.Success);
@@ -520,7 +486,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(3, store.State.Card!.RevealDepth);
             Assert.True(store.State.Card.TranslationRevealed);
             Assert.Equal("Перевод.", store.State.Card.Translation);
-            Assert.Equal(1, store.State.TranslationStreak);
+            Assert.Equal(0, store.State.TranslationStreak);
             Assert.Equal(0, env.Explainer.SentenceCalls);
         }
 
@@ -546,24 +512,24 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Cached_sentence_opens_at_the_attempt_step_and_show_meaning_needs_no_call()
+        public void Cached_sentence_opens_complete_and_needs_no_call()
         {
             using var env = new Env();
             var store = env.Store;
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
-            store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(1, env.Explainer.SentenceCalls);
             store.Dispatch(StudyIntent.DismissCard.Instance);
 
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
             var cached = store.State.Card!;
             Assert.Equal(LlmStatus.Cached, cached.SentenceStatus);
-            Assert.Equal(0, cached.RevealDepth); // hidden at the attempt step
+            Assert.Equal(3, cached.RevealDepth);
+            Assert.NotNull(cached.SentenceInfo);
             Assert.Equal(1, env.Explainer.SentenceCalls);
 
             store.Dispatch(StudyIntent.RevealNext.Instance);
-            Assert.Equal(1, store.State.Card!.RevealDepth);
+            Assert.Equal(3, store.State.Card!.RevealDepth);
             Assert.Equal(1, env.Explainer.SentenceCalls);
         }
 
@@ -593,16 +559,15 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void A_failed_sentence_step_1_can_be_retried_with_reveal_next()
+        public void A_failed_sentence_call_can_be_retried_with_reveal_next()
         {
             using var env = new Env();
             var store = env.Store;
             env.Explainer.SentenceError = new LlmException("boom");
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
-            store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(LlmStatus.Error, store.State.Card!.SentenceStatus);
-            Assert.Equal(1, store.State.Card.RevealDepth);
+            Assert.Equal(3, store.State.Card.RevealDepth);
             Assert.Equal(1, env.Explainer.SentenceCalls);
 
             env.Explainer.SentenceError = null;
@@ -610,7 +575,7 @@ namespace DiscoStudy.Core.Tests
 
             Assert.Equal(LlmStatus.Success, store.State.Card!.SentenceStatus);
             Assert.Equal(2, env.Explainer.SentenceCalls);
-            Assert.Equal(1, store.State.Card.RevealDepth);
+            Assert.Equal(3, store.State.Card.RevealDepth);
         }
 
         [Fact]
@@ -632,22 +597,20 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Re_asking_for_the_only_eligible_sentence_of_the_open_card_keeps_its_progress()
+        public void Re_asking_for_the_only_eligible_sentence_of_the_open_card_keeps_the_same_card()
         {
             using var env = new Env();
             var store = env.Store;
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
-            store.Dispatch(StudyIntent.RevealNext.Instance);
-            store.Dispatch(StudyIntent.RevealNext.Instance);
             var lookup = store.State.LookupId;
-            Assert.Equal(2, store.State.Card!.RevealDepth);
+            Assert.Equal(3, store.State.Card!.RevealDepth);
+            Assert.True(store.State.Card.TranslationRevealed);
 
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
 
             Assert.Equal(lookup, store.State.LookupId);
-            Assert.Equal(2, store.State.Card!.RevealDepth);
-            Assert.True(store.State.Card.TranslationRevealed == false);
+            Assert.Equal(3, store.State.Card!.RevealDepth);
             Assert.Equal(1, env.Explainer.SentenceCalls);
         }
 

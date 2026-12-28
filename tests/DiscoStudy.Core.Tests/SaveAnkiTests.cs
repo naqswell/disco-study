@@ -759,7 +759,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Saving_a_sentence_card_after_the_answer_keeps_only_the_revealed_fields_and_updates_as_steps_reveal()
+        public async Task Saving_a_sentence_card_after_the_answer_saves_the_full_revealed_card()
         {
             using var ws = new Workspace();
             var explainer = new FakeExplainer
@@ -781,9 +781,8 @@ namespace DiscoStudy.Core.Tests
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
-            store.Dispatch(StudyIntent.RevealNext.Instance); // step 1: gist + chunks
             await WaitUntilAsync(() => store.State.Card?.SentenceStatus == LlmStatus.Success);
-            Assert.Equal(1, store.State.Card!.RevealDepth);
+            Assert.Equal(3, store.State.Card!.RevealDepth);
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
             var row = ws.Words.Sentences.Single();
@@ -792,22 +791,11 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(2, row.Chunks.Count);
             Assert.Equal("The squalor here", row.Chunks[0].Text);
             Assert.Equal("this place's extreme poverty", row.Chunks[0].Plain);
-            Assert.Equal(string.Empty, row.Notice);
-            Assert.Equal(string.Empty, row.Grammar);
-            Assert.Equal(string.Empty, row.Tone);
-            Assert.Equal(string.Empty, row.Translation);
+            Assert.Equal("notice the contrast with the previous line", row.Notice);
+            Assert.Equal("subject + be + adjective", row.Grammar);
+            Assert.Equal("matter-of-fact", row.Tone);
+            Assert.Equal("Здесь царит нищета.", row.Translation);
             Assert.True(store.State.Card!.Saved);
-
-            store.Dispatch(StudyIntent.RevealNext.Instance); // step 2: what to notice
-            var step2 = ws.Words.Sentences.Single();
-            Assert.Equal("notice the contrast with the previous line", step2.Notice);
-            Assert.Equal("subject + be + adjective", step2.Grammar);
-            Assert.Equal("matter-of-fact", step2.Tone);
-            Assert.Equal(string.Empty, step2.Translation);
-
-            store.Dispatch(StudyIntent.RevealNext.Instance); // step 3: translation
-            var step3 = ws.Words.Sentences.Single();
-            Assert.Equal("Здесь царит нищета.", step3.Translation);
         }
 
         [Fact]
@@ -821,7 +809,6 @@ namespace DiscoStudy.Core.Tests
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
-            store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(LlmStatus.Loading, store.State.Card!.SentenceStatus);
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
@@ -845,8 +832,10 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("The squalor here", filled.KeyChunk);
             Assert.Single(filled.Chunks);
             Assert.Equal("extreme poverty", filled.Chunks[0].Plain);
-            Assert.Equal(string.Empty, filled.Notice);
-            Assert.Equal(string.Empty, filled.Translation);
+            Assert.Equal("notice", filled.Notice);
+            Assert.Equal("grammar", filled.Grammar);
+            Assert.Equal("matter-of-fact", filled.Tone);
+            Assert.Equal("Здесь царит нищета.", filled.Translation);
             Assert.Contains(labels, l => l.Contains("Saved sentence") && l.Contains("updated with the revealed answers"));
 
             store.Dispatch(StudyIntent.Close.Instance);

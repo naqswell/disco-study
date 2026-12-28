@@ -119,9 +119,14 @@ namespace DiscoStudy.Core
                         return state;
                     }
 
-                    // A card that is replaced or dismissed without reaching the translation breaks
-                    // the "translations in a row" streak.
-                    var shownStreak = state.Card != null && !state.Card.TranslationRevealed ? 0 : state.TranslationStreak;
+                    // A word card replaced before reaching its translation breaks the
+                    // "translations in a row" streak; sentence cards reveal everything at once and
+                    // neither count toward nor reset the word-card streak.
+                    var replacesUntranslatedWord = state.Card != null &&
+                                                   state.Card.Scope == StudyCardScope.Word &&
+                                                   !state.Card.TranslationRevealed &&
+                                                   shown.Card.Scope == StudyCardScope.Word;
+                    var shownStreak = replacesUntranslatedWord ? 0 : state.TranslationStreak;
                     return state.With(
                         state.IsOpen,
                         state.Line,
@@ -143,7 +148,8 @@ namespace DiscoStudy.Core
                     }
 
                     var revealedStreak = state.TranslationStreak;
-                    if (!state.Card.TranslationRevealed && revealed.Card.TranslationRevealed)
+                    if (revealed.Card.Scope == StudyCardScope.Word &&
+                        !state.Card.TranslationRevealed && revealed.Card.TranslationRevealed)
                     {
                         revealedStreak++;
                     }
@@ -223,7 +229,8 @@ namespace DiscoStudy.Core
                     }
 
                     var translationStreak = state.TranslationStreak;
-                    if (!state.Card.TranslationRevealed && translatedCard.TranslationRevealed)
+                    if (state.Card.Scope == StudyCardScope.Word &&
+                        !state.Card.TranslationRevealed && translatedCard.TranslationRevealed)
                     {
                         translationStreak++;
                     }
@@ -280,7 +287,9 @@ namespace DiscoStudy.Core
                     // Dismissing a card that was holding the view resumes following the newest line.
                     // A card dismissed before its translation breaks the translations-in-a-row streak.
                     var resumeFollow = state.CardHeld;
-                    var dismissedStreak = state.Card.TranslationRevealed ? state.TranslationStreak : 0;
+                    var dismissedStreak = state.Card.Scope == StudyCardScope.Word && !state.Card.TranslationRevealed
+                        ? 0
+                        : state.TranslationStreak;
                     return state.With(
                         state.IsOpen,
                         state.Line,
