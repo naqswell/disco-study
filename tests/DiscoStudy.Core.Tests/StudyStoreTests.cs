@@ -237,6 +237,33 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
+        public void Observer_exception_is_reported_and_does_not_interrupt_the_executor()
+        {
+            var errors = new List<Exception>();
+            var labels = new List<string>();
+            var settings = ConfiguredSettings();
+            settings.ApiKey = string.Empty;
+            using var store = new StudyStore(
+                new StudyDependencies(settings, Dictionary(), null, null, ConfigPath),
+                onObserverError: errors.Add);
+            store.Observe(state =>
+            {
+                if (state.IsOpen)
+                {
+                    throw new InvalidOperationException("render boom");
+                }
+            });
+            store.ObserveLabels(label => labels.Add(label.Message));
+
+            store.Dispatch(new StudyIntent.Open(Line, new[] { Option }));
+
+            Assert.Single(errors);
+            Assert.Equal("render boom", errors[0].Message);
+            Assert.True(store.State.IsOpen);
+            Assert.Contains(labels, l => l.StartsWith("Panel opened for line 29:121", StringComparison.Ordinal));
+        }
+
+        [Fact]
         public async Task Word_tap_shows_wordnet_only_and_the_first_reveal_requests_the_llm()
         {
             var explainer = new FakeExplainer { Pending = new TaskCompletionSource<LlmExplanation>() };

@@ -330,15 +330,234 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
+        public void Reentrant_dispatch_from_a_state_observer_notifies_every_observer_in_order()
+        {
+            using var store = new Store<int, Add, Add, Add, string>(
+                0,
+                (state, msg) => state + msg.Amount,
+                (intent, context) => context.Send(intent));
+
+            var first = new List<int>();
+            var second = new List<int>();
+            store.Observe(state =>
+            {
+                first.Add(state);
+                if (state == 1)
+                {
+                    store.Dispatch(new Add(10));
+                }
+            });
+            store.Observe(second.Add);
+
+            store.Dispatch(new Add(1));
+
+            Assert.Equal(new[] { 0, 1, 11 }, first);
+            Assert.Equal(new[] { 0, 1, 11 }, second);
+        }
+
+        [Fact]
+        public void Reentrant_publish_from_a_label_observer_keeps_order_for_every_observer()
+        {
+            IStoreContext<int, int, int, string>? captured = null;
+            using var store = new Store<int, Kick, int, int, string>(
+                0,
+                (state, msg) => state,
+                (intent, context) =>
+                {
+                    captured = context;
+                    context.Publish("one");
+                });
+
+            var first = new List<string>();
+            var second = new List<string>();
+            store.ObserveLabels(label =>
+            {
+                first.Add(label);
+                if (label == "one")
+                {
+                    captured!.Publish("two");
+                }
+            });
+            store.ObserveLabels(second.Add);
+
+            store.Dispatch(new Kick());
+
+            Assert.Equal(new[] { "one", "two" }, first);
+            Assert.Equal(new[] { "one", "two" }, second);
+        }
+
+        [Fact]
+        public void Label_observer_can_subscribe_during_delivery()
+        {
+            using var store = new Store<int, Kick, int, int, string>(
+                0,
+                (state, msg) => state,
+                (intent, context) => context.Publish("ping"));
+
+            var first = new List<string>();
+            var second = new List<string>();
+            IDisposable? secondSubscription = null;
+            store.ObserveLabels(label =>
+            {
+                first.Add(label);
+                if (secondSubscription == null)
+                {
+                    secondSubscription = store.ObserveLabels(second.Add);
+                }
+            });
+
+            store.Dispatch(new Kick());
+            store.Dispatch(new Kick());
+
+            Assert.Equal(new[] { "ping", "ping" }, first);
+            Assert.Equal(new[] { "ping" }, second);
+            secondSubscription?.Dispose();
+        }
+
+        [Fact]
+        public void Observer_exception_is_reported_and_does_not_abort_the_executor_or_other_observers()
+        {
+            var errors = new List<Exception>();
+            var afterSend = false;
+            var first = new List<int>();
+            var second = new List<int>();
+            var labels = new List<string>();
+            using var store = new Store<int, Kick, int, int, string>(
+                0,
+                (state, msg) => state + msg,
+                (intent, context) =>
+                {
+                    context.Send(1);
+                    afterSend = true;
+                    context.Publish("after");
+                },
+                onObserverError: errors.Add);
+
+            store.Observe(state =>
+            {
+                first.Add(state);
+                if (state == 1)
+                {
+                    throw new InvalidOperationException("boom");
+                }
+            });
+            store.Observe(second.Add);
+            store.ObserveLabels(labels.Add);
+
+            store.Dispatch(new Kick());
+
+            Assert.Single(errors);
+            Assert.Equal("boom", errors[0].Message);
+            Assert.True(afterSend);
+            Assert.Equal(new[] { 0, 1 }, first);
+            Assert.Equal(new[] { 0, 1 }, second);
+            Assert.Equal(new[] { "after" }, labels);
+        }
+
+        [Fact]
+        public void Dispose_during_notification_stops_remaining_observers_and_labels()
+        {
+            using var store = new Store<int, Kick, int, int, string>(
+                0,
+                (state, msg) => state + msg,
+                (intent, context) =>
+                {
+                    context.Send(1);
+                    context.Publish("after");
+                });
+
+            var secondStates = new List<int>();
+            var labels = new List<string>();
+            store.Observe(state =>
+            {
+                if (state == 1)
+                {
+                    store.Dispose();
+                }
+            });
+            store.Observe(secondStates.Add);
+            store.ObserveLabels(labels.Add);
+
+            store.Dispatch(new Kick());
+
+            Assert.Equal(new[] { 0 }, secondStates);
+            Assert.Empty(labels);
+        }
+
+        [Fact]
+        public void Reducer_returning_the_same_state_does_not_notify_observers()
+        {
+            using var store = new Store<int, Add, Add, Add, string>(
+                0,
+                (state, msg) => state);
+
+            var states = new List<int>();
+            store.Observe(states.Add);
+
+            store.Dispatch(new Add(1));
+
+            Assert.Equal(new[] { 0 }, states);
+        }
+
+        [Fact]
+        public void Reducer_exception_leaves_state_unchanged_and_the_store_usable()
+        {
+            using var store = new Store<int, Add, Add, Add, string>(
+                0,
+                (state, msg) =>
+                {
+                    if (msg.Amount == 1)
+                    {
+                        throw new InvalidOperationException("bad message");
+                    }
+
+                    return state + msg.Amount;
+                },
+                (intent, context) => context.Send(intent));
+
+            Assert.Throws<InvalidOperationException>(() => store.Dispatch(new Add(1)));
+            Assert.Equal(0, store.State);
+
+            store.Dispatch(new Add(3));
+            Assert.Equal(3, store.State);
+        }
+
+        [Fact]
+        public void Synchronized_runs_under_the_store_lock_and_does_nothing_after_dispose()
+        {
+            using var store = new Store<int, Add, Add, Add, string>(
+                0,
+                (state, msg) => state + msg.Amount,
+                (intent, context) => context.Send(intent));
+
+            var seen = 0;
+            var ran = store.Synchronized(state =>
+            {
+                seen = state;
+                store.Dispatch(new Add(2));
+                return true;
+            });
+
+            Assert.True(ran);
+            Assert.Equal(0, seen);
+            Assert.Equal(2, store.State);
+
+            store.Dispose();
+            Assert.False(store.Synchronized(_ => true));
+        }
+
+        [Fact]
         public void Disposed_store_ignores_later_events()
         {
             IStoreContext<int, int, int, string>? context = null;
+            var actions = 0;
             var states = new List<int>();
             var labels = new List<string>();
             var store = new Store<int, Kick, int, int, string>(
                 0,
                 (state, msg) => state + msg,
-                (intent, ctx) => context = ctx);
+                (intent, ctx) => context = ctx,
+                (action, ctx) => actions++);
 
             store.Observe(states.Add);
             store.ObserveLabels(labels.Add);
@@ -349,7 +568,9 @@ namespace DiscoStudy.Core.Tests
             context!.Send(10);
             context.Forward(20);
             context.Publish("late");
+            Assert.False(context.Synchronized(_ => true));
 
+            Assert.Equal(0, actions);
             Assert.Equal(0, store.State);
             Assert.Equal(new[] { 0 }, states);
             Assert.Empty(labels);

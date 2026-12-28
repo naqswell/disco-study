@@ -496,7 +496,11 @@ namespace DiscoStudy.Core
         /// Schedules state and label callbacks. Null runs them immediately (tests); the plugin
         /// passes a main-thread scheduler so callbacks never touch Unity UI from a background thread.
         /// </param>
-        public StudyStore(StudyDependencies dependencies, Action<Action>? post = null)
+        /// <param name="onObserverError">
+        /// Optional observer error handler (the plugin logs view/label failures); when supplied,
+        /// observer exceptions do not interrupt the executor.
+        /// </param>
+        public StudyStore(StudyDependencies dependencies, Action<Action>? post = null, Action<Exception>? onObserverError = null)
         {
             _dependencies = dependencies ?? throw new ArgumentNullException(nameof(dependencies));
             _store = new Store<StudyState, StudyIntent, StudyAction, StudyMsg, StudyLabel>(
@@ -504,7 +508,8 @@ namespace DiscoStudy.Core
                 StudyReducer.Reduce,
                 ExecuteIntent,
                 null, // no executor actions in the study store (MVIKotlin Action = Nothing)
-                post);
+                post,
+                onObserverError);
         }
 
         public StudyState State => _store.State;
@@ -581,14 +586,25 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
-        /// The current card of an open panel for the given lookup, or null when the lookup is
-        /// stale/closed. Async continuations use this before publishing a label or touching a
-        /// saved row, so side effects match what the reducer will accept.
+        /// The current card of an open panel for the given lookup (optionally limited to a card
+        /// scope), or null when the lookup is stale/closed. Async continuations check this inside
+        /// <see cref="IStoreContext{TState, TMsg, TAction, TLabel}.Synchronized"/> together with
+        /// their side effects and Send, so what they log/update matches what the reducer accepts.
         /// </summary>
-        private static StudyCard? CurrentOpenCard(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context, int lookupId)
+        private static StudyCard? CurrentOpenCard(StudyState state, int lookupId, StudyCardScope? scope = null)
         {
-            var state = context.State;
-            return state.LookupId == lookupId && state.IsOpen && state.Card != null ? state.Card : null;
+            if (state.LookupId != lookupId || !state.IsOpen)
+            {
+                return null;
+            }
+
+            var card = state.Card;
+            if (card == null || (scope.HasValue && card.Scope != scope.Value))
+            {
+                return null;
+            }
+
+            return card;
         }
 
         /// <summary>
@@ -1187,13 +1203,23 @@ namespace DiscoStudy.Core
             int lookupId,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            string translated;
             try
             {
-                var translated = await translator.TranslateAsync(text, "English", targetLanguage).ConfigureAwait(false);
+                translated = await translator.TranslateAsync(text, "English", targetLanguage).ConfigureAwait(false);
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("Translation failed: " + e.Message));
+                context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, e.Message));
+                return;
+            }
 
-                // Executor side effects: log the translation and keep a saved row in step, only
-                // while this lookup is still the current card of an open panel.
-                var card = CurrentOpenCard(context, lookupId);
+            // Guard + side effects + Send are one atomic step under the store lock: a close/new
+            // tap can never slip between "still current" and the label / saved-row update.
+            context.Synchronized(state =>
+            {
+                var card = CurrentOpenCard(state, lookupId);
                 if (card != null)
                 {
                     context.Publish(new StudyLabel($"Translation shown (language={targetLanguage}): \"{StudyFormat.Clip(translated, 90)}\""));
@@ -1205,12 +1231,8 @@ namespace DiscoStudy.Core
                 }
 
                 context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Success, translated, string.Empty));
-            }
-            catch (Exception e)
-            {
-                context.Publish(new StudyLabel("Translation failed: " + e.Message));
-                context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, e.Message));
-            }
+                return true;
+            });
         }
 
         private void ExecuteExplainGrammar(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
@@ -1248,15 +1270,25 @@ namespace DiscoStudy.Core
             int lookupId,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            SentenceExplanation answer;
             try
             {
-                var answer = await explainer.ExplainSentenceAsync(line.Speaker, sentence, contextText, replyOption).ConfigureAwait(false);
+                answer = await explainer.ExplainSentenceAsync(line.Speaker, sentence, contextText, replyOption).ConfigureAwait(false);
                 if (cache != null)
                 {
                     cache.Set(key, answer);
                 }
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("Sentence card failed: " + e.Message));
+                context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Error, null, e.Message));
+                return;
+            }
 
-                if (CurrentOpenCard(context, lookupId) != null)
+            context.Synchronized(state =>
+            {
+                if (CurrentOpenCard(state, lookupId, StudyCardScope.Sentence) != null)
                 {
                     context.Publish(new StudyLabel(
                         $"Sentence card shown (cache=False, language={_dependencies.Settings.TargetLanguage}): " +
@@ -1264,12 +1296,8 @@ namespace DiscoStudy.Core
                 }
 
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Success, answer));
-            }
-            catch (Exception e)
-            {
-                context.Publish(new StudyLabel("Sentence card failed: " + e.Message));
-                context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Error, null, e.Message));
-            }
+                return true;
+            });
         }
 
         private async Task RequestExplanationAsync(
@@ -1282,18 +1310,27 @@ namespace DiscoStudy.Core
             int lookupId,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            LlmExplanation answer;
             try
             {
-                var answer = await explainer.ExplainAsync(line.Speaker, line.Text, word, replyOption).ConfigureAwait(false);
+                answer = await explainer.ExplainAsync(line.Speaker, line.Text, word, replyOption).ConfigureAwait(false);
 
                 // Cache even if the panel moved on, so the next tap on this word is instant.
                 cache?.Set(key, answer);
+            }
+            catch (Exception e)
+            {
+                context.Send(new StudyMsg.LlmUpdated(lookupId, LlmCard.Error(e.Message)));
+                return;
+            }
 
-                // Executor side effects: a fresh answer is logged and completes a saved row only
-                // while it is still the current lookup of an open panel.
-                var card = CurrentOpenCard(context, lookupId);
-                var updatedLlm = LlmCard.Success(answer);
-                if (card != null && card.Scope == StudyCardScope.Word)
+            var updatedLlm = LlmCard.Success(answer);
+            context.Synchronized(state =>
+            {
+                // Guard + side effects + Send are atomic: a fresh answer is logged and completes a
+                // saved row only while it is still the current word card of an open panel.
+                var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
+                if (card != null)
                 {
                     context.Publish(new StudyLabel(ShownLog(answer, fromCache: false, _dependencies.Settings.TargetLanguage)));
                     if (card.Saved)
@@ -1303,11 +1340,8 @@ namespace DiscoStudy.Core
                 }
 
                 context.Send(new StudyMsg.LlmUpdated(lookupId, updatedLlm));
-            }
-            catch (Exception e)
-            {
-                context.Send(new StudyMsg.LlmUpdated(lookupId, LlmCard.Error(e.Message)));
-            }
+                return true;
+            });
         }
 
         private static string WordExplanationKey(LlmSettings settings, DialogueLine line, string word)

@@ -659,7 +659,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void A_stale_card_saved_action_is_ignored_by_the_reducer()
+        public void A_stale_card_saved_message_is_ignored_by_the_reducer()
         {
             var card = new StudyCard(Line, "squalor", "squalor", "squalor", WordNetStatus.Found, Array.Empty<WordNetSense>(), LlmCard.NotConfigured());
             var state = new StudyState(true, Line, Array.Empty<DialogueLine>(), card, 5);

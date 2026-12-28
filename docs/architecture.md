@@ -43,9 +43,10 @@ Pure logic with no game references so it builds and is unit-tested in CI:
 - MVI layer (`Mvi/Store.cs`) — generic `Store<TState, TIntent, TAction, TMsg, TLabel>`,
   `Reducer<TState, TMsg>`, `IStoreContext<TState, TMsg, TAction, TLabel>`, `IStore`: unidirectional
   data flow following MVIKotlin 4.x — Intent → Executor → Message → Reducer → State, Executor →
-  Label → side effect, Executor → Forward(Action) → Executor; synchronous re-entrant dispatch
-  under a lock, pure reducers, one-off labels and an injectable callback scheduler (immediate in
-  tests, main-thread queue in the plugin). See [docs/mvi.md](mvi.md).
+  Label → side effect, Executor → Forward(Action) → Executor; synchronous re-entrant state
+  transitions under a lock, FIFO observer/label notifications with observer snapshots, pure
+  reducers, one-off labels, `Synchronized` for atomic async side effects and an injectable
+  callback scheduler (immediate in tests, main-thread queue in the plugin). See [docs/mvi.md](mvi.md).
 - `StudyStore` (`StudyStore.cs`, `StudyReducer.cs`, `StudyState.cs`, `StudyFormat.cs`) — the
   study panel model and business logic: intents (`Open`, `Close`, `WordTapped`, `SentenceRequested`,
   `RevealNext`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`,
@@ -97,14 +98,19 @@ StudyPanelBehaviour (view)
 - All state and panel logic live in Core (`StudyStore`, `StudyReducer`, `StudyState`,
   `StudyFormat`) and are unit-tested with a fake `IExplainer` and a temp-directory
   `ExplanationCache`.
-- Async LLM/sentence/translation results re-enter the executor from a background thread and
-  publish their label / update a saved row / send their message there; `StudyState.LookupId` is
-  bumped on open, close and every word tap, so a late answer for an older lookup is ignored by
-  the reducer and produces no log label. Messages go only to the reducer; actions only to the
-  executor's action handler; labels only to label observers.
-- The store calls observers through a `post` callback. The plugin's `Post` runs callbacks
-  inline on the Unity main thread (same-frame UI updates for input) and queues callbacks
-  posted from background threads for the next `Update`.
+- Async LLM/sentence/translation results re-enter the executor from a background thread: they
+  cache the answer unconditionally, then inside `context.Synchronized` check the current
+  lookup/open/card scope, publish the success label / update a saved row and send their message
+  atomically (a late success for an older lookup is skipped; failure labels are diagnostics and
+  still logged). `StudyState.LookupId` is bumped on open, close, word tap, sentence request and
+  dismissal; the reducer ignores stale messages. Messages go only to the reducer; actions only to
+  the executor's action handler; labels only to label observers.
+- The store queues state/label notifications with observer snapshots and calls observers through
+  a single `post` drain. The plugin's `Post` runs the drain inline on the Unity main thread
+  (same-frame UI updates for input) and queues it for the next `Update` when posted from a
+  background thread; re-entrant dispatch/publish from an observer is appended after the current
+  notification, and an observer exception is logged via the store's error handler without
+  aborting the remaining observers or the executor.
 
 ## macOS native modding
 

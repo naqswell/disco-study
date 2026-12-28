@@ -272,7 +272,10 @@ namespace DiscoStudy.Plugin
                     return;
                 }
 
-                _store = new StudyStore(Dependencies, Post);
+                _store = new StudyStore(
+                    Dependencies,
+                    Post,
+                    error => Plugin.Logger.LogError("Study panel observer failed: " + error));
                 _stateSubscription = _store.Observe(Render);
                 _labelSubscription = _store.ObserveLabels(label => Plugin.Logger.LogInfo(label.Message));
 
