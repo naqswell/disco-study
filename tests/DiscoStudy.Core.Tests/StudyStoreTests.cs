@@ -588,7 +588,7 @@ namespace DiscoStudy.Core.Tests
         {
             var opened = StudyReducer.Reduce(
                 StudyState.Initial,
-                new StudyAction.PanelOpened(Line, new[] { Line }));
+                new StudyMsg.PanelOpened(Line, new[] { Line }));
 
             Assert.True(opened.IsOpen);
             Assert.Same(Line, opened.Line);
@@ -596,7 +596,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Null(opened.Card);
             Assert.Equal(1, opened.LookupId);
 
-            var closed = StudyReducer.Reduce(opened, StudyAction.PanelClosed.Instance);
+            var closed = StudyReducer.Reduce(opened, StudyMsg.PanelClosed.Instance);
 
             Assert.False(closed.IsOpen);
             Assert.Same(Line, closed.Line);
@@ -609,9 +609,9 @@ namespace DiscoStudy.Core.Tests
             var state = new StudyState(true, Line, Array.Empty<DialogueLine>(), null, 2);
             var card = Card(LlmCard.Loading());
 
-            Assert.Same(state, StudyReducer.Reduce(state, new StudyAction.CardShown(2, card)));
+            Assert.Same(state, StudyReducer.Reduce(state, new StudyMsg.CardShown(2, card)));
 
-            var shown = StudyReducer.Reduce(state, new StudyAction.CardShown(3, card));
+            var shown = StudyReducer.Reduce(state, new StudyMsg.CardShown(3, card));
 
             Assert.Equal(3, shown.LookupId);
             Assert.Same(card, shown.Card);
@@ -623,12 +623,12 @@ namespace DiscoStudy.Core.Tests
             var card = Card(LlmCard.Loading());
             var state = new StudyState(true, Line, Array.Empty<DialogueLine>(), card, 3);
 
-            Assert.Same(state, StudyReducer.Reduce(state, new StudyAction.LlmUpdated(2, LlmCard.Error("late"))));
+            Assert.Same(state, StudyReducer.Reduce(state, new StudyMsg.LlmUpdated(2, LlmCard.Error("late"))));
 
             var noCard = new StudyState(true, Line, Array.Empty<DialogueLine>(), null, 3);
-            Assert.Same(noCard, StudyReducer.Reduce(noCard, new StudyAction.LlmUpdated(3, LlmCard.Error("late"))));
+            Assert.Same(noCard, StudyReducer.Reduce(noCard, new StudyMsg.LlmUpdated(3, LlmCard.Error("late"))));
 
-            var updated = StudyReducer.Reduce(state, new StudyAction.LlmUpdated(3, LlmCard.Error("boom")));
+            var updated = StudyReducer.Reduce(state, new StudyMsg.LlmUpdated(3, LlmCard.Error("boom")));
 
             Assert.Equal(LlmStatus.Error, updated.Card!.Llm.Status);
             Assert.Equal("boom", updated.Card!.Llm.ErrorMessage);

@@ -40,15 +40,16 @@ scripts/                   install-macos.sh, install-windows.ps1
 
 Pure logic with no game references so it builds and is unit-tested in CI:
 
-- MVI layer (`Mvi/Store.cs`) — generic `Store<TState, TIntent, TAction, TLabel>`,
-  `Reducer<TState, TAction>`, `IStoreContext`, `IStore`: unidirectional data flow with a
-  thread-safe `Dispatch`, pure reducers, executor callbacks for side effects, one-off labels
-  and an injectable callback scheduler (immediate in tests, main-thread queue in the plugin).
-  See [docs/mvi.md](mvi.md).
+- MVI layer (`Mvi/Store.cs`) — generic `Store<TState, TIntent, TAction, TMsg, TLabel>`,
+  `Reducer<TState, TMsg>`, `IStoreContext<TState, TMsg, TAction, TLabel>`, `IStore`: unidirectional
+  data flow following MVIKotlin 4.x — Intent → Executor → Message → Reducer → State, Executor →
+  Label → side effect, Executor → Forward(Action) → Executor; synchronous re-entrant dispatch
+  under a lock, pure reducers, one-off labels and an injectable callback scheduler (immediate in
+  tests, main-thread queue in the plugin). See [docs/mvi.md](mvi.md).
 - `StudyStore` (`StudyStore.cs`, `StudyReducer.cs`, `StudyState.cs`, `StudyFormat.cs`) — the
   study panel model and business logic: intents (`Open`, `Close`, `WordTapped`, `SentenceRequested`,
   `RevealNext`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`,
-  `BrowseStarted`, `FollowLatest`), actions (`CardShown`, `CardRevealed`, `CardSaved`,
+  `BrowseStarted`, `FollowLatest`), messages (`CardShown`, `CardRevealed`, `CardSaved`,
   `LlmUpdated`, `SentenceUpdated`, `TranslationUpdated`, `HintShown`, `NoticeShown`, …), pure
   reducer, immutable `StudyState` (open flag, line, reply options, card, lookup generation,
   transcript scroll flags, top-row notice, translation streak), WordNet/LLM/cache orchestration,
@@ -86,21 +87,21 @@ The study panel follows MVI in the spirit of
 
 ```
 StudyPanelBehaviour (view)
-  -- Dispatch(StudyIntent) -->  StudyStore
-                                   |  executeIntent: side effects, WordNet, cache, async LLM
-                                   v  Send(StudyAction)
-                                StudyReducer (pure) --> new StudyState
-                                   |
-                                   +--> Observe(state)            -> view renders
-                                   +--> ObserveLabels(StudyLabel) -> view logs
+  -- Dispatch(StudyIntent) -->  StudyStore (executor)
+                                   |  side effects: WordNet, cache, async LLM, saved rows
+                                   |-- Send(StudyMsg)      --> StudyReducer (pure) --> new StudyState --> Observe(state) -> view
+                                   |-- Publish(StudyLabel) --> ObserveLabels(StudyLabel) -> side effect (log / UI)
+                                   +-- Forward(StudyAction) --> executor action handler (channel exists; study store uses none)
 ```
 
 - All state and panel logic live in Core (`StudyStore`, `StudyReducer`, `StudyState`,
   `StudyFormat`) and are unit-tested with a fake `IExplainer` and a temp-directory
   `ExplanationCache`.
-- Async LLM results re-enter the store as actions from a background thread
-  (`context.Send`); `StudyState.LookupId` is bumped on open, close and every word tap, so a
-  late answer for an older lookup is ignored by the reducer and produces no log label.
+- Async LLM/sentence/translation results re-enter the executor from a background thread and
+  publish their label / update a saved row / send their message there; `StudyState.LookupId` is
+  bumped on open, close and every word tap, so a late answer for an older lookup is ignored by
+  the reducer and produces no log label. Messages go only to the reducer; actions only to the
+  executor's action handler; labels only to label observers.
 - The store calls observers through a `post` callback. The plugin's `Post` runs callbacks
   inline on the Unity main thread (same-frame UI updates for input) and queues callbacks
   posted from background threads for the next `Update`.
@@ -374,12 +375,12 @@ game shows dialogue line
   (`FreeWebTranslator`: keyless Google Translate web endpoint with `client=dict-chrome-ex`,
   since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON responses),
   translates the card's line or sentence with surrounding quotes trimmed, and reports
-  `StudyAction.TranslationUpdated` (loading / answer / error) under `TRANSLATION · <LANG>`;
+  `StudyMsg.TranslationUpdated` (loading / answer / error) under `TRANSLATION · <LANG>`;
   reducer success also sets `RevealDepth` to the final step so the reveal is counted.
   `ExplainGrammarTapped` (kept in Core for API compatibility/tests; the panel has no visible
   chip for it since the sentence card has its own controls) on a word/phrase card opens the
   sentence card for its line (attempt step, no call); on an offline sentence card it shows a
-  hint (`StudyAction.HintShown`). The jump pill is a rounded chip shown only when there are
+  hint (`StudyMsg.HintShown`). The jump pill is a rounded chip shown only when there are
   unseen lines or the log overflows.
 - **Save + Anki export** (word and phrase cards; sentence-card saving is not wired yet):
   tapping a word or opening a card never writes anything. `StudyIntent.SaveCard` (the card's

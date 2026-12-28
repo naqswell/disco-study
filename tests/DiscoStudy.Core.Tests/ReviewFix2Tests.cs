@@ -89,13 +89,13 @@ namespace DiscoStudy.Core.Tests
             var transcript = new[] { Entry(1, "\"One\""), Entry(2, "\"Two\"") };
             var browsing = new StudyState(true, Line, Array.Empty<DialogueLine>(), null, 1, transcript, follow: false, cardHeld: false, unseen: 2);
 
-            var shown = StudyReducer.Reduce(browsing, new StudyAction.CardShown(2, Card()));
+            var shown = StudyReducer.Reduce(browsing, new StudyMsg.CardShown(2, Card()));
             Assert.False(shown.Follow);
             Assert.False(shown.CardHeld);
             Assert.Equal(2, shown.Unseen);
 
             // Dismissing keeps the reading position and the unseen count: no jump to latest.
-            var dismissed = StudyReducer.Reduce(shown, StudyAction.CardDismissed.Instance);
+            var dismissed = StudyReducer.Reduce(shown, StudyMsg.CardDismissed.Instance);
             Assert.Null(dismissed.Card);
             Assert.False(dismissed.Follow);
             Assert.False(dismissed.CardHeld);
@@ -108,11 +108,11 @@ namespace DiscoStudy.Core.Tests
             var transcript = new[] { Entry(1, "\"One\"") };
             var following = new StudyState(true, Line, Array.Empty<DialogueLine>(), null, 1, transcript, follow: true, cardHeld: false, unseen: 0);
 
-            var shown = StudyReducer.Reduce(following, new StudyAction.CardShown(2, Card()));
+            var shown = StudyReducer.Reduce(following, new StudyMsg.CardShown(2, Card()));
             Assert.False(shown.Follow);
             Assert.True(shown.CardHeld);
 
-            var dismissed = StudyReducer.Reduce(shown, StudyAction.CardDismissed.Instance);
+            var dismissed = StudyReducer.Reduce(shown, StudyMsg.CardDismissed.Instance);
             Assert.True(dismissed.Follow);
             Assert.False(dismissed.CardHeld);
             Assert.Equal(0, dismissed.Unseen);

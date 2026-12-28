@@ -664,10 +664,10 @@ namespace DiscoStudy.Core.Tests
             var card = new StudyCard(Line, "squalor", "squalor", "squalor", WordNetStatus.Found, Array.Empty<WordNetSense>(), LlmCard.NotConfigured());
             var state = new StudyState(true, Line, Array.Empty<DialogueLine>(), card, 5);
 
-            var next = StudyReducer.Reduce(state, new StudyAction.CardSaved(4, true, "old"));
+            var next = StudyReducer.Reduce(state, new StudyMsg.CardSaved(4, true, "old"));
 
             Assert.Same(state, next);
-            var applied = StudyReducer.Reduce(state, new StudyAction.CardSaved(5, true, "Saved ✓ 1 / 8 this session"));
+            var applied = StudyReducer.Reduce(state, new StudyMsg.CardSaved(5, true, "Saved ✓ 1 / 8 this session"));
             Assert.True(applied.Card!.Saved);
             Assert.Equal("Saved ✓ 1 / 8 this session", applied.Card.SaveNote);
         }

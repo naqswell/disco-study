@@ -35,10 +35,11 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = mining-only simplification (clean
-  working tree after commit; earlier: star chip `7b0941b`, UI polish `af3abba`, gating/sentence
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = MVIKotlin alignment (separate
+  Message/Action/Label channels, synchronous re-entrant Store, observer snapshot tests; earlier:
+  mining-only simplification `6471c59`, star chip `7b0941b`, UI polish `af3abba`, gating/sentence
   cards `42886de`, Save + Anki `b1a69c8`, handoff `cf286a8`).
-- Tests: 217 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: 223 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + 15 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -203,7 +204,12 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   Sentence Cloze", deck "Disco Study"; GUID = sha1(entryKey+"\n"+word)) + `disco-study.csv`.
   Verified by importing the .apkg into Anki's Python backend (25.09.5): cloze renders `[...]`,
   answer fields render, re-import dedupes.
-- Store/state: `StudyIntent.SaveCard`, `StudyAction.CardSaved`, `StudyCard.Saved`/`SaveNote`,
+- MVI: aligned with MVIKotlin's separate channels — `StudyMsg` only reaches the pure reducer
+  (`Send`), `StudyAction` is the executor-only channel (`Forward`, empty today), `StudyLabel` is
+  the one-off side-effect channel (`ObserveLabels`); executor side effects (labels, saved-row
+  updates) live in the executor/async continuations, never in the reducer. Generic store tests in
+  `MviStoreTests.cs`.
+- Store/state: `StudyIntent.SaveCard`, `StudyMsg.CardSaved`, `StudyCard.Saved`/`SaveNote`,
   `StudyDependencies.SavedWords`/`CloseAfterSave`; tapping never writes; deck save closes the
   panel when `CloseAfterSave` is on; tray/duplicate/full keep it open and show the note under the
   AI header; re-tapping a saved word shows `✓ Saved`.

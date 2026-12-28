@@ -5,11 +5,11 @@ namespace DiscoStudy.Core
     /// <summary>Pure state transitions for <see cref="StudyStore"/>.</summary>
     public static class StudyReducer
     {
-        public static StudyState Reduce(StudyState state, StudyAction action)
+        public static StudyState Reduce(StudyState state, StudyMsg msg)
         {
-            switch (action)
+            switch (msg)
             {
-                case StudyAction.PanelOpened opened:
+                case StudyMsg.PanelOpened opened:
                     return new StudyState(
                         true,
                         opened.Line,
@@ -24,7 +24,7 @@ namespace DiscoStudy.Core
                         notice: string.Empty,
                         translationStreak: state.TranslationStreak);
 
-                case StudyAction.PanelClosed _:
+                case StudyMsg.PanelClosed _:
                     // Hiding closes the card and invalidates lookups in flight; the transcript stays.
                     // The translations-in-a-row streak survives a close (e.g. opening the pause menu).
                     return state.With(
@@ -41,7 +41,7 @@ namespace DiscoStudy.Core
                         notice: string.Empty,
                         translationStreak: state.TranslationStreak);
 
-                case StudyAction.CaptureChanged changed:
+                case StudyMsg.CaptureChanged changed:
                     if (!state.IsOpen)
                     {
                         return state;
@@ -76,7 +76,7 @@ namespace DiscoStudy.Core
                         state.CardAnchorSeq,
                         notice: lineChanged ? string.Empty : null);
 
-                case StudyAction.BrowseStarted _:
+                case StudyMsg.BrowseStarted _:
                     if (!state.IsOpen || (!state.Follow && !state.CardHeld))
                     {
                         return state;
@@ -95,7 +95,7 @@ namespace DiscoStudy.Core
                         state.Unseen,
                         state.CardAnchorSeq);
 
-                case StudyAction.FollowLatest _:
+                case StudyMsg.FollowLatest _:
                     if (state.Follow && state.Unseen == 0)
                     {
                         return state;
@@ -113,7 +113,7 @@ namespace DiscoStudy.Core
                         0,
                         state.CardAnchorSeq);
 
-                case StudyAction.CardShown shown:
+                case StudyMsg.CardShown shown:
                     if (shown.LookupId <= state.LookupId)
                     {
                         return state;
@@ -136,7 +136,7 @@ namespace DiscoStudy.Core
                         notice: string.Empty,
                         translationStreak: shownStreak);
 
-                case StudyAction.CardRevealed revealed:
+                case StudyMsg.CardRevealed revealed:
                     if (revealed.LookupId != state.LookupId || state.Card == null)
                     {
                         return state;
@@ -162,7 +162,7 @@ namespace DiscoStudy.Core
                         notice: string.Empty,
                         translationStreak: revealedStreak);
 
-                case StudyAction.NoticeShown notice:
+                case StudyMsg.NoticeShown notice:
                     return notice.Text.Length == 0
                         ? state
                         : state.With(
@@ -178,7 +178,7 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq,
                             notice: notice.Text);
 
-                case StudyAction.LlmUpdated updated:
+                case StudyMsg.LlmUpdated updated:
                     return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Word
                         ? state.With(
                             state.IsOpen,
@@ -193,7 +193,7 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
-                case StudyAction.SentenceUpdated updated:
+                case StudyMsg.SentenceUpdated updated:
                     return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Sentence
                         ? state.With(
                             state.IsOpen,
@@ -208,7 +208,7 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
-                case StudyAction.TranslationUpdated updated:
+                case StudyMsg.TranslationUpdated updated:
                     if (updated.LookupId != state.LookupId || state.Card == null)
                     {
                         return state;
@@ -241,7 +241,7 @@ namespace DiscoStudy.Core
                         state.CardAnchorSeq,
                         translationStreak: translationStreak);
 
-                case StudyAction.HintShown hint:
+                case StudyMsg.HintShown hint:
                     return hint.LookupId == state.LookupId && state.Card != null
                         ? state.With(
                             state.IsOpen,
@@ -256,7 +256,7 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
-                case StudyAction.CardSaved saved:
+                case StudyMsg.CardSaved saved:
                     return saved.LookupId == state.LookupId && state.Card != null
                         ? state.With(
                             state.IsOpen,
@@ -271,7 +271,7 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
-                case StudyAction.CardDismissed _:
+                case StudyMsg.CardDismissed _:
                     if (state.Card == null)
                     {
                         return state;

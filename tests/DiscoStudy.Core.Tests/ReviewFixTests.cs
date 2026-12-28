@@ -161,7 +161,7 @@ namespace DiscoStudy.Core.Tests
             var state = new StudyState(true, Line, options, null, 1);
 
             var next = new DialogueLine("Kim Kitsuragi", "\"What do you want to know?\"", 29, 393);
-            var updated = StudyReducer.Reduce(state, new StudyAction.CaptureChanged(next, options.ToArray(), state.Transcript));
+            var updated = StudyReducer.Reduce(state, new StudyMsg.CaptureChanged(next, options.ToArray(), state.Transcript));
 
             Assert.NotSame(state, updated);
             Assert.Same(options, updated.Options);
@@ -175,7 +175,7 @@ namespace DiscoStudy.Core.Tests
             var state = new StudyState(true, Line, options, null, 1);
             var changed = new[] { new DialogueLine("You", "Leave.", 0, 583) };
 
-            var updated = StudyReducer.Reduce(state, new StudyAction.CaptureChanged(Line, changed, state.Transcript));
+            var updated = StudyReducer.Reduce(state, new StudyMsg.CaptureChanged(Line, changed, state.Transcript));
 
             Assert.Same(changed, updated.Options);
         }
@@ -187,7 +187,7 @@ namespace DiscoStudy.Core.Tests
             var card = new StudyCard(Line, "Yes", "yes", "yes", WordNetStatus.Found, Array.Empty<WordNetSense>(), LlmCard.NotInitialised());
             var state = new StudyState(true, Line, Array.Empty<DialogueLine>(), card, 2, transcript, follow: false, cardHeld: true, unseen: 0);
 
-            var followed = StudyReducer.Reduce(state, StudyAction.FollowLatest.Instance);
+            var followed = StudyReducer.Reduce(state, StudyMsg.FollowLatest.Instance);
 
             Assert.True(followed.Follow);
             Assert.False(followed.CardHeld);

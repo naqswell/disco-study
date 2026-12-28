@@ -4,20 +4,25 @@ using System.Threading;
 
 namespace DiscoStudy.Core.Mvi
 {
-    /// <summary>Pure state transition: the next state from the current state and an action.</summary>
-    public delegate TState Reducer<TState, in TAction>(TState state, TAction action);
+    /// <summary>Pure state transition: the next state from the current state and a message.</summary>
+    public delegate TState Reducer<TState, in TMsg>(TState state, TMsg msg);
 
     /// <summary>
-    /// What a side effect can do while handling an intent or an action: read the current
-    /// state, send an action to the reducer, or publish a one-off label. Safe to call from
-    /// any thread.
+    /// What an executor can do while handling an intent or an action: read the current state,
+    /// send a message to the reducer, forward an action back to the executor, or publish a
+    /// one-off label. Safe to call from any thread.
     /// </summary>
-    public interface IStoreContext<out TState, in TAction, in TLabel>
+    public interface IStoreContext<out TState, in TMsg, in TAction, in TLabel>
     {
         TState State { get; }
 
-        void Send(TAction action);
+        /// <summary>Executor -> Message -> Reducer: the only way to change state (applied immediately).</summary>
+        void Send(TMsg msg);
 
+        /// <summary>Executor -> Action -> Store -> Executor: forwarded back to the action handler (never the reducer).</summary>
+        void Forward(TAction action);
+
+        /// <summary>Executor -> Label -> outside world: one-off side effect, not cached.</summary>
         void Publish(TLabel label);
     }
 
@@ -36,39 +41,48 @@ namespace DiscoStudy.Core.Mvi
     }
 
     /// <summary>
-    /// Minimal MVI store in the spirit of MVIKotlin: unidirectional data flow
-    /// (view -> intent -> executor -> action -> reducer -> state -> view), pure reducers
-    /// and side effects handled by <c>executeIntent</c> / <c>executeAction</c>.
+    /// Minimal MVI store following MVIKotlin 4.x (arkivanov/MVIKotlin). Unidirectional data flow
+    /// with separate channels:
+    /// <code>
+    ///   Intent  -> Executor -> Message -> Reducer -> State -> View
+    ///   Executor -> Label -> side effect (ObserveLabels)
+    ///   Executor -> Action -> Store -> Executor.action handler (Forward)
+    /// </code>
+    /// Messages only reach the reducer; actions only reach the executor's action handler (never
+    /// the reducer); labels only reach label observers. Reducers are pure, executors own side effects.
     /// </summary>
     /// <remarks>
-    /// <para><c>Dispatch</c>, <c>context.Send</c> and <c>context.Publish</c> are thread-safe and may be
-    /// called from any thread (e.g. after an async call completes). Events are processed one at a
-    /// time in order.</para>
+    /// <para>Like MVIKotlin on the main thread, everything is synchronous and re-entrant: a
+    /// message sent with <c>context.Send</c> is reduced before the call returns, so the executor
+    /// sees the new state right away; <c>Forward</c> runs the action handler immediately and
+    /// <c>Publish</c> delivers labels immediately (through the <c>post</c> scheduler).</para>
+    /// <para>MVIKotlin requires the main thread for all of this; this store keeps the same
+    /// single-at-a-time ordering itself: <c>Dispatch</c>, <c>Send</c>, <c>Forward</c> and
+    /// <c>Publish</c> are thread-safe and may be called from any thread (e.g. after an async call
+    /// completes), serialised by one re-entrant lock.</para>
     /// <para>State and label observers are always invoked through <c>post</c>. The default is
     /// immediate (synchronous); the plugin passes a main-thread scheduler instead, so observers
     /// never touch Unity UI from a background thread.</para>
     /// </remarks>
-    public sealed class Store<TState, TIntent, TAction, TLabel> : IStore<TState, TIntent, TLabel>
+    public sealed class Store<TState, TIntent, TAction, TMsg, TLabel> : IStore<TState, TIntent, TLabel>
     {
         private readonly object _gate = new object();
-        private readonly Reducer<TState, TAction> _reducer;
-        private readonly Action<TIntent, IStoreContext<TState, TAction, TLabel>>? _executeIntent;
-        private readonly Action<TAction, IStoreContext<TState, TAction, TLabel>>? _executeAction;
+        private readonly Reducer<TState, TMsg> _reducer;
+        private readonly Action<TIntent, IStoreContext<TState, TMsg, TAction, TLabel>>? _executeIntent;
+        private readonly Action<TAction, IStoreContext<TState, TMsg, TAction, TLabel>>? _executeAction;
         private readonly Action<Action> _post;
-        private readonly Queue<Event> _events = new Queue<Event>();
         private readonly List<Action<TState>> _stateObservers = new List<Action<TState>>();
         private readonly List<Action<TLabel>> _labelObservers = new List<Action<TLabel>>();
-        private readonly IStoreContext<TState, TAction, TLabel> _context;
+        private readonly IStoreContext<TState, TMsg, TAction, TLabel> _context;
 
         private TState _state;
-        private bool _draining;
         private bool _disposed;
 
         public Store(
             TState initialState,
-            Reducer<TState, TAction> reducer,
-            Action<TIntent, IStoreContext<TState, TAction, TLabel>>? executeIntent = null,
-            Action<TAction, IStoreContext<TState, TAction, TLabel>>? executeAction = null,
+            Reducer<TState, TMsg> reducer,
+            Action<TIntent, IStoreContext<TState, TMsg, TAction, TLabel>>? executeIntent = null,
+            Action<TAction, IStoreContext<TState, TMsg, TAction, TLabel>>? executeAction = null,
             Action<Action>? post = null)
         {
             _state = initialState;
@@ -90,6 +104,7 @@ namespace DiscoStudy.Core.Mvi
             }
         }
 
+        /// <summary>View -> Store -> Executor: deliver an intent to the executor.</summary>
         public void Dispatch(TIntent intent)
         {
             lock (_gate)
@@ -99,10 +114,8 @@ namespace DiscoStudy.Core.Mvi
                     return;
                 }
 
-                _events.Enqueue(Event.ForIntent(intent));
+                _executeIntent?.Invoke(intent, _context);
             }
-
-            Drain();
         }
 
         public IDisposable Observe(Action<TState> onState)
@@ -121,7 +134,15 @@ namespace DiscoStudy.Core.Mvi
 
                 _stateObservers.Add(onState);
                 var current = _state;
-                _post(() => onState(current));
+                try
+                {
+                    _post(() => onState(current));
+                }
+                catch
+                {
+                    _stateObservers.Remove(onState);
+                    throw;
+                }
             }
 
             return new Subscription(() =>
@@ -169,13 +190,13 @@ namespace DiscoStudy.Core.Mvi
                 }
 
                 _disposed = true;
-                _events.Clear();
                 _stateObservers.Clear();
                 _labelObservers.Clear();
             }
         }
 
-        private void Send(TAction action)
+        /// <summary>Executor -> Message -> Reducer -> State -> observers (re-entrant, synchronous).</summary>
+        private void SendMessage(TMsg msg)
         {
             lock (_gate)
             {
@@ -184,12 +205,38 @@ namespace DiscoStudy.Core.Mvi
                     return;
                 }
 
-                _events.Enqueue(Event.ForAction(action));
+                var previous = _state;
+                _state = _reducer(previous, msg);
+                if (!EqualityComparer<TState>.Default.Equals(previous, _state))
+                {
+                    // Snapshot: an observer may subscribe or unsubscribe during its callback
+                    // (inline post runs synchronously), which must not mutate the loop.
+                    var state = _state;
+                    var observers = _stateObservers.ToArray();
+                    foreach (var observer in observers)
+                    {
+                        var target = observer;
+                        _post(() => target(state));
+                    }
+                }
             }
-
-            Drain();
         }
 
+        /// <summary>Executor -> Action -> Store -> Executor.action handler (never the reducer).</summary>
+        private void ForwardAction(TAction action)
+        {
+            lock (_gate)
+            {
+                if (_disposed)
+                {
+                    return;
+                }
+
+                _executeAction?.Invoke(action, _context);
+            }
+        }
+
+        /// <summary>Executor -> Label -> current label observers (one-off, not cached).</summary>
         private void Publish(TLabel label)
         {
             lock (_gate)
@@ -199,7 +246,9 @@ namespace DiscoStudy.Core.Mvi
                     return;
                 }
 
-                foreach (var observer in _labelObservers)
+                // Snapshot: a label observer may unsubscribe during its callback.
+                var observers = _labelObservers.ToArray();
+                foreach (var observer in observers)
                 {
                     var target = observer;
                     _post(() => target(label));
@@ -207,87 +256,20 @@ namespace DiscoStudy.Core.Mvi
             }
         }
 
-        private void Drain()
+        private sealed class Context : IStoreContext<TState, TMsg, TAction, TLabel>
         {
-            lock (_gate)
-            {
-                if (_draining || _disposed)
-                {
-                    return;
-                }
+            private readonly Store<TState, TIntent, TAction, TMsg, TLabel> _store;
 
-                _draining = true;
-                try
-                {
-                    while (_events.Count > 0 && !_disposed)
-                    {
-                        var next = _events.Dequeue();
-                        if (next.IsAction)
-                        {
-                            ExecuteAction(next.Action);
-                        }
-                        else
-                        {
-                            _executeIntent?.Invoke(next.Intent, _context);
-                        }
-                    }
-                }
-                finally
-                {
-                    _draining = false;
-                }
-            }
-        }
-
-        private void ExecuteAction(TAction action)
-        {
-            _executeAction?.Invoke(action, _context);
-
-            var previous = _state;
-            _state = _reducer(previous, action);
-            if (!EqualityComparer<TState>.Default.Equals(previous, _state))
-            {
-                foreach (var observer in _stateObservers)
-                {
-                    var target = observer;
-                    var state = _state;
-                    _post(() => target(state));
-                }
-            }
-        }
-
-        private readonly struct Event
-        {
-            private Event(TIntent intent, TAction action, bool isAction)
-            {
-                Intent = intent;
-                Action = action;
-                IsAction = isAction;
-            }
-
-            public TIntent Intent { get; }
-
-            public TAction Action { get; }
-
-            public bool IsAction { get; }
-
-            public static Event ForIntent(TIntent intent) => new Event(intent, default!, false);
-
-            public static Event ForAction(TAction action) => new Event(default!, action, true);
-        }
-
-        private sealed class Context : IStoreContext<TState, TAction, TLabel>
-        {
-            private readonly Store<TState, TIntent, TAction, TLabel> _store;
-
-            public Context(Store<TState, TIntent, TAction, TLabel> store)
+            public Context(Store<TState, TIntent, TAction, TMsg, TLabel> store)
             {
                 _store = store;
             }
 
             public TState State => _store.State;
 
-            public void Send(TAction action) => _store.Send(action);
+            public void Send(TMsg msg) => _store.SendMessage(msg);
+
+            public void Forward(TAction action) => _store.ForwardAction(action);
 
             public void Publish(TLabel label) => _store.Publish(label);
         }
