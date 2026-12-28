@@ -167,7 +167,7 @@ global; nothing is intercepted while the panel is hidden.
 
 | Input | Action |
 |---|---|
-| Wheel over transcript | Scroll 3 lines per notch |
+| Wheel over transcript | Scroll same as the game's original dialogue log (~9.1 canvas units / ~15 screen px at 2940x1912 per notch) |
 | `↑` / `↓` | Scroll one line (38 px) |
 | `PgUp` / `PgDn` | One viewport minus one entry |
 | `Home` / `End` | Oldest kept entry / bottom + resume follow |
@@ -247,7 +247,7 @@ click-through protection, clickable header hide. P1: keycap label, optional new-
 | Risk | Signal | Guardrail |
 |---|---|---|
 | Chip memory / frame cost | 60 entries × ~30 tokens ≈ 1,800 `Text` objects if all built | Window pool (≤ 10 entry views), measure once per entry, `RectMask2D`, never rebuild unchanged chips; Unity's guidance is position-based Scroll View pools |
-| Accidental scroll while playing | wheel crossing the dock, held keys | Scroll only with the pointer inside the viewport; 3 lines per notch; shortcuts need pointer-over-panel or open card; `Space`, digits, `Q`, `O`, `L` never bound; verify `PgUp`/`Home`/`End`/arrows against the game log |
+| Accidental scroll while playing | wheel crossing the dock, held keys | Scroll only with the pointer inside the viewport; original-log wheel step; shortcuts need pointer-over-panel or open card; `Space`, digits, `Q`, `O`, `L` never bound; verify `PgUp`/`Home`/`End`/arrows against the game log |
 | Updates shifting layout under the cursor | a new line moves the chip being clicked | Hover holds follow; replies block is pinned; instant scroll only while following |
 | Covering the world or game HUD | 560 px (29 %) docked, 1,200 px with card; tile over an icon on some aspect ratio | Same budget as the split dock; game log stays clear; no scrim docked; fixed top-left tile (bottom HUD moves, top-left does not), 48×48 rect only, verified on 16:9 and 16:10 |
 | Duplicate or late hooks | doubled entries or `Unseen` | Key dedupe (last entry, last 2), in-place text update, `Unseen` counts entries not hook calls; unit tests on capture rules |

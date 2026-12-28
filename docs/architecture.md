@@ -236,7 +236,8 @@ game shows dialogue line
     appended entries while browsing.
   - View: transcript viewport with `RectMask2D`; only entries intersecting the viewport (+40 px
     buffer) are built; heights are measured from cached token widths. Wheel over the viewport
-    (3 lines/notch) and Up/Down/PgUp/PgDn/Home/End (while the pointer is over the panel or a
+    (same step as the game's original log: ~9.1 canvas units / ~15 screen px at 2940x1912 per
+    notch; `WheelScrollPerNotch`) and Up/Down/PgUp/PgDn/Home/End (while the pointer is over the panel or a
     card is open) scroll; scrolling up dispatches `BrowseStarted`, reaching the bottom or the
     `↓ n new lines` / `↓ Jump to latest` pill or `End` dispatches `FollowLatest`. Opening a card
     holds the view (`CardHeld`); clicking the same word again, Backspace or hiding closes it.

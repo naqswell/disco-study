@@ -74,7 +74,9 @@ WordNet + keyless web translation only).
   refusal notice (`Too short — tap a word`) shows there in gold. Each reply option's number
   (`1.`, `2.`, …) is a white, backgroundless button in the marker column (hover gold) that opens that reply's sentence card (reply-first; zero extra
   rows, so reply-heavy layouts don't shrink the transcript).
-- Transcript scroll: wheel anywhere over the panel, arrows / PgUp / PgDn / Home / End; Follow /
+- Transcript scroll: wheel anywhere over the panel (step matched to the game's original log:
+  9.1 canvas units = ~15 screen px at 2940x1912 per notch; was 3 lines = 84 units), arrows /
+  PgUp / PgDn / Home / End; Follow /
   CardHeld / Unseen logic; "↓ n new lines" / "Jump to latest" pill (panel bottom-right above
   replies; hidden over an open card unless Unseen > 0); always-visible subtle scroll indicator
   in the panel's right margin whenever the log has entries (2-wide track `(0.35,0.36,0.37,0.55)`

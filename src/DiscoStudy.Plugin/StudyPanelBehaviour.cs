@@ -53,6 +53,10 @@ namespace DiscoStudy.Plugin
         private const float RepliesGap = 2f;
         private const int ReplyFontSize = 22;
         private const float ReplyLineHeight = 30f;
+        // One mouse-wheel notch over the game's original dialogue log moves its text ~15 screen
+        // pixels at 2940x1912 (canvas scale 1.6465 -> ~9.1 canvas units). Use the same visual
+        // step for the study panel; 3 * HistoryLineHeight (84 units) was ~9x too fast.
+        private const float WheelScrollPerNotch = 9.1f;
 
         // Inline card block: inserted into the transcript flow directly below the entry it
         // explains (the backdrop overhangs the card rect by 10 units on top and 9 on the bottom,
@@ -3554,7 +3558,7 @@ namespace DiscoStudy.Plugin
             var wheel = Input.mouseScrollDelta.y;
             if (Mathf.Abs(wheel) > 0.01f && (overViewport || overPanel))
             {
-                ScrollBy(-wheel * 3f * HistoryLineHeight);
+                ScrollBy(-wheel * WheelScrollPerNotch);
             }
 
             // Scroll keys only while the pointer is over the panel or a card is open.
