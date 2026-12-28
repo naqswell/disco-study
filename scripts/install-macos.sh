@@ -72,6 +72,15 @@ cp -R "$here/macos/DiscoStudy.app" "$game_dir/DiscoStudy.app"
 chmod 755 "$game_dir/DiscoStudy.app/Contents/MacOS/run-modded"
 mkdir -p "$game_dir/BepInEx/plugins/DiscoStudy"
 cp "$plugin_dir/DiscoStudy.Plugin.dll" "$plugin_dir/DiscoStudy.Core.dll" "$game_dir/BepInEx/plugins/DiscoStudy/"
+# Apple Intelligence bridge (optional): use the built helper beside the DLLs, else build from source.
+if [ -f "$plugin_dir/DiscoStudyAppleAI" ]; then
+    install -m 755 "$plugin_dir/DiscoStudyAppleAI" "$game_dir/BepInEx/plugins/DiscoStudy/DiscoStudyAppleAI"
+elif [ -f "$here/../tools/apple-intelligence/DiscoStudyAppleAI.swift" ] && command -v swiftc >/dev/null 2>&1; then
+    echo "Building Apple Intelligence helper..."
+    "$here/build-apple-ai.sh" "$game_dir/BepInEx/plugins/DiscoStudy/DiscoStudyAppleAI" >/dev/null
+else
+    echo "Apple Intelligence helper not built (no prebuilt DiscoStudyAppleAI and no swiftc); the mod falls back to OpenAI-compatible/offline LLM."
+fi
 xattr -dr com.apple.quarantine "$game_dir" 2>/dev/null || true
 
 launch_option="\"$game_dir/DiscoStudy.app\" %command%"

@@ -65,8 +65,9 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   punctuation tokens with spans into the original string (used to render
   tappable words).
 - `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
-- `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient` (implements `IExplainer`),
-  `ExplanationCache` — prompt building, response parsing, HTTP client, disk cache.
+- `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient`, `AppleIntelligenceClient`
+  (both implement `IExplainer`), `IAppleIntelligenceRunner` / `ProcessAppleIntelligenceRunner`,
+  `ExplanationCache` — prompt building, response parsing, Apple helper bridge, HTTP client, disk cache.
 - Lookup, language packs (later steps).
 
 ### Plugin
@@ -79,7 +80,8 @@ assemblies generated from the user's own game folder; never built in CI.
 - UI: Unity UGUI canvas created at runtime; tappable words + lookup card. The view
   (`StudyPanelBehaviour`) is thin: it dispatches intents, renders `StudyState` and logs
   labels.
-- Lookup: Core library (`StudyStore`); optional LLM over HTTPS with the user's own key.
+- Lookup: Core library (`StudyStore`); Apple Intelligence through the bundled Swift helper on
+  supported Macs, or an optional OpenAI-compatible endpoint over HTTPS with the user's own key.
 
 ## MVI architecture
 
@@ -144,8 +146,9 @@ game shows dialogue line
 
 - No game text, extracted dialogue, generated packs, caches, saves or interop
   assemblies in git; all generated locally.
-- LLM calls are optional and go only to the endpoint the user configured with
-  their own key (or a local Ollama server). No telemetry.
+- LLM calls are optional: on supported Macs they go to Apple's on-device Foundation Models
+  (through the local helper), otherwise only to the endpoint the user configured with their own
+  key (or a local Ollama server). No telemetry.
 
 ## Study panel (in-game, macOS verified)
 
@@ -377,9 +380,13 @@ game shows dialogue line
   notice, tone, translation}`; both carry a `LevelGuide` chosen by `LearnerLevel`
   (`IsSimpleLevel`: A2–B1/unknown → top-2,000 words, ≤ 15 words per sentence, no grammar terms;
   B2+ → idiom/nuance allowed, structures may be named) instead of a hard-coded "simple B1".
-  `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence); both cache keys
-  include the normalized level and `StudyPrompts.Version`. No JSON response-format flag is sent
-  (some OpenAI-compatible servers reject it); parsing stays tolerant of code fences.
+  `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence); `AppleIntelligenceClient`
+  uses the same prompts and limits through Foundation Models structured generation (`@Generable`
+  word/sentence schemas in the helper, returned as the same JSON shapes). Both cache keys include
+  the normalized level, `StudyPrompts.Version` and the active model key
+  (`apple-intelligence` for the on-device model, else `Llm.Model`), so Apple and cloud answers
+  never collide. No JSON response-format flag is sent to HTTP endpoints (some OpenAI-compatible
+  servers reject it); parsing stays tolerant of code fences.
 - Translation and grammar intents: `StudyIntent.TranslateTapped` uses `ITranslator`
   (`FreeWebTranslator`: keyless Google Translate web endpoint with `client=dict-chrome-ex`,
   since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON responses),
@@ -463,9 +470,25 @@ game shows dialogue line
   `_root == null` in `Update`, rebuilds itself and re-renders the current store state.
 - WordNet data: `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv`, built locally with
   `tools/wordnet/build_wordnet.py` from the WordNet 3.1 dict (207k senses, 148k lemmas, ~250 ms load).
+- **Apple Intelligence (macOS default when available):** `[Llm] Provider` selects the LLM:
+  `auto` (default) uses Apple Intelligence when available on this Mac, else the OpenAI-compatible
+  endpoint when `ApiKey` is set, else offline WordNet only; `apple` forces Apple Intelligence
+  (offline if unavailable); `openai` forces the HTTP endpoint. At load the plugin probes
+  `BepInEx/plugins/DiscoStudy/DiscoStudyAppleAI` (`--probe`, 8s timeout) if it is running on
+  macOS; `SystemLanguageModel.default.availability == .available` means Apple Intelligence is
+  on. The helper is built from `tools/apple-intelligence/DiscoStudyAppleAI.swift` by
+  `scripts/build-apple-ai.sh` (arm64, min macOS 26.0; `install-macos.sh` builds/copies it).
+  `ProcessAppleIntelligenceRunner` runs one helper process per completion (JSON on stdin/stdout,
+  request timeout = 40s, killed on timeout/cancel); `AppleIntelligenceClient` implements
+  `IExplainer` with the same prompts, and the helper uses `LanguageModelSession` + `@Generable`
+  schemas for valid word/sentence fields. Failures surface as ordinary card errors (`Try again` /
+  keyless Translate). `LlmSettings.AppleIntelligenceAvailable` is set by the probe;
+  `ResolvedProvider` (Auto/Apple/OpenAI → Apple/OpenAI/None) drives `IsConfigured` and
+  `ActiveModel`. On older macOS or a missing helper, probing simply fails and `auto` falls back
+  without affecting the game.
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
-  (`BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `TargetLanguage`, `LearnerLevel`,
-  `CloseAfterSave`).
+  (`Provider`, `BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `TargetLanguage`,
+  `LearnerLevel`, `CloseAfterSave`).
 - Saved words and sentences live in `BepInEx/plugins/DiscoStudy/words.json` (explicit Save
   only; the game's text stays local and is never committed). Export:
   `python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>`.

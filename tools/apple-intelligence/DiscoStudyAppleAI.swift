@@ -1,0 +1,212 @@
+// Small command-line bridge to Apple's on-device Foundation Models (Apple Intelligence).
+//
+// Built by scripts/build-apple-ai.sh and placed beside DiscoStudy.Core.dll in
+// BepInEx/plugins/DiscoStudy/DiscoStudyAppleAI. The C# plugin starts it once to probe
+// availability and once per LLM request, passing a JSON request on stdin and reading a
+// JSON response from stdout. Keeping it out of process keeps the plugin free of Swift
+// runtime / IL2CPP interop issues and lets older macOS versions fail the launch cleanly.
+//
+// Protocol:
+//   DiscoStudyAppleAI --probe
+//     -> {"available":true,"reason":"","model":"apple-intelligence"}
+//   DiscoStudyAppleAI   (reads {"kind":"word"|"sentence","system":"...","user":"...","maxTokens":400,"temperature":0.2})
+//     -> {"text":"..."} (word/sentence JSON shaped like StudyPrompts) or {"error":"..."}
+//
+// Structured generation (@Generable) is used instead of asking the small on-device model
+// for free-form JSON: it produces valid fields reliably even when the model's prose is terse.
+
+import Darwin
+import Foundation
+import FoundationModels
+
+private struct Request: Decodable {
+    let kind: String?
+    let system: String
+    let user: String
+    let maxTokens: Int?
+    let temperature: Double?
+}
+
+private struct ProbeResponse: Encodable {
+    let available: Bool
+    let reason: String
+    let model: String
+}
+
+private struct TextResponse: Encodable {
+    let text: String
+}
+
+private struct ErrorResponse: Encodable {
+    let error: String
+}
+
+@Generable
+private struct WordAnswer {
+    @Guide(description: "True only when the word or phrase is a proper name or made-up word with no real meaning to learn.")
+    var is_name: Bool
+
+    @Guide(description: "In the requested target language, at most two short sentences: what the word or phrase means in this line first, then its base form.")
+    var word_meaning: String
+
+    @Guide(description: "The whole line in the requested learner-level English, keeping the same meaning and the word or a simple form of it.")
+    var rephrase: String
+
+    @Guide(description: "A natural translation of the whole line into the requested target language.")
+    var translation: String
+}
+
+@Generable
+private struct SentenceChunkAnswer {
+    @Guide(description: "Verbatim words copied exactly from the sentence; never add words that are not in the sentence.")
+    var text: String
+
+    @Guide(description: "What this part means, in simple English at the requested learner level.")
+    var plain: String
+}
+
+@Generable
+private struct SentenceAnswer {
+    @Guide(description: "One or two English sentences at the requested learner level saying what the speaker means.")
+    var gist: String
+
+    @Guide(description: "Two to four verbatim chunks of the sentence and their plain-English meanings.")
+    var chunks: [SentenceChunkAnswer]
+
+    @Guide(description: "One grammar point in the requested target language; may be empty.")
+    var grammar: String
+
+    @Guide(description: "One line in the requested target language: what to notice, naming a reusable everyday phrase if there is one.")
+    var notice: String
+
+    @Guide(description: "One line in the requested target language describing the tone.")
+    var tone: String
+
+    @Guide(description: "A natural translation of the sentence into the requested target language.")
+    var translation: String
+}
+
+private struct WordResponse: Encodable {
+    let is_name: Bool
+    let word_meaning: String
+    let rephrase: String
+    let translation: String
+}
+
+private struct ChunkResponse: Encodable {
+    let text: String
+    let plain: String
+}
+
+private struct SentenceResponse: Encodable {
+    let gist: String
+    let chunks: [ChunkResponse]
+    let grammar: String
+    let notice: String
+    let tone: String
+    let translation: String
+}
+
+private func emit<T: Encodable>(_ value: T) {
+    let encoder = JSONEncoder()
+    encoder.outputFormatting = [.withoutEscapingSlashes]
+    if let data = try? encoder.encode(value), let text = String(data: data, encoding: .utf8) {
+        print(text)
+    }
+}
+
+private func unavailableReason(_ availability: SystemLanguageModel.Availability) -> String {
+    switch availability {
+    case .available:
+        return ""
+    case .unavailable(let reason):
+        switch reason {
+        case .deviceNotEligible:
+            return "deviceNotEligible"
+        case .appleIntelligenceNotEnabled:
+            return "appleIntelligenceNotEnabled"
+        case .modelNotReady:
+            return "modelNotReady"
+        default:
+            return "unavailable"
+        }
+    }
+}
+
+@main
+private struct Main {
+    static func main() async {
+        let model = SystemLanguageModel.default
+        let availability = model.availability
+
+        if CommandLine.arguments.contains("--probe") {
+            let available: Bool
+            if case .available = availability {
+                available = true
+            } else {
+                available = false
+            }
+            emit(ProbeResponse(available: available, reason: unavailableReason(availability), model: "apple-intelligence"))
+            exit(0)
+        }
+
+        guard case .available = availability else {
+            emit(ErrorResponse(error: "Apple Intelligence is unavailable: \(unavailableReason(availability))"))
+            exit(2)
+        }
+
+        let input = FileHandle.standardInput.readDataToEndOfFile()
+        let request: Request
+        do {
+            request = try JSONDecoder().decode(Request.self, from: input)
+        } catch {
+            emit(ErrorResponse(error: "Invalid request: \(error.localizedDescription)"))
+            exit(2)
+        }
+
+        do {
+            let session = LanguageModelSession(instructions: request.system)
+            let options = GenerationOptions(
+                temperature: request.temperature ?? 0.2,
+                maximumResponseTokens: request.maxTokens ?? 500
+            )
+            if (request.kind ?? "word") == "sentence" {
+                let response = try await session.respond(to: request.user, generating: SentenceAnswer.self, options: options)
+                let answer = response.content
+                let payload = SentenceResponse(
+                    gist: answer.gist,
+                    chunks: answer.chunks.map { ChunkResponse(text: $0.text, plain: $0.plain) },
+                    grammar: answer.grammar,
+                    notice: answer.notice,
+                    tone: answer.tone,
+                    translation: answer.translation
+                )
+                emit(TextResponse(text: encodeJSON(payload)))
+                exit(0)
+            } else {
+                let response = try await session.respond(to: request.user, generating: WordAnswer.self, options: options)
+                let answer = response.content
+                let payload = WordResponse(
+                    is_name: answer.is_name,
+                    word_meaning: answer.word_meaning,
+                    rephrase: answer.rephrase,
+                    translation: answer.translation
+                )
+                emit(TextResponse(text: encodeJSON(payload)))
+                exit(0)
+            }
+        } catch {
+            emit(ErrorResponse(error: "\(error.localizedDescription) (\(String(describing: error)))"))
+            exit(1)
+        }
+    }
+
+    private static func encodeJSON<T: Encodable>(_ value: T) -> String {
+        let encoder = JSONEncoder()
+        encoder.outputFormatting = [.withoutEscapingSlashes]
+        guard let data = try? encoder.encode(value), let text = String(data: data, encoding: .utf8) else {
+            return "{}"
+        }
+        return text
+    }
+}

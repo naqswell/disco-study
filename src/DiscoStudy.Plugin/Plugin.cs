@@ -1,5 +1,8 @@
 using System;
 using System.IO;
+using System.Runtime.InteropServices;
+using System.Threading;
+using System.Threading.Tasks;
 using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
@@ -56,21 +59,26 @@ namespace DiscoStudy.Plugin
                 "CloseAfterSave",
                 true,
                 "Hide the study panel right after a word is saved into the deck (saves that go to the recap tray keep the panel open).");
+            var provider = Config.Bind(
+                "Llm",
+                "Provider",
+                "auto",
+                "LLM provider: auto (default: Apple Intelligence on supported Macs, otherwise the OpenAI-compatible endpoint when ApiKey is set), apple (force Apple Intelligence), openai (force the HTTP endpoint).");
             var baseUrl = Config.Bind(
                 "Llm",
                 "BaseUrl",
                 "https://api.openai.com/v1",
-                "OpenAI-compatible API base URL (OpenAI, OpenRouter, a local Ollama server, ...).");
+                "OpenAI-compatible API base URL (OpenAI, OpenRouter, a local Ollama server, ...). Used when Provider is auto without Apple Intelligence, or openai.");
             var apiKey = Config.Bind(
                 "Llm",
                 "ApiKey",
                 string.Empty,
-                "API key for the LLM endpoint. Leave empty to use only the offline WordNet dictionary.");
+                "API key for the OpenAI-compatible endpoint. Not needed when Apple Intelligence is used (the default on supported Macs). Leave empty for offline WordNet only when no Apple Intelligence is available.");
             var model = Config.Bind(
                 "Llm",
                 "Model",
                 "gpt-4o-mini",
-                "Model name sent to the LLM endpoint.");
+                "Model name sent to the OpenAI-compatible LLM endpoint (Apple Intelligence uses its on-device model).");
 
             Logger.LogInfo($"{Name} {Version} loading");
 
@@ -101,8 +109,52 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("WordNet data not found at " + wordNetPath + " (build it with tools/wordnet/build_wordnet.py)");
             }
 
+            var requestedProvider = ParseProvider(provider.Value, out var providerWarning);
+            if (providerWarning.Length > 0)
+            {
+                Logger.LogWarning(providerWarning);
+            }
+
+            // Apple Intelligence (macOS Foundation Models, 26+): probe the small Swift helper beside
+            // the plugin. On supported Macs auto mode picks it by default; missing helper / older
+            // macOS / disabled Apple Intelligence just leaves it unavailable for the fallback path.
+            IAppleIntelligenceRunner? appleRunner = null;
+            AppleIntelligenceProbe? appleProbe = null;
+            var helperPath = Path.Combine(pluginDir, "DiscoStudyAppleAI");
+            if (requestedProvider != LlmProvider.OpenAiCompatible &&
+                RuntimeInformation.IsOSPlatform(OSPlatform.OSX) &&
+                File.Exists(helperPath))
+            {
+                var runner = new ProcessAppleIntelligenceRunner(helperPath, 40);
+                try
+                {
+                    appleProbe = Task.Run(() => runner.ProbeAsync()).GetAwaiter().GetResult();
+                }
+                catch (Exception e)
+                {
+                    appleProbe = AppleIntelligenceProbe.Unavailable(e.Message);
+                }
+
+                if (appleProbe.Available)
+                {
+                    appleRunner = runner;
+                    Logger.LogInfo($"Apple Intelligence available: {appleProbe.Model}");
+                }
+                else if (requestedProvider != LlmProvider.Auto || !string.IsNullOrWhiteSpace(apiKey.Value))
+                {
+                    Logger.LogInfo("Apple Intelligence unavailable: " + appleProbe.Reason);
+                }
+            }
+            else if (requestedProvider == LlmProvider.AppleIntelligence && !File.Exists(helperPath))
+            {
+                appleProbe = AppleIntelligenceProbe.Unavailable("helper not found at " + helperPath);
+                Logger.LogWarning("Apple Intelligence helper not found at " + helperPath + " (run scripts/build-apple-ai.sh).");
+            }
+
             var settings = new LlmSettings
             {
+                Provider = requestedProvider,
+                AppleIntelligenceAvailable = appleProbe?.Available == true && appleRunner != null,
                 BaseUrl = baseUrl.Value,
                 ApiKey = apiKey.Value,
                 Model = model.Value,
@@ -149,11 +201,14 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("Could not open the word list: " + e.Message);
             }
 
+            IExplainer explainer = settings.ResolvedProvider == ResolvedLlmProvider.AppleIntelligence && appleRunner != null
+                ? new AppleIntelligenceClient(settings, appleRunner)
+                : new OpenAiCompatibleClient(settings);
             StudyPanelBehaviour.Dependencies = new StudyDependencies(
                 settings,
                 dictionary,
                 cache,
-                new OpenAiCompatibleClient(settings),
+                explainer,
                 "BepInEx/config/" + Guid + ".cfg",
                 sentenceCache,
                 new FreeWebTranslator(),
@@ -165,10 +220,46 @@ namespace DiscoStudy.Plugin
             StudyPanelBehaviour.Docked = docked.Value;
 
             Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, docked={StudyPanelBehaviour.Docked}, targetLanguage={settings.TargetLanguage}, " +
-                           $"llm={(settings.IsConfigured ? settings.Model : "not configured (offline only)")}");
+                           $"llm={DescribeLlm(settings)}");
 
             ClassInjector.RegisterTypeInIl2Cpp<StudyPanelBehaviour>();
             AddComponent<StudyPanelBehaviour>();
+        }
+
+        private static LlmProvider ParseProvider(string? value, out string warning)
+        {
+            warning = string.Empty;
+            var text = (value ?? string.Empty).Trim().ToLowerInvariant();
+            switch (text)
+            {
+                case "":
+                case "auto":
+                    return LlmProvider.Auto;
+                case "apple":
+                case "apple-intelligence":
+                case "appleintelligence":
+                    return LlmProvider.AppleIntelligence;
+                case "openai":
+                case "openai-compatible":
+                case "api":
+                    return LlmProvider.OpenAiCompatible;
+                default:
+                    warning = "Unknown Llm.Provider '" + value + "'; using auto.";
+                    return LlmProvider.Auto;
+            }
+        }
+
+        private static string DescribeLlm(LlmSettings settings)
+        {
+            switch (settings.ResolvedProvider)
+            {
+                case ResolvedLlmProvider.AppleIntelligence:
+                    return "apple-intelligence";
+                case ResolvedLlmProvider.OpenAiCompatible:
+                    return settings.Model;
+                default:
+                    return "not configured (offline only)";
+            }
         }
     }
 }

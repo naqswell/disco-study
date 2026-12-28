@@ -1448,7 +1448,7 @@ namespace DiscoStudy.Core
         {
             return ExplanationCache.BuildKey(
                 settings.TargetLanguage,
-                settings.Model,
+                settings.ActiveModel,
                 line.Key,
                 word,
                 StudyPrompts.NormalizeLevel(settings.LearnerLevel),
@@ -1459,7 +1459,7 @@ namespace DiscoStudy.Core
         {
             return SentenceCache.BuildKey(
                 settings.TargetLanguage,
-                settings.Model,
+                settings.ActiveModel,
                 line.Key,
                 index,
                 sentence,

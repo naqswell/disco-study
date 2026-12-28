@@ -8,9 +8,36 @@ using System.Threading.Tasks;
 
 namespace DiscoStudy.Core
 {
-    /// <summary>User settings for the LLM lookup. Any OpenAI-compatible endpoint works.</summary>
+    /// <summary>Which LLM provider the user asked for.</summary>
+    public enum LlmProvider
+    {
+        /// <summary>Apple Intelligence when available on this Mac, else OpenAI-compatible when configured, else offline.</summary>
+        Auto,
+
+        /// <summary>Force Apple Intelligence (Foundation Models); offline if unavailable.</summary>
+        AppleIntelligence,
+
+        /// <summary>Force the OpenAI-compatible HTTP endpoint.</summary>
+        OpenAiCompatible,
+    }
+
+    /// <summary>The provider actually chosen after checking availability/configuration.</summary>
+    public enum ResolvedLlmProvider
+    {
+        None,
+        AppleIntelligence,
+        OpenAiCompatible,
+    }
+
+    /// <summary>User settings for the LLM lookup. Apple Intelligence is the default on supported Macs; any OpenAI-compatible endpoint works too.</summary>
     public sealed class LlmSettings
     {
+        /// <summary>auto (default), apple or openai.</summary>
+        public LlmProvider Provider { get; set; } = LlmProvider.Auto;
+
+        /// <summary>Set by the plugin after probing the macOS Apple Intelligence helper.</summary>
+        public bool AppleIntelligenceAvailable { get; set; }
+
         public string BaseUrl { get; set; } = "https://api.openai.com/v1";
 
         public string ApiKey { get; set; } = string.Empty;
@@ -24,10 +51,39 @@ namespace DiscoStudy.Core
 
         public int TimeoutSeconds { get; set; } = 40;
 
-        public bool IsConfigured =>
+        public bool OpenAiConfigured =>
             !string.IsNullOrWhiteSpace(ApiKey) &&
             !string.IsNullOrWhiteSpace(BaseUrl) &&
             !string.IsNullOrWhiteSpace(Model);
+
+        /// <summary>Chosen provider: explicit choice wins; auto prefers Apple Intelligence, then OpenAI-compatible.</summary>
+        public ResolvedLlmProvider ResolvedProvider
+        {
+            get
+            {
+                switch (Provider)
+                {
+                    case LlmProvider.AppleIntelligence:
+                        return AppleIntelligenceAvailable ? ResolvedLlmProvider.AppleIntelligence : ResolvedLlmProvider.None;
+
+                    case LlmProvider.OpenAiCompatible:
+                        return OpenAiConfigured ? ResolvedLlmProvider.OpenAiCompatible : ResolvedLlmProvider.None;
+
+                    default:
+                        if (AppleIntelligenceAvailable)
+                        {
+                            return ResolvedLlmProvider.AppleIntelligence;
+                        }
+
+                        return OpenAiConfigured ? ResolvedLlmProvider.OpenAiCompatible : ResolvedLlmProvider.None;
+                }
+            }
+        }
+
+        public bool IsConfigured => ResolvedProvider != ResolvedLlmProvider.None;
+
+        /// <summary>Model key used for cache keys/logs: "apple-intelligence" on-device, else the configured HTTP model.</summary>
+        public string ActiveModel => ResolvedProvider == ResolvedLlmProvider.AppleIntelligence ? "apple-intelligence" : Model;
     }
 
     public sealed class LlmException : Exception
@@ -94,7 +150,7 @@ namespace DiscoStudy.Core
 
         private async Task<string> CompleteAsync(string systemPrompt, string userPrompt, int maxTokens, CancellationToken cancellationToken)
         {
-            if (!_settings.IsConfigured)
+            if (!_settings.OpenAiConfigured)
             {
                 throw new LlmException("LLM is not configured: set BaseUrl, ApiKey and Model in the plugin config.");
             }

@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-28, after sentence-card Anki notes)
+# Session brief — Disco Study (state at 2026-12-28, after Apple Intelligence default + sentence-card Anki notes)
 
 ## What it is
 
@@ -35,24 +35,29 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = sentence-card Anki notes
-  (sentence Save chip + Ctrl/Cmd+S, `SavedSentence` in `words.json` with `sentences` list,
-  `DiscoStudy Sentence` cloze note type, `disco-study.apkg` exports both note types; earlier:
-  `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes,
-  `6471c59` mining-only simplification, `7b0941b` star chip, `af3abba` UI polish, `42886de`
-  gating/sentence cards, `b1a69c8` Save + Anki, `cf286a8` handoff).
-- Tests: 241 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, latest commit = Apple Intelligence support
+  on macOS (default `Llm.Provider = auto`; `AppleIntelligenceClient` + `ProcessAppleIntelligenceRunner`
+  in Core, Swift FoundationModels helper `DiscoStudyAppleAI` built by `scripts/build-apple-ai.sh`;
+  earlier: `be189e8` sentence-card Anki notes, `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin
+  alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification, `7b0941b`
+  star chip, `af3abba` UI polish, `42886de` gating/sentence cards, `b1a69c8` Save + Anki,
+  `cf286a8` handoff).
+- Tests: 246 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + 20 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
 - Deployed to `<game>/BepInEx/plugins/DiscoStudy/` (DiscoStudy.Plugin.dll + DiscoStudy.Core.dll +
-  data/wordnet-en.tsv). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
-- Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Hotkey H, Docked true,
-  TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true, Llm.BaseUrl
-  https://api.openai.com/v1, Llm.ApiKey empty, Model gpt-4o-mini. No real LLM key yet.
-- Game is running (latest Release DLLs copied into the plugins dir; last restart left it in the
-  world view, 2940x1912 fullscreen — reply list needs a dialogue to view live); the test saves
-  used during verification were removed, so `words.json` starts empty (created on first Save).
+  DiscoStudyAppleAI + data/wordnet-en.tsv). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
+  `DiscoStudyAppleAI` is built by `scripts/build-apple-ai.sh` (arm64, min macOS 26.0);
+  `install-macos.sh` copies a prebuilt helper or builds it with `swiftc`.
+- Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Provider auto (resolves to
+  `apple-intelligence` on this M4 Mac: probe logs `Apple Intelligence available: apple-intelligence`),
+  llm=apple-intelligence; ApiKey empty; BaseUrl https://api.openai.com/v1, Model gpt-4o-mini,
+  Hotkey H, Docked true, TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true.
+- Game is running with Apple Intelligence live-verified in dialogue: clicked a reply word (Tell),
+  clicked `✦ Show me more`, log showed `Rung 2: asking the LLM` then `LLM card shown` with an
+  on-device answer (no cloud key). The Python helper crash dialog seen during that test was the
+  earlier ctypes helper, dismissed with Ignore. Test saves were not created; `words.json` stays empty.
 - Nothing pushed to GitHub yet.
 
 ## What the UI does now
@@ -344,7 +349,8 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
    / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
    triage / tray / caps are **dropped** by the product direction above.)
-5. **Blocked on user**: real LLM API key (only mock tested live), Windows build/test
-   (`scripts/install-windows.ps1` missing), pushing repo to GitHub.
+5. **Blocked on user**: cloud LLM API key not live-tested (Apple Intelligence is live-tested;
+   OpenAI-compatible path remains mock-tested), Windows build/test (`scripts/install-windows.ps1`
+   missing), pushing repo to GitHub.
 6. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
    after each increment. Re-review with a subagent after big increments.

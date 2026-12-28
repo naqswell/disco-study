@@ -5,6 +5,13 @@ the game (except the extractor step, which reads the user's own game install).
 
 Tools:
 
+- `apple-intelligence/DiscoStudyAppleAI.swift` — macOS 26+ Foundation Models (Apple
+  Intelligence) helper executable, built by `scripts/build-apple-ai.sh` and placed
+  beside the plugin DLLs as `DiscoStudyAppleAI`. Protocol: `--probe` returns
+  `{"available":…,"reason":…,"model":"apple-intelligence"}`; a normal run reads
+  `{"kind":"word"|"sentence","system":…,"user":…,"maxTokens":…}` on stdin and
+  returns `{"text":"<JSON answer>"}` (or `{"error":…}`), using `@Generable`
+  structured generation. The plugin runs one process per LLM request.
 - `wordnet/build_wordnet.py` — builds the compact offline WordNet dictionary
   (`wordnet-en.tsv`) from a local WordNet 3.1 dict directory.
 - `anki/export_anki.py` — turns the plugin's saved words and sentence cards

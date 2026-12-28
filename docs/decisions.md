@@ -13,8 +13,13 @@ Agreed decisions for the project (from planning rounds).
    System state for speaker and entry id. No OCR.
 4. **Offline-first lookup, LLM on demand** — WordNet definitions + Wiktionary
    EN->XX packs answer instantly; LLM produces contextual meaning, rephrase,
-   translation; cached in SQLite per line+word. Cloud key in config by default,
-   Ollama as a switch.
+   translation; cached per (target language, active model, level, prompt version,
+   line, word). *Updated 2026-12-28:* on macOS 26+ with Apple Intelligence
+   available, the local on-device model (Foundation Models through a small Swift
+   helper) is the default provider (`Llm.Provider = auto`); otherwise an
+   OpenAI-compatible HTTP endpoint with a config key is used (OpenAI, OpenRouter,
+   Ollama, ...), else offline only. `Provider = apple` / `openai` force one;
+   cache keys use `apple-intelligence` vs the configured HTTP model.
 5. **Save looked-up words + Anki export** — local word list with line context;
    CSV/.apkg on demand; AnkiConnect optional; explicit Save by default.
    *Updated 2026-12-28:* the list is `words.json` beside the caches, not SQLite

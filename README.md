@@ -10,7 +10,8 @@ word definitions, plain-English rephrasing and translation into your language.
 > tappable. Cards are attempt-first: a tap shows WordNet senses only (no paid
 > call); `Show me more`, `Meaning in <language>` and `Translate to <language>`
 > reveal the AI rephrase → meaning in your language → translation one click at a
-> time (one LLM call, needs an API key to go live). Each reply option's number
+> time (one LLM call: Apple Intelligence by default on supported Macs, or an
+> OpenAI-compatible endpoint with your own key). Each reply option's number
 > chip (`1.`, …) opens that reply's sentence card, which reveals the teacher
 > breakdown step by step; tiny lines like "Yes?" get no card and no call. Words and phrases can be saved
 > explicitly (card `Save` chip or `Ctrl/Cmd+S`) into a local list and exported to
@@ -63,7 +64,10 @@ natively on Apple Silicon. See [docs/architecture.md](docs/architecture.md).
 ## Requirements
 
 - Disco Elysium: The Final Cut from Steam (Windows x64 or macOS on Apple Silicon).
-- For building: .NET SDK and Python 3.
+- For building: .NET SDK and Python 3; on macOS, Xcode Command Line Tools
+  (`swiftc`) to build the Apple Intelligence helper.
+- Optional local AI on macOS 26+ (Apple Silicon): Apple Intelligence enabled in
+  System Settings; the plugin uses it by default when available.
 
 ## Nothing from the game lives in this repository
 
@@ -97,8 +101,15 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
 
 - `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv` — build it from WordNet 3.1:
   `python3 tools/wordnet/build_wordnet.py <wordnet dict dir> <output tsv>`.
-- LLM (optional): set `[Llm] ApiKey` (and `BaseUrl`/`Model` if not OpenAI) in
-  `BepInEx/config/dev.discostudy.plugin.cfg`, plus `[Study] TargetLanguage` for your language.
+- LLM: on macOS 26+ with Apple Intelligence available, the plugin uses Apple
+  Intelligence on-device by default (no API key). Build the bridge with
+  `scripts/build-apple-ai.sh` into `BepInEx/plugins/DiscoStudy/DiscoStudyAppleAI`
+  (or let `scripts/install-macos.sh` build it). To use a cloud or local
+  OpenAI-compatible endpoint instead, set `[Llm] Provider = openai`, `BaseUrl`,
+  `ApiKey` and `Model` in `BepInEx/config/dev.discostudy.plugin.cfg`
+  (`Provider = auto` is the default: Apple Intelligence when available, else the
+  HTTP endpoint when the key is set; `Provider = apple` forces Apple Intelligence).
+  Set `[Study] TargetLanguage` for your language.
 
 `tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
 generator come in later steps.
