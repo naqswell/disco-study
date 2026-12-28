@@ -128,13 +128,13 @@ namespace DiscoStudy.Core.Tests
         {
             public int SentenceCalls { get; private set; }
 
-            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
                 => Task.FromResult(new LlmExplanation("m", "r", "t"));
 
-            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
             {
                 SentenceCalls++;
-                return Task.FromResult(new SentenceExplanation("g", new[] { "c" }, "tone", "grammar", "notice", "tr"));
+                return Task.FromResult(new SentenceExplanation("g", new[] { new SentenceChunk("c", "meaning") }, "tone", "grammar", "notice", "tr"));
             }
         }
 
@@ -241,8 +241,11 @@ namespace DiscoStudy.Core.Tests
 
             store.Dispatch(StudyIntent.ExplainGrammarTapped.Instance);
 
+            // The sentence card opens at the attempt step; the first "Show meaning" is the first call.
             Assert.Equal(StudyCardScope.Sentence, store.State.Card!.Scope);
             Assert.Equal("\"What do you want to know?\"", store.State.Card!.Sentence);
+            Assert.Equal(0, explainer.SentenceCalls);
+            store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(1, explainer.SentenceCalls);
         }
 

@@ -84,18 +84,33 @@ namespace DiscoStudy.Core
                 throw new ArgumentNullException(nameof(card));
             }
 
+            // Only what the reader actually revealed is saved: rung 2 adds the plain-English
+            // rephrase, rung 3 the meaning in the target language, rung 4 the translation. An
+            // attached but hidden cached answer never ends up on the Anki back by accident.
             var meaning = string.Empty;
             var rephrase = string.Empty;
             var translation = string.Empty;
             var llm = card.Llm;
-            if ((llm.Status == LlmStatus.Success || llm.Status == LlmStatus.Cached) && llm.Explanation != null)
+            var explanation = (llm.Status == LlmStatus.Success || llm.Status == LlmStatus.Cached) ? llm.Explanation : null;
+            if (explanation != null)
             {
-                meaning = llm.Explanation.MeaningHere;
-                rephrase = llm.Explanation.Rephrase;
-                translation = llm.Explanation.Translation;
+                if (card.RevealDepth >= 3)
+                {
+                    meaning = explanation.MeaningHere;
+                }
+
+                if (card.RevealDepth >= 2)
+                {
+                    rephrase = explanation.Rephrase;
+                }
+
+                if (card.RevealDepth >= card.FinalDepth)
+                {
+                    translation = explanation.Translation;
+                }
             }
 
-            if (translation.Length == 0 && card.TranslationStatus == LlmStatus.Success)
+            if (translation.Length == 0 && card.TranslationStatus == LlmStatus.Success && card.TranslationRevealed)
             {
                 translation = card.Translation;
             }

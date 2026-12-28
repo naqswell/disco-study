@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-28, after Save + Anki export increment)
+# Session brief — Disco Study (state at 2026-12-28, after Attempt-first gating + sentence-card increment)
 
 ## What it is
 
@@ -23,9 +23,10 @@ WordNet + keyless web translation only).
 
 ## Current state
 
-- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = Save + Anki export increment (clean
-  working tree after commit; previous handoff was `cf286a8`).
-- Tests: 169 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Repo: `/Users/mini/orca/projects/Home/disco-study`, HEAD = Attempt-first gating + sentence-card
+  increment (clean working tree after commit; earlier commits: Save + Anki `b1a69c8`, handoff
+  `cf286a8`).
+- Tests: 218 Core tests passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + 15 Python exporter tests (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -43,7 +44,10 @@ WordNet + keyless web translation only).
 - Left strip (PanelWidth 490, Pad 26, ContentWidth 438, bottom lifted HudBottomOffset 292 units
   above the GameView bottom), painted procedural/torn background, transcript log (history grey,
   newest line bright 26/34, replies orange 23/30 numbered, pinned at bottom), footer strip under
-  replies with `✦ Sentence card` button (becomes `✦ Next sentence i / n ›` for multi-sentence cards).
+  replies with `✦ Explain sentence` button (becomes `✦ Next sentence i / n ›` for multi-sentence
+  cards) and a short footer notice next to it (`Too short — tap a word`). Each reply option's
+  number (`1.`, `2.`, …) is a small gold chip button in the marker column that opens that reply's
+  sentence card (reply-first; zero extra rows, so reply-heavy layouts don't shrink the transcript).
 - Transcript scroll: wheel anywhere over the panel, arrows / PgUp / PgDn / Home / End; Follow /
   CardHeld / Unseen logic; "↓ n new lines" / "Jump to latest" pill (panel bottom-right above
   replies; hidden over an open card unless Unseen > 0); scrollbar track/thumb in the panel's right
@@ -54,14 +58,22 @@ WordNet + keyless web translation only).
   left; backdrop (0.040,0.045,0.055) @ 0.62 inset -14/-10..+14/+9; close `×` top-right (last
   sibling); action chips; sentence `next › i / n` chip; scrolls with the log (single scroll, no
   inner card scroll/fade/`▾ more`). `FROM AN EARLIER LINE` tag no longer shown.
-- Cards: word (WordNet senses with POS pills + synonyms chips; offline shows only real action
-  chip `Translate to <lang>` (hidden while Loading) + short note; LLM path: meaning in target
-  language, PLAIN ENGLISH rephrase, TRANSLATION), phrase (drag-select across words in one line,
-  wrapped 22-bold heading, skips DICTIONARY/SYNONYMS, all span chips gold), sentence card
-  (footer button / `S`; heading + quote; LLM: GIST / CLAUSES / GRAMMAR / WHAT TO NOTICE / TONE /
-  TRANSLATION; offline: Translate chip + hint), translation via keyless `FreeWebTranslator`
-  (Google web endpoint `client=dict-chrome-ex`, nested/flat JSON parsed), sentence cycling via
-  chip or footer button.
+- Cards, attempt-first and gated: word/phrase card at rung 1 shows heading, quote, gold Save
+  chip, italic attempt line, WordNet senses + synonyms (phrase skips dictionary; a capitalised
+  WordNet miss shows `Name or made-up word — skip` and skips dictionary + AI), then the gold
+  primary chip walks rungs: `✦ Show me more →` (rung 2 PLAIN ENGLISH rephrase, the first LLM
+  call), `Meaning in <lang> ›` (rung 3 MEANING IN <LANG>, bold), `Translate to <lang>` (rung 4
+  TRANSLATION, last, counted). Offline/error: short note + keyless `Translate to <lang>` chip
+  (FreeWebTranslator, `client=dict-chrome-ex`), success reveals rung 4 and counts. Cached word
+  answers open at rung 1 too and reveal free. AI error at rung 2 → `✦ Try again` chip + keyless
+  fallback. Model `is_name` → skip note only, no further chips. Sentence card (reply number chip /
+  footer button / `S`): heading + optional `REPLY OPTION — not chosen yet` tag + quote; step 0
+  attempt line + `Show meaning →` (cached opens at step 0 too) → step 1 GIST + BREAKDOWN
+  (`“verbatim text” — plain` rows) → `What to notice ›` → step 2 WHAT TO NOTICE / GRAMMAR / TONE →
+  `Translate to <lang>` → step 3 TRANSLATION (counted). Offline: note + Translate chip. Errors at
+  word rung 2 / sentence step 1 offer `✦ Try again`. Advice line after 3 translations in a row
+  (streak survives dismiss of translated cards, close/reopen panel, keyless repeats; resets when
+  a card is replaced/dismissed before its translation). Sentence card has no Save chip yet.
 - Hit-testing: word chips and card buttons only inside `_viewportRect`; same word click again
   dismisses card; `×` dismisses; footer chip hidden only if no room.
 - HUD button: `.GameView` rect = main camera pixelRect in canvas units (native 2940x1912 →
@@ -74,23 +86,31 @@ WordNet + keyless web translation only).
   `UpdateHudVisibility` via `HudMenuController.Current` active + canvas alpha > 0.05; shown only
   when game HUD strip visible. HUD constants relative to GameView.
 - Mouse-first alternatives exist for everything: HUD button (toggle), click word, drag phrase,
-  footer Sentence button, card `×`, sentence `next ›` chip, Translate chip, pill, wheel / footer.
-  Hotkeys H / Backspace / S / T / arrows mirror them; Esc, digits, Q, O, L never intercepted.
+  reply number chip, footer Explain sentence button, card primary reveal chips / Try again /
+  Translate chip / Save chip, card `×`, sentence `next ›` chip, pill, wheel / footer. Hotkeys
+  H / Backspace / S (sentence card) / E (reveal next step) / T (translation step) / Ctrl(Cmd)+S
+  (save) / arrows mirror them; Esc, digits, Q, O, L never intercepted.
 
 ## Core (src/DiscoStudy.Core) quick map
 
 `StudyStore.cs` (intents/actions/executor + side effects), `StudyState.cs` (StudyCard Scope
 Word/Sentence, Translation/TranslationStatus/TranslationError/ActionHint; StudyState fields incl.
 Transcript, Follow, CardHeld, Unseen, CardAnchorSeq), `StudyReducer.cs` (pure; CaptureChanged keeps
-Options instance when unchanged; CardShown cardHeld = state.Follow; FollowLatest clears CardHeld;
-CountAppended overlap logic; TranslationUpdated/HintShown/SentenceUpdated),
-`StudyPrompts.cs` (Version "3", NormalizeLevel, System/SystemSentence/User/UserSentence, compact
-answers), `OpenAiCompatibleClient.cs` (CompleteAsync with max_tokens 400/560; cancellation
-rethrow), `FreeWebTranslator.cs` (ITranslator, keyless; endpoint client=dict-chrome-ex; en
-shortcut; cancellation), `ExplanationCache.cs` / `SentenceCache.cs` (BuildKey incl. level +
-prompt version; unique temp files; non-object JSON root guard; delete-then-move still),
-`SentenceSplitter.cs` (abbreviations strong/weak, decimals), `WordForms.cs` (-s before -es,
--ier/-iest→y, does→do, goes→go), `SentenceExplanation.cs`, `LlmExplanation.cs`,
+Options instance when unchanged and clears Notice on a new line; CardShown cardHeld = state.Follow
+and CardAnchorSeq = request anchor only; CardRevealed; TranslationUpdated sets final RevealDepth;
+TranslationStreak kept across close/open, reset when an untranslated card is replaced/dismissed),
+`StudyPrompts.cs` (Version "4", NormalizeLevel/LevelGuide/IsSimpleLevel, System/SystemSentence
+with replyOption + context, User/UserSentence), `OpenAiCompatibleClient.cs` (CompleteAsync with
+max_tokens 400/560; cancellation rethrow), `FreeWebTranslator.cs` (ITranslator, keyless; endpoint
+client=dict-chrome-ex; en shortcut; cancellation), `ExplanationCache.cs` / `SentenceCache.cs`
+(BuildKey incl. level + prompt version; ExplanationCache round-trips `isName`; SentenceCache
+stores `chunks[{text,plain}]`; unique temp files; non-object JSON root guard; delete-then-move
+still), `SentenceSplitter.cs` (abbreviations strong/weak, decimals), `SentenceEligibility.cs`
+(<4 words / <3 content words / interjections / onomatopoeia / stage directions → TooShortReason;
+24 skills with <10 words → ShortSkillReason; curly apostrophes normalised), `WordForms.cs` (-s
+before -es, -ier/-iest→y, does→do, goes→go), `SentenceExplanation.cs` (Chunks as
+SentenceChunk{Text,Plain}, whole-word verbatim validation keeping the sentence's own casing),
+`LlmExplanation.cs` (IsName),
 `DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs` (still
 contains old unshown helpers: Status, Title, Llm text — tests use them), `Mvi/Store.cs`.
 `StudyPanelBehaviour.cs` (~3200 lines, legacy Unity UI built at runtime), `Plugin.cs`,
@@ -183,34 +203,68 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   Not live-tested: tray save (9th–12th) UI note, save-while-AI-loading (needs mock LLM; Core tests
   cover both), Cmd+S on real keyboard.
 
+## Done 2026-12-28: Attempt-first gating + sentence-card design gaps (review 4.A + 4.C)
+
+- Core: prompts v4 (level guide from `LearnerLevel`, `is_name` route, sentence `chunks[{text,
+  plain}]`, `Context (do not explain)`, reply-option note); `LlmExplanation.IsName` (+ cached);
+  `SentenceExplanation.Chunks` validated whole-word/verbatim; `SentenceEligibility` (24 skills);
+  word ladder rung 1–4 and sentence steps 0–3 driven by `StudyIntent.RevealNext` (first LLM call
+  only on reveal; cached answers open at rung 1 / step 0); offline keyless translate still works
+  and reveals the final step; `NameSkip` (capitalised WordNet miss) and model `is_name` both show
+  "Name or made-up word — skip" with no call; translation counted in
+  `StudyState.TranslationStreak` + advice line at 3+ (never blocks); error retry via RevealNext;
+  save snapshots only revealed fields (`SavedWordRequest.FromCard`) and saved rows follow later
+  reveals (`UpdateSavedRow`); `StudyCard.SentenceContext` keeps the right preceding sentence;
+  single-eligible-sentence re-request is a no-op; new cards take only the request's anchor;
+  Notice cleared on a new line.
+- Plugin: word card ladder (`✦ Show me more →` / `Meaning in <lang> ›` / `Translate to <lang>` /
+  `✦ Try again`, attempt line, NAME skip note, offline note + Translate chip); sentence card
+  ladder (`Show meaning →` / `What to notice ›` / `Translate to <lang>` / `✦ Try again`, tag
+  `REPLY OPTION — not chosen yet`, cached cards stay on the attempt step); reply-first: each
+  reply's number `1.`, `2.` is a gold chip button in the marker column (no extra rows — replaces
+  earlier per-reply text chips that could push the transcript out of the panel) dispatching
+  `SentenceRequested(line, null, replyOption: true)`; footer `✦ Explain sentence` + notice text;
+  `E` = reveal next, `T` = translation step; reply word taps/phrases pass `replyOption`.
+- Review fixes applied after the subagent review: cached sentence card at depth 0 now shows Show
+  meaning (was leaking the gist with no mouse chip — High); rung-2 / step-1 error retry chip;
+  per-reply rows removed (number chips); save path writes only revealed AI fields; ExplanationCache
+  keeps `is_name`; 24 skills (added Visual Calculus, Endurance); stale CardAnchorSeq fixed; single
+  sentence no-op; Notice cleared on new line; curly apostrophe + whole-word chunks; model-flagged
+  IsName stops the ladder; streak survives close/reopen + no double count; docs updated.
+- Tests: 218 Core tests pass (16 new/updated in GatingAndSentenceTests + others) + 15 Python tests.
+- Live-verified (mock LLM, game muted): tap word = 0 calls; rung 2 = 1 call; rungs 3–4 free;
+  reply number chip opens that reply's sentence card at step 0 (0 calls); Show meaning = 1 call →
+  GIST + BREAKDOWN; What to notice → WHAT TO NOTICE/GRAMMAR/TONE; Translate → TRANSLATION
+  (1 call total); cached reopen stays at step 0 with Show meaning and reveals free; "Uhm" name
+  skip with no call; "Yes?" footer notice "Too short — tap a word"; offline rung 1 + keyless
+  Translate chip; reply numbers are compact gold chips with no extra rows.
+  Not live-tested: error retry chip UI (Core-tested), advice line after 3 translations (Core-
+  tested), 16:9 long-reply layout (reply rows are back to pre-increment height).
+
 ## Still open / next work
 
 1. **Save follow-ups**: sentence-card notes (`DiscoStudy Sentence` note type, soft 4 / hard 6 per
    session, one key item clozed), recap screen (triage Keep/Drop/Knew-it promoting tray words to
    `learning`, stats strip), Ignore/`known` status, optional AnkiConnect. Cmd+S on a real
    keyboard; tray-save note live check (only Core-tested so far).
-2. **Attempt-first gating + sentence-card design gaps**: eligibility filter (skip <4 words /
-   interjections / short skill lines, e.g. "Yes?"); guess-first then reveal; translation last and
-   counted; verbatim `{text, plain}` chunks with validation; reply-first `Explain sentence` buttons
-   under replies + `REPLY OPTION — not chosen yet` tag; no LLM call on tap.
-3. **UI polish still open from ui-review / ui-review-2** (P1): original log geometry
+2. **UI polish still open from ui-review / ui-review-2** (P1): original log geometry
    (PanelWidth 520, Pad 55, ContentWidth 410, current 24/32 white, replies 22, RepliesGap 2,
    hanging indent 54); always-visible subtle scrollbar styling; calmer strip texture (512x1024,
    fewer specks, softer outline) + sharper edges; larger card type scale (labels 13, body 16/22,
    quote 17/24, etc.); hover fill / active underline / drag threshold 4 ref; HUD tooltip and
    discoverability cues; gloss polish (MaxSensesShown 2→3 or "+N more", word-boundary clip);
    phrase heading 2-line cap.
-4. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
+3. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
    collide when replies share a destination; LLM requests not wired to a per-lookup CTS (client
    honours token only); full transcript rebuild on every state change / scroll step (no pooling);
    `Explain grammar` from a word in a multi-sentence line opens sentence 0; cache Set is
    delete-then-move (File.Replace/Move overwrite; netstandard2.1 lacks 3-arg File.Move?);
    HttpClient / static canvas / generated sprites not disposed on rebuild; dead StudyFormat
    helpers + tests only; `LlmExplanation` non-object JSON; SentenceSplitter digit-start "3. 5".
-5. **Learning-review roadmap**: 2-minute recap (Keep/Drop/Knew-it), Easy English `Q` generator,
+4. **Learning-review roadmap**: 2-minute recap (Keep/Drop/Knew-it), Easy English `Q` generator,
    paragraph (`P`) / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts.
-6. **Blocked on user**: real LLM API key (only mock tested live; sentence card LLM path verified
+5. **Blocked on user**: real LLM API key (only mock tested live; sentence card LLM path verified
    with mock), Windows build/test (`scripts/install-windows.ps1` missing), pushing repo to GitHub.
-7. Verify after any change: run tests, build Release, deploy via restart.sh or manual copy,
+6. Verify after any change: run tests, build Release, deploy via restart.sh or manual copy,
    screenshot-verify in game, commit after each increment. Re-review with a subagent after big
    increments (the user asked "dont forget to review").

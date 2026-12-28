@@ -1,6 +1,6 @@
 # Disco Study — learning process design
 
-Status: proposal, Dec 2026. Scope: how the in-game panel should run study, mapped to existing code. Sources at the end.
+Status: proposal, Dec 2026; the word ladder (gated rungs 1–4, attempt line, name skip, level guide, counted translations with advice) and the sentence card (eligibility, reply-first `Explain sentence`, `{text, plain}` chunks, gated gist → notice → translation) are implemented as described in `docs/architecture.md`; the 2-minute recap/triage, `known`/`ignored` statuses and Easy English pack are not built yet. Scope: how the in-game panel should run study, mapped to existing code. Sources at the end.
 
 ## Summary (read this first)
 

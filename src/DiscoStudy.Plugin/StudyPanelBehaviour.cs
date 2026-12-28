@@ -160,6 +160,26 @@ namespace DiscoStudy.Plugin
         private Text? _sentenceBtnText;
         private bool _sentenceBtnHover;
         private string _sentenceBtnLabel = string.Empty;
+        private RectTransform? _footerNoticeRect;
+        private Text? _footerNoticeText;
+        private bool _renderedAdvice;
+        private const string TranslationAdviceText = "Three translations in a row — try guessing from the English version first next time.";
+        private static readonly Color ErrorTextColor = new Color(0.86f, 0.45f, 0.40f, 1f);
+        private static readonly Color PrimaryChipBg = new Color(0.22f, 0.18f, 0.09f, 1f);
+        private static readonly Color PrimaryChipHover = new Color(0.31f, 0.25f, 0.12f, 1f);
+
+        private struct ReplySentenceButton
+        {
+            public RectTransform Rect;
+            public Image Background;
+            public Text Label;
+            public DialogueLine Line;
+            public Color Normal;
+            public Color Hover;
+        }
+
+        private readonly List<ReplySentenceButton> _replySentenceButtons = new List<ReplySentenceButton>();
+        private int _replyButtonHover = -1;
         private int _renderedCardLookup = -1;
         private float _cardContentHeight;
         private bool _pendingCardScroll;
@@ -711,7 +731,7 @@ namespace DiscoStudy.Plugin
             TopLeft(_repliesPlaceholderText.rectTransform, 0f, 4f, ContentWidth, 40f);
             _repliesPlaceholderText.text = "No reply choices on screen.";
 
-            // Footer control: a mouse-first "Sentence card" button in the free strip under the
+            // Footer control: a mouse-first "Explain sentence" button in the free strip under the
             // replies (the S key is only a shortcut). It opens the sentence card for the focused
             // line / newest line, and cycles sentences ("Next sentence 2/3 ›") while one is open.
             var sentenceBtnGo = new GameObject("SentenceButton");
@@ -728,16 +748,25 @@ namespace DiscoStudy.Plugin
 
             var sentenceBtnText = CreateText(sentenceBtnRect, "SentenceButtonText", 13, GoldColor, FontStyle.Bold, TextAnchor.MiddleCenter);
             sentenceBtnText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            sentenceBtnText.text = "✦ Sentence card";
+            sentenceBtnText.text = "✦ Explain sentence";
             var sentenceBtnTextRect = sentenceBtnText.rectTransform;
             sentenceBtnTextRect.anchorMin = new Vector2(0f, 0f);
             sentenceBtnTextRect.anchorMax = new Vector2(1f, 1f);
             sentenceBtnTextRect.offsetMin = new Vector2(0f, 0f);
             sentenceBtnTextRect.offsetMax = new Vector2(0f, 0f);
             _sentenceBtnText = sentenceBtnText;
-            var initialLabel = "✦ Sentence card";
+            var initialLabel = "✦ Explain sentence";
             _sentenceBtnLabel = initialLabel;
             sentenceBtnRect.sizeDelta = new Vector2(sentenceBtnText.preferredWidth + 26f, 26f);
+
+            // Short footer notice (e.g. "Too short — tap a word" when a sentence card is refused),
+            // shown on the same strip to the right of the Explain sentence button.
+            var noticeText = CreateText(panel, "FooterNotice", 13, SoftTextColor, FontStyle.Normal, TextAnchor.MiddleLeft);
+            noticeText.horizontalOverflow = HorizontalWrapMode.Overflow;
+            noticeText.text = string.Empty;
+            _footerNoticeRect = noticeText.rectTransform;
+            _footerNoticeText = noticeText;
+            noticeText.gameObject.SetActive(false);
 
             // Inline card: a block inside the transcript content, positioned by RebuildTranscript
             // directly below the entry it explains (and at the end of the log for reply options).
@@ -1385,6 +1414,7 @@ namespace DiscoStudy.Plugin
             {
                 _hovered = -1;
                 _tHovered = -1;
+                SetReplyButtonHover(-1);
                 if (_sentenceBtnHover)
                 {
                     _sentenceBtnHover = false;
@@ -1438,12 +1468,13 @@ namespace DiscoStudy.Plugin
                 _pillGo.SetActive(showPill);
             }
 
+            UpdateFooterNotice(state);
             RefreshChipColors(state);
             RefreshHudVisuals(state.IsOpen);
         }
 
         /// <summary>
-        /// Footer button label: "✦ Sentence card" normally; while a multi-sentence card is open
+        /// Footer button label: "✦ Explain sentence" normally; while a multi-sentence card is open
         /// "✦ Next sentence 2/3 ›" so the mouse-only path to cycling is obvious.
         /// </summary>
         private void UpdateSentenceButtonLabel(StudyState state)
@@ -1453,7 +1484,7 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
-            var label = "✦ Sentence card";
+            var label = "✦ Explain sentence";
             var card = state.Card;
             if (card != null && card.Scope == StudyCardScope.Sentence && card.SentenceCount > 1)
             {
@@ -1468,6 +1499,35 @@ namespace DiscoStudy.Plugin
             _sentenceBtnLabel = label;
             _sentenceBtnText.text = label;
             _sentenceBtnRect.sizeDelta = new Vector2(_sentenceBtnText.preferredWidth + 26f, 26f);
+        }
+
+        /// <summary>Footer notice next to the Explain sentence button (e.g. "Too short — tap a word").</summary>
+        private void UpdateFooterNotice(StudyState state)
+        {
+            if (_footerNoticeText == null || _footerNoticeRect == null)
+            {
+                return;
+            }
+
+            var text = state.Notice ?? string.Empty;
+            var show = text.Length > 0 && _sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf;
+            if (_footerNoticeText.gameObject.activeSelf != show)
+            {
+                _footerNoticeText.gameObject.SetActive(show);
+            }
+
+            if (!show)
+            {
+                return;
+            }
+
+            if (_footerNoticeText.text != text)
+            {
+                _footerNoticeText.text = text;
+            }
+
+            var x = Pad + _sentenceBtnRect!.sizeDelta.x + 12f;
+            BottomLeft(_footerNoticeRect, x, _sentenceBtnRect.anchoredPosition.y + 3f, Mathf.Max(40f, Pad + ContentWidth - x), 20f);
         }
 
         private void RefreshSentenceButtonVisuals()
@@ -1500,6 +1560,7 @@ namespace DiscoStudy.Plugin
                 _renderedCardLookup = -1;
                 _pendingCardScroll = false;
                 _renderedCard = null;
+                _renderedAdvice = false;
                 if (changed)
                 {
                     // The card block leaves the transcript flow: re-layout, and keep the newest
@@ -1519,7 +1580,7 @@ namespace DiscoStudy.Plugin
             // that entry), so the "FROM AN EARLIER LINE" tag is no longer shown.
             const bool earlier = false;
 
-            if (!ReferenceEquals(_renderedCard, card) || _renderedCardEarlier != earlier)
+            if (!ReferenceEquals(_renderedCard, card) || _renderedCardEarlier != earlier || _renderedAdvice != state.ShowTranslationAdvice)
             {
                 var newLookup = state.LookupId != _renderedCardLookup;
                 if (newLookup)
@@ -1529,7 +1590,8 @@ namespace DiscoStudy.Plugin
 
                 _renderedCard = card;
                 _renderedCardEarlier = earlier;
-                RebuildCard(card, earlier, Dependencies!);
+                _renderedAdvice = state.ShowTranslationAdvice;
+                RebuildCard(card, earlier, Dependencies!, state.ShowTranslationAdvice);
                 if (state.Follow || state.CardHeld)
                 {
                     // Opened from the bottom of the log (or held): bring the card block into view.
@@ -1818,36 +1880,59 @@ namespace DiscoStudy.Plugin
             return width;
         }
 
+        /// <summary>Primary gold reveal chip (e.g. "✦ Show me more →").</summary>
+        private float PrimaryCardChip(string text, float x, float y, Action onClick) =>
+            CardActionChip(text, 14, x, y, onClick, GoldColor, PrimaryChipBg, PrimaryChipHover);
+
         /// <summary>
-        /// After the action chips: the plain translation (loading / answer / error) once requested,
-        /// otherwise the hint how to unlock AI, plus any short hint raised by a chip click.
+        /// The translation section of a card (word or sentence): label plus loading / error / answer.
+        /// Only called once the translation step is revealed or a keyless translation was requested.
         /// </summary>
-        private void DrawTranslationAndHint(StudyCard card, string language, string hint, ref float y)
+        private void DrawTranslationSection(StudyCard card, SentenceExplanation? sentenceInfo, string language, ref float y)
         {
+            CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
+            y += 18f;
             var status = card.TranslationStatus;
-            if (status == null)
+            if (status == LlmStatus.Loading)
             {
-                if (!string.IsNullOrEmpty(hint))
-                {
-                    y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
-                }
+                y += CardBlock("Translating…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                return;
             }
-            else
+
+            if (status == LlmStatus.Error)
             {
-                CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
-                y += 18f;
-                if (status == LlmStatus.Loading)
-                {
-                    y += CardBlock("Translating…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                }
-                else if (status == LlmStatus.Error)
-                {
-                    y += CardBlock("Translation error: " + card.TranslationError, 14, new Color(0.86f, 0.45f, 0.40f, 1f), FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                }
-                else
-                {
-                    y += CardBlock(card.Translation, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                }
+                y += CardBlock("Translation error: " + card.TranslationError, 14, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                return;
+            }
+
+            var text = string.Empty;
+            if (status == LlmStatus.Success)
+            {
+                text = card.Translation;
+            }
+            else if (card.Scope == StudyCardScope.Word && card.Llm.HasAnswer && card.Llm.Explanation != null)
+            {
+                text = card.Llm.Explanation.Translation;
+            }
+            else if (sentenceInfo != null)
+            {
+                text = sentenceInfo.Translation;
+            }
+
+            if (text.Length == 0)
+            {
+                text = card.Translation;
+            }
+
+            y += CardBlock(text, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+        }
+
+        /// <summary>One line of advice after 3 translations in a row (never a block), then any hint.</summary>
+        private void DrawAdviceAndHint(StudyCard card, bool showAdvice, ref float y)
+        {
+            if (showAdvice && card.TranslationRevealed)
+            {
+                y += CardBlock(TranslationAdviceText, 14, GoldColor, FontStyle.Italic, 0f, y, ContentWidth) + 6f;
             }
 
             if (!string.IsNullOrEmpty(card.ActionHint))
@@ -1855,6 +1940,10 @@ namespace DiscoStudy.Plugin
                 y += CardBlock(card.ActionHint, 14, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 2f;
             }
         }
+
+        /// <summary>True while a keyless translation is already on screen or in flight (chip hidden).</summary>
+        private static bool TranslationBusy(StudyCard card) =>
+            card.TranslationRevealed || card.TranslationStatus == LlmStatus.Loading || card.TranslationStatus == LlmStatus.Success;
 
         private void CardSectionLabel(string text, float x, float y, Color color)
         {
@@ -1866,10 +1955,12 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
-        /// Sentence card (S key): the sentence in a quoted block, then the AI teacher breakdown -
-        /// gist, clause-by-clause meaning, grammar, what to notice, tone and translation.
+        /// Sentence card: quoted sentence, then the gated AI teacher ladder: attempt → Show meaning
+        /// (gist + verbatim chunks; the first LLM call) → What to notice (notice, grammar, tone) →
+        /// Translate to &lt;lang&gt; (translation last, counted). Offline / error cards only get the
+        /// attempt line, a short note and the keyless Translate chip.
         /// </summary>
-        private void RebuildSentenceCard(StudyCard card, bool earlier, StudyDependencies dependencies)
+        private void RebuildSentenceCard(StudyCard card, bool earlier, StudyDependencies dependencies, bool showAdvice)
         {
             ClearCardObjects();
             var y = 0f;
@@ -1884,27 +1975,29 @@ namespace DiscoStudy.Plugin
 
             if (card.SentenceCount > 1)
             {
-                // Clickable: advances to the next sentence of the same line (S is only a shortcut).
+                // Clickable: advances to the next eligible sentence of the same line (S is a shortcut).
                 var sentenceLine = card.Line;
+                var replyOption = card.IsReplyOption;
                 CardActionChip("next › " + (card.SentenceIndex + 1) + " / " + card.SentenceCount, 12, headingWidth + 10f, 2f, () =>
                 {
                     if (sentenceLine != null)
                     {
-                        _store?.Dispatch(new StudyIntent.SentenceRequested(sentenceLine, null));
+                        _store?.Dispatch(new StudyIntent.SentenceRequested(sentenceLine, null, replyOption));
                     }
                 });
             }
 
-            if (earlier)
-            {
-                var tag = CreateText(_cardContent!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
-                tag.horizontalOverflow = HorizontalWrapMode.Overflow;
-                tag.text = "FROM AN EARLIER LINE";
-                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth - 30f, 16f);
-                _cardObjects.Add(tag.gameObject);
-            }
-
             y += 34f;
+
+            if (card.IsReplyOption)
+            {
+                var tag = CreateText(_cardContent!, "ReplyTag", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                tag.horizontalOverflow = HorizontalWrapMode.Overflow;
+                tag.text = "REPLY OPTION — not chosen yet";
+                TopLeft(tag.rectTransform, 0f, y, ContentWidth, 16f);
+                _cardObjects.Add(tag.gameObject);
+                y += 18f;
+            }
 
             var quoteLines = WrapLines(card.Sentence, 16, ContentWidth - 14f, FontStyle.Italic);
             var quoteHeight = quoteLines.Count * 20f;
@@ -1931,35 +2024,107 @@ namespace DiscoStudy.Plugin
             TopLeft(aiLabel.rectTransform, 0f, y, aiLabelWidth + 4f, 20f);
             _cardObjects.Add(aiLabel.gameObject);
             CardPill(language, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 20f, 8f);
-            y += 26f;
+            y += 30f;
 
-            switch (card.SentenceStatus ?? LlmStatus.NotConfigured)
+            var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
+            var info = card.SentenceInfo;
+            var hasAnswer = (status == LlmStatus.Success || status == LlmStatus.Cached) && info != null;
+            var depth = card.RevealDepth;
+
+            if (depth == 0)
             {
-                case LlmStatus.Success:
-                case LlmStatus.Cached:
+                y += CardBlock("What does this mean? Say it in one line, then reveal.", 14, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth) + 8f;
+            }
+
+            if (depth == 0)
+            {
+                if (status == LlmStatus.NotFetched || status == LlmStatus.Cached)
                 {
-                    var info = card.SentenceInfo ?? new SentenceExplanation(string.Empty, Array.Empty<string>(), string.Empty, string.Empty, string.Empty, string.Empty);
-                    CardSectionLabel("GIST", 0f, y, SectionLabelColor);
-                    y += 18f;
-                    y += CardBlock(info.Gist, 19, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
-
-                    if (info.Clauses.Count > 0)
+                    // "Show meaning": step 1, the first LLM call (or a cached reveal, free). This
+                    // stays true for a cached card too: attempt-first means the gist is hidden.
+                    PrimaryCardChip("Show meaning →", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                    y += 36f;
+                }
+                else
+                {
+                    if (status == LlmStatus.Error)
                     {
-                        CardSectionLabel("CLAUSES", 0f, y, SectionLabelColor);
-                        y += 18f;
-                        var shownClauses = 0;
-                        foreach (var clause in info.Clauses)
-                        {
-                            if (shownClauses >= 4)
-                            {
-                                break;
-                            }
+                        y += CardBlock("AI error: " + card.ErrorMessage, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                    }
+                    else
+                    {
+                        var hint = status == LlmStatus.NotInitialised
+                            ? "AI client is not initialised."
+                            : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
+                        y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                    }
 
-                            y += CardBlock("• " + clause, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                            shownClauses++;
+                    if (card.TranslationStatus != null)
+                    {
+                        DrawTranslationSection(card, null, language, ref y);
+                    }
+
+                    if (!TranslationBusy(card))
+                    {
+                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                        y += 36f;
+                    }
+                }
+            }
+            else if (!hasAnswer && status == LlmStatus.Loading)
+            {
+                y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+            }
+            else if (!hasAnswer && status == LlmStatus.Error)
+            {
+                y += CardBlock("AI error: " + card.ErrorMessage, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                PrimaryCardChip("✦ Try again", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                y += 36f;
+                if (card.TranslationStatus != null)
+                {
+                    DrawTranslationSection(card, null, language, ref y);
+                }
+
+                if (!TranslationBusy(card))
+                {
+                    CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                    y += 36f;
+                }
+            }
+            else if (hasAnswer)
+            {
+                // Step 1: gist + verbatim chunks.
+                CardSectionLabel("GIST", 0f, y, SectionLabelColor);
+                y += 18f;
+                y += CardBlock(info!.Gist, 19, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
+
+                if (info.Chunks.Count > 0)
+                {
+                    CardSectionLabel("BREAKDOWN", 0f, y, SectionLabelColor);
+                    y += 18f;
+                    var shownChunks = 0;
+                    foreach (var chunk in info.Chunks)
+                    {
+                        if (shownChunks >= SentenceExplanation.MaxChunks)
+                        {
+                            break;
                         }
 
-                        y += 4f;
+                        y += CardBlock("“" + chunk.Text + "” — " + chunk.Plain, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 5f;
+                        shownChunks++;
+                    }
+
+                    y += 4f;
+                }
+
+                // Step 2: what to notice (same answer, no new call).
+                if (depth >= 2)
+                {
+                    if (info.Notice.Length > 0)
+                    {
+                        CardSectionLabel("WHAT TO NOTICE", 0f, y, SectionLabelColor);
+                        y += 18f;
+                        y += CardBlock(info.Notice, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
                     }
 
                     if (info.Grammar.Length > 0)
@@ -1969,67 +2134,62 @@ namespace DiscoStudy.Plugin
                         y += CardBlock(info.Grammar, 15, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
                     }
 
-                    if (info.Notice.Length > 0)
-                    {
-                        CardSectionLabel("WHAT TO NOTICE", 0f, y, SectionLabelColor);
-                        y += 18f;
-                        y += CardBlock(info.Notice, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
-                    }
-
                     if (info.Tone.Length > 0)
                     {
                         CardSectionLabel("TONE", 0f, y, SectionLabelColor);
                         y += 18f;
                         y += CardBlock(info.Tone, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
                     }
-
-                    if (info.Translation.Length > 0)
-                    {
-                        CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
-                        y += 18f;
-                        y += CardBlock(info.Translation, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                    }
-
-                    break;
                 }
 
-                case LlmStatus.Loading:
-                    y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                    break;
-
-                case LlmStatus.Error:
-                    y += CardBlock("AI error: " + card.ErrorMessage, 15, new Color(0.86f, 0.45f, 0.40f, 1f), FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                    break;
-
-                default:
+                // Step 3: the translation (gated, last, counted).
+                if (depth >= 3 || card.TranslationStatus != null)
                 {
-                    if (card.TranslationStatus != LlmStatus.Loading)
+                    DrawTranslationSection(card, info, language, ref y);
+                }
+
+                if (depth == 1)
+                {
+                    PrimaryCardChip("What to notice ›", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                    y += 36f;
+                }
+                else if (depth == 2)
+                {
+                    if (info.Translation.Length > 0)
+                    {
+                        PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                        y += 36f;
+                    }
+                    else if (!TranslationBusy(card))
                     {
                         CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
                         y += 36f;
                     }
-
-                    var hint = card.SentenceStatus == LlmStatus.NotInitialised
-                        ? "AI client is not initialised."
-                        : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
-                    DrawTranslationAndHint(card, language, hint, ref y);
-                    break;
                 }
             }
+            else if (card.TranslationStatus != null || depth >= 3)
+            {
+                // Offline keyless translation revealed without any AI answer.
+                DrawTranslationSection(card, null, language, ref y);
+            }
 
+            DrawAdviceAndHint(card, showAdvice, ref y);
             SetCardContentHeight(y + 2f);
         }
 
         /// <summary>
-        /// Builds the whole card top-down like a gloss-reader entry: word heading, quoted line,
-        /// AI block (chips + meaning/rephrase/translation), DICTIONARY senses with part-of-speech
-        /// chips, and SYNONYMS as chips.
+        /// Word/phrase card, attempt-first and level-aware: heading, quoted line, AI header row
+        /// (label + language pill + Save chip), attempt line at rung 1, the WordNet senses, and the
+        /// AI ladder revealed one step per click: 2 PLAIN ENGLISH rephrase (first LLM call),
+        /// 3 MEANING IN &lt;LANG&gt;, 4 TRANSLATION (last, counted). Offline shows a short note and the
+        /// keyless Translate chip instead; a capitalised WordNet miss shows "Name or made-up word —
+        /// skip" with no call.
         /// </summary>
-        private void RebuildCard(StudyCard card, bool earlier, StudyDependencies dependencies)
+        private void RebuildCard(StudyCard card, bool earlier, StudyDependencies dependencies, bool showAdvice)
         {
             if (card.Scope == StudyCardScope.Sentence)
             {
-                RebuildSentenceCard(card, earlier, dependencies);
+                RebuildSentenceCard(card, earlier, dependencies, showAdvice);
                 return;
             }
 
@@ -2037,9 +2197,7 @@ namespace DiscoStudy.Plugin
             var y = 0f;
             var language = dependencies.Settings.TargetLanguage;
 
-            // Heading row: word, optional base-form chip, earlier-line tag on the right.
-            // A dragged phrase can be long: it wraps at a slightly smaller size instead of running
-            // off the panel, and multi-word phrases skip the (word-level) dictionary below.
+            // Heading row: word, optional base-form chip.
             var isPhrase = IsPhraseCard(card);
             if (isPhrase)
             {
@@ -2062,7 +2220,6 @@ namespace DiscoStudy.Plugin
                 var headingWidth = heading.preferredWidth;
                 if (headingWidth > ContentWidth - 32f)
                 {
-                    // Long single word: wrap like phrases so it never runs under the × button.
                     heading.fontSize = 22;
                     var headingLines = WrapLines(headingText, 22, ContentWidth - 32f, FontStyle.Bold);
                     heading.text = string.Join("\n", headingLines);
@@ -2090,13 +2247,14 @@ namespace DiscoStudy.Plugin
                 }
             }
 
-            if (earlier)
+            if (card.IsReplyOption)
             {
-                var tag = CreateText(_cardContent!, "Earlier", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperRight);
+                var tag = CreateText(_cardContent!, "ReplyTag", 11, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
                 tag.horizontalOverflow = HorizontalWrapMode.Overflow;
-                tag.text = "FROM AN EARLIER LINE";
-                TopLeft(tag.rectTransform, 0f, 8f, ContentWidth - 30f, 16f);
+                tag.text = "REPLY OPTION — not chosen yet";
+                TopLeft(tag.rectTransform, 0f, y, ContentWidth, 16f);
                 _cardObjects.Add(tag.gameObject);
+                y += 18f;
             }
 
             // Quoted line from the game, with a blue bar on the left like the gloss reader.
@@ -2118,7 +2276,7 @@ namespace DiscoStudy.Plugin
             _cardObjects.Add(quote.gameObject);
             y += quoteHeight + 10f;
 
-            // AI block.
+            // AI header row: label, language pill, and the explicit Save chip right-aligned.
             var aiLabel = CreateText(_cardContent!, "AiLabel", 13, AiAccentColor, FontStyle.Bold, TextAnchor.UpperLeft);
             aiLabel.horizontalOverflow = HorizontalWrapMode.Overflow;
             aiLabel.text = "✦ AI TUTOR";
@@ -2127,8 +2285,6 @@ namespace DiscoStudy.Plugin
             _cardObjects.Add(aiLabel.gameObject);
             CardPill(language, 12, new Color(0.17f, 0.19f, 0.24f, 1f), ChipFgColor, aiLabelWidth + 8f, y + 1f, 20f, 8f);
 
-            // Explicit Save chip on the same row, right-aligned before the card edge (mouse-first;
-            // Ctrl/Cmd+S is only a shortcut). Gold while unsaved, muted "Saved" once in the word list.
             CardActionChip(
                 card.Saved ? "✓ Saved" : "Save",
                 13,
@@ -2136,8 +2292,8 @@ namespace DiscoStudy.Plugin
                 y - 3f,
                 () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
                 card.Saved ? SoftTextColor : GoldColor,
-                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : new Color(0.22f, 0.18f, 0.09f, 1f),
-                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : new Color(0.31f, 0.25f, 0.12f, 1f),
+                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
+                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
                 rightAligned: true);
             y += 34f;
 
@@ -2146,111 +2302,191 @@ namespace DiscoStudy.Plugin
                 y += CardBlock(card.SaveNote, 14, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
             }
 
-            switch (card.Llm.Status)
+            var depth = card.RevealDepth;
+
+            // Rung 1: attempt prompt, or the name skip note.
+            if (card.NameSkip)
             {
-                case LlmStatus.Success:
-                case LlmStatus.Cached:
+                y += CardBlock("Name or made-up word — skip", 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+            }
+            else if (depth == 1)
+            {
+                y += CardBlock("What does it mean here? Make a guess, then reveal.", 14, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth) + 8f;
+            }
+
+            // Revealed AI ladder: PLAIN ENGLISH (rung 2), MEANING IN <LANG> (rung 3), TRANSLATION (rung 4).
+            if (depth >= 2)
+            {
+                var llm = card.Llm;
+                if (llm.Status == LlmStatus.Loading)
                 {
-                    var explanation = card.Llm.Explanation ?? new LlmExplanation(string.Empty, string.Empty, string.Empty);
-                    y += CardBlock(explanation.MeaningHere, 20, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
-                    CardSectionLabel("PLAIN ENGLISH", 0f, y, SectionLabelColor);
-                    y += 18f;
-                    y += CardBlock(explanation.Rephrase, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
-                    CardSectionLabel("TRANSLATION · " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
-                    y += 18f;
-                    y += CardBlock(explanation.Translation, 17, BodyTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                    break;
+                    y += CardBlock("Writing a simpler version of this line…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
                 }
-
-                case LlmStatus.Loading:
-                    y += CardBlock("Asking the AI…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                    break;
-
-                case LlmStatus.Error:
-                    y += CardBlock("AI error: " + card.Llm.ErrorMessage, 15, new Color(0.86f, 0.45f, 0.40f, 1f), FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-                    break;
-
-                default:
+                else if (llm.Status == LlmStatus.Error)
                 {
-                    // Offline: only the keyless translation is a real action (hidden while loading);
-                    // the AI explanation needs a key, so show a short note instead of a dead chip.
-                    if (card.TranslationStatus != LlmStatus.Loading)
+                    y += CardBlock("AI error: " + llm.ErrorMessage, 15, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 6f;
+                }
+                else if (llm.HasAnswer && llm.Explanation != null)
+                {
+                    var explanation = llm.Explanation;
+                    if (explanation.IsName)
+                    {
+                        // The model itself says this is a name / made-up word: show only the skip
+                        // note (no rephrase, meaning or translation for a name).
+                        y += CardBlock("Name or made-up word — skip", 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                    }
+                    else
+                    {
+                        if (explanation.Rephrase.Length > 0)
+                        {
+                            CardSectionLabel("PLAIN ENGLISH", 0f, y, SectionLabelColor);
+                            y += 18f;
+                            y += CardBlock(explanation.Rephrase, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                        }
+
+                        if (depth >= 3 && explanation.MeaningHere.Length > 0)
+                        {
+                            CardSectionLabel("MEANING IN " + language.ToUpperInvariant(), 0f, y, SectionLabelColor);
+                            y += 18f;
+                            y += CardBlock(explanation.MeaningHere, 18, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth) + 8f;
+                        }
+                    }
+                }
+            }
+
+            if (depth >= 4 || card.TranslationStatus != null)
+            {
+                DrawTranslationSection(card, null, language, ref y);
+            }
+
+            // Action chips: the next reveal step, or the keyless Translate chip when AI is unavailable.
+            var modelSaysName = depth >= 2 && card.Llm.HasAnswer && card.Llm.Explanation != null && card.Llm.Explanation.IsName;
+            if (!card.TranslationRevealed && !modelSaysName)
+            {
+                var llm = card.Llm;
+                if (depth == 1)
+                {
+                    if (!card.NameSkip)
+                    {
+                        if (llm.Status == LlmStatus.NotConfigured || llm.Status == LlmStatus.NotInitialised)
+                        {
+                            var hint = llm.Status == LlmStatus.NotInitialised
+                                ? "AI client is not initialised."
+                                : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
+                            y += CardBlock(hint, 14, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 8f;
+                            if (card.TranslationStatus != LlmStatus.Loading)
+                            {
+                                CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                                y += 36f;
+                            }
+                        }
+                        else
+                        {
+                            PrimaryCardChip("✦ Show me more →", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                            y += 36f;
+                        }
+                    }
+                }
+                else if (depth == 2)
+                {
+                    if (llm.Status == LlmStatus.Loading)
+                    {
+                        // loading text is already shown above; nothing to click yet
+                    }
+                    else if (llm.Status == LlmStatus.Error)
+                    {
+                        PrimaryCardChip("✦ Try again", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                        y += 36f;
+                        if (card.TranslationStatus != LlmStatus.Loading &&
+                            (card.TranslationStatus == null || card.TranslationStatus == LlmStatus.Error))
+                        {
+                            CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                            y += 36f;
+                        }
+                    }
+                    else if (llm.HasAnswer)
+                    {
+                        PrimaryCardChip("Meaning in " + language + " ›", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                        y += 36f;
+                    }
+                }
+                else if (depth == 3)
+                {
+                    if (llm.HasAnswer && llm.Explanation != null && llm.Explanation.Translation.Length > 0)
+                    {
+                        PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                        y += 36f;
+                    }
+                    else if (card.TranslationStatus != LlmStatus.Loading &&
+                             (card.TranslationStatus == null || card.TranslationStatus == LlmStatus.Error))
                     {
                         CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
                         y += 36f;
                     }
-
-                    var hint = card.Llm.Status == LlmStatus.NotInitialised
-                        ? "AI client is not initialised."
-                        : "AI explanation is off — add Llm.ApiKey in " + dependencies.ConfigFilePath + ".";
-                    DrawTranslationAndHint(card, language, hint, ref y);
-                    break;
                 }
             }
 
-            y += 10f;
+            y += 6f;
 
-            // DICTIONARY: senses as rows with a coloured part-of-speech chip. Skipped for dragged
-            // phrases (WordNet only knows single words; "no dictionary entry for <phrase>" is noise).
+            // DICTIONARY + SYNONYMS: skipped for dragged phrases and for skipped names.
             var synonyms = new List<string>();
-            if (isPhrase)
+            if (isPhrase || card.NameSkip)
             {
                 // nothing to show here
             }
             else
             {
-            CardSectionLabel("DICTIONARY", 0f, y, SectionLabelColor);
-            y += 20f;
-            if (card.WordNetStatus == WordNetStatus.Found && card.Senses.Count > 0)
-            {
-                var shown = 0;
-                foreach (var sense in card.Senses)
+                CardSectionLabel("DICTIONARY", 0f, y, SectionLabelColor);
+                y += 20f;
+                if (card.WordNetStatus == WordNetStatus.Found && card.Senses.Count > 0)
                 {
-                    if (shown >= MaxSensesShown)
+                    var shown = 0;
+                    foreach (var sense in card.Senses)
                     {
-                        break;
+                        if (shown >= MaxSensesShown)
+                        {
+                            break;
+                        }
+
+                        var glossLines = WrapLines(StudyFormat.Clip(sense.Gloss, StudyFormat.MaxGlossChars), 16, ContentWidth - 70f);
+                        var glossHeight = glossLines.Count * 20f;
+                        CardPill(sense.PartOfSpeech, 12, PosColor(sense.PartOfSpeech), Color.white, 0f, y + 1f, 22f, 9f);
+                        var gloss = CreateText(_cardContent!, "Gloss", 16, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
+                        gloss.horizontalOverflow = HorizontalWrapMode.Overflow;
+                        gloss.text = string.Join("\n", glossLines);
+                        TopLeft(gloss.rectTransform, 70f, y, ContentWidth - 70f, glossHeight + 2f);
+                        _cardObjects.Add(gloss.gameObject);
+                        y += Mathf.Max(24f, glossHeight) + 6f;
+
+                        foreach (var synonym in sense.Synonyms)
+                        {
+                            if (synonyms.Count < 8 && !synonyms.Contains(synonym))
+                            {
+                                synonyms.Add(synonym);
+                            }
+                        }
+
+                        shown++;
                     }
 
-                    var glossLines = WrapLines(StudyFormat.Clip(sense.Gloss, StudyFormat.MaxGlossChars), 16, ContentWidth - 70f);
-                    var glossHeight = glossLines.Count * 20f;
-                    CardPill(sense.PartOfSpeech, 12, PosColor(sense.PartOfSpeech), Color.white, 0f, y + 1f, 22f, 9f);
-                    var gloss = CreateText(_cardContent!, "Gloss", 16, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
-                    gloss.horizontalOverflow = HorizontalWrapMode.Overflow;
-                    gloss.text = string.Join("\n", glossLines);
-                    TopLeft(gloss.rectTransform, 70f, y, ContentWidth - 70f, glossHeight + 2f);
-                    _cardObjects.Add(gloss.gameObject);
-                    y += Mathf.Max(24f, glossHeight) + 6f;
-
-                    foreach (var synonym in sense.Synonyms)
+                    foreach (var sense in card.Senses)
                     {
-                        if (synonyms.Count < 8 && !synonyms.Contains(synonym))
+                        foreach (var synonym in sense.Synonyms)
                         {
-                            synonyms.Add(synonym);
+                            if (synonyms.Count < 8 && !synonyms.Contains(synonym))
+                            {
+                                synonyms.Add(synonym);
+                            }
                         }
                     }
-
-                    shown++;
                 }
-
-                // Synonyms may live on senses beyond the two shown: gather them all for the chips.
-                foreach (var sense in card.Senses)
+                else
                 {
-                    foreach (var synonym in sense.Synonyms)
-                    {
-                        if (synonyms.Count < 8 && !synonyms.Contains(synonym))
-                        {
-                            synonyms.Add(synonym);
-                        }
-                    }
+                    var none = card.WordNetStatus == WordNetStatus.Unavailable
+                        ? StudyFormat.WordNetUnavailableMessage
+                        : "No dictionary entry for \"" + card.Word + "\".";
+                    y += CardBlock(none, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
                 }
-            }
-            else
-            {
-                var none = card.WordNetStatus == WordNetStatus.Unavailable
-                    ? StudyFormat.WordNetUnavailableMessage
-                    : "No dictionary entry for \"" + card.Word + "\".";
-                y += CardBlock(none, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth) + 4f;
-            }
             }
 
             // SYNONYMS: chips flowing left to right, wrapping.
@@ -2276,8 +2512,10 @@ namespace DiscoStudy.Plugin
                 y += 24f;
             }
 
+            DrawAdviceAndHint(card, showAdvice, ref y);
             SetCardContentHeight(y + 2f);
         }
+
 
         /// <summary>Anchor a rect's top edge at a given height above the panel bottom.</summary>
         private static void TopFromBottom(RectTransform rect, float x, float topAboveBottom, float width, float height)
@@ -2369,6 +2607,8 @@ namespace DiscoStudy.Plugin
 
             _chipObjects.Clear();
             _chips.Clear();
+            _replySentenceButtons.Clear();
+            _replyButtonHover = -1;
             _dragList = -1;
             _dragAnchor = -1;
             _dragCurrent = -1;
@@ -2392,14 +2632,43 @@ namespace DiscoStudy.Plugin
                 var line = options[i];
                 var x = 0f;
 
-                // "1." marker in cream, like the game's numbered reply list.
-                var marker = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, TextColor, FontStyle.Normal, TextAnchor.UpperLeft);
-                marker.horizontalOverflow = HorizontalWrapMode.Overflow;
-                marker.text = (i + 1) + ".";
-                var markerWidth = marker.preferredWidth;
-                TopLeft(marker.rectTransform, x, y, markerWidth + 2f, lineHeight);
-                _chipObjects.Add(marker.gameObject);
-                x += markerWidth + 8f;
+                // "1." number chip: the reply's own button for its sentence card (reply-first,
+                // mouse-only). It lives in the marker column, so it costs no extra vertical space
+                // and long reply lists cannot push the transcript / inline card out of the panel.
+                var markerText = CreateText(_repliesArea!, "ReplyNo", ReplyFontSize, GoldColor, FontStyle.Normal, TextAnchor.MiddleCenter);
+                markerText.horizontalOverflow = HorizontalWrapMode.Overflow;
+                markerText.text = (i + 1) + ".";
+                var markerWidth = markerText.preferredWidth + 16f;
+                const float markerHeight = 26f;
+                var markerNormal = new Color(0.11f, 0.13f, 0.17f, 0.92f);
+                var markerHover = new Color(0.20f, 0.22f, 0.27f, 0.98f);
+                var markerGo = new GameObject("ReplyNumber");
+                var markerBg = markerGo.AddComponent<Image>();
+                markerBg.sprite = RoundedSprite();
+                markerBg.type = Image.Type.Sliced;
+                markerBg.color = markerNormal;
+                markerBg.raycastTarget = false; // hit-tested in UpdateReplyButtons
+                var markerRect = markerBg.rectTransform;
+                markerRect.SetParent(_repliesArea!, false);
+                TopLeft(markerRect, x - 4f, y - 2f, markerWidth, markerHeight);
+                var markerTextRect = markerText.rectTransform;
+                markerTextRect.SetParent(markerRect, false);
+                markerTextRect.anchorMin = new Vector2(0f, 0f);
+                markerTextRect.anchorMax = new Vector2(1f, 1f);
+                markerTextRect.offsetMin = new Vector2(0f, 0f);
+                markerTextRect.offsetMax = new Vector2(0f, 0f);
+                _chipObjects.Add(markerGo);
+                _chipObjects.Add(markerText.gameObject);
+                _replySentenceButtons.Add(new ReplySentenceButton
+                {
+                    Rect = markerRect,
+                    Background = markerBg,
+                    Label = markerText,
+                    Line = line,
+                    Normal = markerNormal,
+                    Hover = markerHover,
+                });
+                x += markerWidth - 2f;
 
                 // Orange "- " before the option text, like the game's reply list.
                 var dash = CreateText(_repliesArea!, "ReplyDash", ReplyFontSize, ReplyOrange, FontStyle.Normal, TextAnchor.UpperLeft);
@@ -2444,9 +2713,56 @@ namespace DiscoStudy.Plugin
                 }
 
                 y += lineHeight;
+
             }
 
             UpdateRepliesHeight(Mathf.Max(y, 28f));
+        }
+
+        /// <summary>Hover + click for the reply-number buttons (each reply's sentence-card control, mouse-first).</summary>
+        private bool UpdateReplyButtons(Vector2 mouse)
+        {
+            if (_replySentenceButtons.Count == 0)
+            {
+                return false;
+            }
+
+            var over = -1;
+            for (var i = 0; i < _replySentenceButtons.Count; i++)
+            {
+                if (RectTransformUtility.RectangleContainsScreenPoint(_replySentenceButtons[i].Rect, mouse, null))
+                {
+                    over = i;
+                    break;
+                }
+            }
+
+            SetReplyButtonHover(over);
+            if (over >= 0 && Input.GetMouseButtonDown(0))
+            {
+                var line = _replySentenceButtons[over].Line;
+                Plugin.Logger.LogInfo($"Explain sentence clicked for reply {line.Key}");
+                _store!.Dispatch(new StudyIntent.SentenceRequested(line, null, replyOption: true));
+                return true;
+            }
+
+            return false;
+        }
+
+        private void SetReplyButtonHover(int over)
+        {
+            if (over == _replyButtonHover)
+            {
+                return;
+            }
+
+            _replyButtonHover = over;
+            for (var i = 0; i < _replySentenceButtons.Count; i++)
+            {
+                var button = _replySentenceButtons[i];
+                button.Background.color = i == over ? button.Hover : button.Normal;
+                button.Label.color = i == over ? HighlightColor : GoldColor;
+            }
         }
 
         private void UpdateRepliesHeight(float height)
@@ -2892,7 +3208,13 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
-            // Footer "Sentence card" / "Next sentence" button: opens or cycles the sentence card.
+            // Reply-number chips (each reply's sentence card, reply-first; no extra rows).
+            if (UpdateReplyButtons(mouse))
+            {
+                return;
+            }
+
+            // Footer "Explain sentence" / "Next sentence" button: opens or cycles the sentence card.
             if (_sentenceBtnRect != null && _sentenceBtnRect.gameObject.activeSelf)
             {
                 var btnOver = RectTransformUtility.RectangleContainsScreenPoint(_sentenceBtnRect, mouse, null);
@@ -3025,11 +3347,11 @@ namespace DiscoStudy.Plugin
                     var chips = list == 0 ? _tChips : _chips;
                     if (current == anchor)
                     {
-                        ClickChip(chips[anchor]);
+                        ClickChip(chips[anchor], list == 1);
                     }
                     else
                     {
-                        SelectRange(chips[anchor], chips[current]);
+                        SelectRange(chips[anchor], chips[current], list == 1);
                     }
                 }
             }
@@ -3075,13 +3397,56 @@ namespace DiscoStudy.Plugin
                 {
                     RequestSentence(state);
                 }
-                else if (Input.GetKeyDown(KeyCode.T))
+                else if (Input.GetKeyDown(KeyCode.E))
                 {
-                    if (state.Card != null && (state.Card.TranslationStatus == null || state.Card.TranslationStatus == LlmStatus.Error))
+                    // E = reveal the next step (same as the card's primary chip).
+                    if (state.Card != null)
                     {
-                        _store!.Dispatch(StudyIntent.TranslateTapped.Instance);
+                        _store!.Dispatch(StudyIntent.RevealNext.Instance);
                     }
                 }
+                else if (Input.GetKeyDown(KeyCode.T))
+                {
+                    TryTranslationKey(state);
+                }
+            }
+        }
+
+        /// <summary>
+        /// T = the translation step: reveals the AI translation when it is the next step on the
+        /// ladder, or the keyless Translate chip when AI is unavailable and no translation is shown yet.
+        /// </summary>
+        private void TryTranslationKey(StudyState state)
+        {
+            var card = state.Card;
+            if (card == null || card.TranslationRevealed)
+            {
+                return;
+            }
+
+            var hasAiTranslation = card.Scope == StudyCardScope.Word
+                ? card.Llm.HasAnswer && card.Llm.Explanation != null && card.Llm.Explanation.Translation.Length > 0
+                : (card.SentenceStatus == LlmStatus.Success || card.SentenceStatus == LlmStatus.Cached)
+                    && card.SentenceInfo != null
+                    && card.SentenceInfo.Translation.Length > 0;
+            var atTranslationStep = card.RevealDepth == card.FinalDepth - 1;
+            if (hasAiTranslation)
+            {
+                if (atTranslationStep)
+                {
+                    _store!.Dispatch(StudyIntent.RevealNext.Instance);
+                }
+
+                return;
+            }
+
+            var aiUnavailable = card.Scope == StudyCardScope.Word
+                ? (card.Llm.Status == LlmStatus.NotConfigured || card.Llm.Status == LlmStatus.NotInitialised || card.Llm.Status == LlmStatus.Error)
+                : (card.SentenceStatus == LlmStatus.NotConfigured || card.SentenceStatus == LlmStatus.NotInitialised || card.SentenceStatus == LlmStatus.Error);
+            if ((aiUnavailable || atTranslationStep) &&
+                (card.TranslationStatus == null || card.TranslationStatus == LlmStatus.Error))
+            {
+                _store!.Dispatch(StudyIntent.TranslateTapped.Instance);
             }
         }
 
@@ -3137,19 +3502,25 @@ namespace DiscoStudy.Plugin
             }
         }
 
-        /// <summary>S key: sentence card for the focused card's line, else the newest line (cycles sentences).</summary>
+        /// <summary>S key / footer button: sentence card for the focused card's line, else the newest line (cycles eligible sentences).</summary>
         private void RequestSentence(StudyState state)
         {
-            var line = state.Card != null ? state.Card.Line : state.Line;
+            if (state.Card != null)
+            {
+                _store!.Dispatch(new StudyIntent.SentenceRequested(state.Card.Line, state.CardAnchorSeq, state.Card.IsReplyOption));
+                return;
+            }
+
+            var line = state.Line;
             if (line == null)
             {
                 return;
             }
 
-            _store!.Dispatch(new StudyIntent.SentenceRequested(line, state.Card != null ? state.CardAnchorSeq : null));
+            _store!.Dispatch(new StudyIntent.SentenceRequested(line, null));
         }
 
-        private void SelectRange(Chip a, Chip b)
+        private void SelectRange(Chip a, Chip b, bool replyOption)
         {
             if (!StudyReducer.SameLine(a.Line, b.Line))
             {
@@ -3162,25 +3533,25 @@ namespace DiscoStudy.Plugin
             var phrase = text.Substring(start, end - start).Trim();
             if (phrase.Length == 0 || phrase.IndexOf(' ') < 0)
             {
-                ClickChip(a);
+                ClickChip(a, replyOption);
                 return;
             }
 
             Plugin.Logger.LogInfo($"Phrase selected: \"{phrase}\" in {a.Line.Key}");
-            _store!.Dispatch(new StudyIntent.WordTapped(a.Line, phrase, a.Seq > 0 ? a.Seq : (int?)null));
+            _store!.Dispatch(new StudyIntent.WordTapped(a.Line, phrase, a.Seq > 0 ? a.Seq : (int?)null, replyOption));
         }
 
-        private void ClickChip(Chip chip)
+        private void ClickChip(Chip chip, bool replyOption = false)
         {
             var state = _store!.State;
-            if (state.Card != null && state.Card.Word == chip.Word && StudyReducer.SameLine(state.Card.Line, chip.Line))
+            if (state.Card != null && state.Card.Scope == StudyCardScope.Word && state.Card.Word == chip.Word && StudyReducer.SameLine(state.Card.Line, chip.Line))
             {
                 Plugin.Logger.LogInfo("Same word clicked again: dismissing card");
                 _store.Dispatch(StudyIntent.DismissCard.Instance);
                 return;
             }
 
-            _store.Dispatch(new StudyIntent.WordTapped(chip.Line, chip.Word, chip.Seq > 0 ? chip.Seq : (int?)null));
+            _store.Dispatch(new StudyIntent.WordTapped(chip.Line, chip.Word, chip.Seq > 0 ? chip.Seq : (int?)null, replyOption));
         }
 
         private void ScrollBy(float delta) => ScrollTo(_scrollPos + delta);

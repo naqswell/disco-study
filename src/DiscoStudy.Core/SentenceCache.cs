@@ -43,21 +43,33 @@ namespace DiscoStudy.Core
                     return false;
                 }
 
-                var clauses = new List<string>();
-                if (root.TryGetProperty("clauses", out var array) && array.ValueKind == JsonValueKind.Array)
+                var chunks = new List<SentenceChunk>();
+                if (root.TryGetProperty("chunks", out var array) && array.ValueKind == JsonValueKind.Array)
                 {
                     foreach (var item in array.EnumerateArray())
                     {
-                        if (item.ValueKind == JsonValueKind.String && !string.IsNullOrWhiteSpace(item.GetString()))
+                        if (chunks.Count >= SentenceExplanation.MaxChunks)
                         {
-                            clauses.Add(item.GetString()!);
+                            break;
+                        }
+
+                        if (item.ValueKind != JsonValueKind.Object)
+                        {
+                            continue;
+                        }
+
+                        var text = Read(item, "text").Trim();
+                        var plain = Read(item, "plain").Trim();
+                        if (text.Length > 0 && plain.Length > 0)
+                        {
+                            chunks.Add(new SentenceChunk(text, plain));
                         }
                     }
                 }
 
                 explanation = new SentenceExplanation(
                     Read(root, "gist"),
-                    clauses,
+                    chunks,
                     Read(root, "tone"),
                     Read(root, "grammar"),
                     Read(root, "notice"),
@@ -74,10 +86,16 @@ namespace DiscoStudy.Core
         {
             try
             {
+                var chunks = new List<Dictionary<string, string>>();
+                foreach (var chunk in explanation.Chunks)
+                {
+                    chunks.Add(new Dictionary<string, string> { ["text"] = chunk.Text, ["plain"] = chunk.Plain });
+                }
+
                 var payload = JsonSerializer.Serialize(new
                 {
                     gist = explanation.Gist,
-                    clauses = explanation.Clauses,
+                    chunks,
                     tone = explanation.Tone,
                     grammar = explanation.Grammar,
                     notice = explanation.Notice,

@@ -66,6 +66,8 @@ namespace DiscoStudy.Core.Tests
 
             public string? LastWord { get; private set; }
 
+            public bool LastReplyOption { get; private set; }
+
             public TaskCompletionSource<LlmExplanation>? Pending { get; set; }
 
             public Exception? Error { get; set; }
@@ -76,15 +78,21 @@ namespace DiscoStudy.Core.Tests
 
             public string? LastSentence { get; private set; }
 
+            public string? LastContext { get; private set; }
+
+            public bool LastSentenceReplyOption { get; private set; }
+
             public SentenceExplanation SentenceAnswer { get; set; } =
-                new SentenceExplanation("Is that so?", new[] { "Yes? - a short question" }, "neutral", "short question", "rising intonation", "Да?");
+                new SentenceExplanation("Is that so?", new[] { new SentenceChunk("Yes?", "a short question") }, "neutral", "short question", "rising intonation", "Да?");
 
             public Exception? SentenceError { get; set; }
 
-            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
             {
                 SentenceCalls++;
                 LastSentence = sentence;
+                LastContext = context;
+                LastSentenceReplyOption = replyOption;
                 if (SentenceError != null)
                 {
                     return Task.FromException<SentenceExplanation>(SentenceError);
@@ -93,12 +101,13 @@ namespace DiscoStudy.Core.Tests
                 return Task.FromResult(SentenceAnswer);
             }
 
-            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
             {
                 Calls++;
                 LastSpeaker = speaker;
                 LastLine = line;
                 LastWord = word;
+                LastReplyOption = replyOption;
                 if (Pending != null)
                 {
                     return Pending.Task;
@@ -228,7 +237,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Word_tap_with_wordnet_hit_requests_the_llm_and_shows_the_answer()
+        public async Task Word_tap_shows_wordnet_only_and_the_first_reveal_requests_the_llm()
         {
             var explainer = new FakeExplainer { Pending = new TaskCompletionSource<LlmExplanation>() };
             var settings = ConfiguredSettings();
@@ -238,19 +247,27 @@ namespace DiscoStudy.Core.Tests
             h.Store.Dispatch(new StudyIntent.Open(Line, new[] { Option }));
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "children"));
 
-            var loading = h.State.Card;
-            Assert.NotNull(loading);
-            Assert.Same(Line, loading!.Line);
-            Assert.Equal("children", loading.Word);
-            Assert.Equal("children", loading.NormalizedWord);
-            Assert.Equal("child", loading.Lemma);
-            Assert.Equal(WordNetStatus.Found, loading.WordNetStatus);
-            Assert.Single(loading.Senses);
+            var tapped = h.State.Card;
+            Assert.NotNull(tapped);
+            Assert.Same(Line, tapped!.Line);
+            Assert.Equal("children", tapped.Word);
+            Assert.Equal("children", tapped.NormalizedWord);
+            Assert.Equal("child", tapped.Lemma);
+            Assert.Equal(WordNetStatus.Found, tapped.WordNetStatus);
+            Assert.Single(tapped.Senses);
+            Assert.Equal(1, tapped.RevealDepth);
+            Assert.Equal(LlmStatus.NotFetched, tapped.Llm.Status);
+            Assert.Equal(0, explainer.Calls); // tapping a word never calls the LLM
+            Assert.Equal("children  →  child", StudyFormat.CardWord(tapped));
+            Assert.Equal("1. (noun) a young person  [syn: kid, minor]", StudyFormat.WordNet(tapped));
+            Assert.Equal("Asking the LLM…", StudyFormat.Llm(LlmCard.Loading(), "Russian", ConfigPath));
+            Assert.Equal("LLM request…", StudyFormat.Status(LlmCard.Loading()));
+
+            // Rung 2: the first reveal makes the first LLM call.
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+            var loading = h.State.Card!;
+            Assert.Equal(2, loading.RevealDepth);
             Assert.Equal(LlmStatus.Loading, loading.Llm.Status);
-            Assert.Equal("children  →  child", StudyFormat.CardWord(loading));
-            Assert.Equal("1. (noun) a young person  [syn: kid, minor]", StudyFormat.WordNet(loading));
-            Assert.Equal("Asking the LLM…", StudyFormat.Llm(loading.Llm, "Russian", ConfigPath));
-            Assert.Equal("LLM request…", StudyFormat.Status(loading.Llm));
             Assert.Equal(1, explainer.Calls);
             Assert.Equal("Kim Kitsuragi", explainer.LastSpeaker);
             Assert.Equal("\"Yes?\"", explainer.LastLine);
@@ -260,6 +277,7 @@ namespace DiscoStudy.Core.Tests
             explainer.Pending!.SetResult(answer);
             var done = (await h.WaitForAsync(state => state.Card?.Llm.Status == LlmStatus.Success)).Card!;
 
+            Assert.Equal(2, done.RevealDepth);
             Assert.Equal(LlmStatus.Success, done.Llm.Status);
             Assert.Same(answer, done.Llm.Explanation);
             Assert.Equal("LLM answer", StudyFormat.Status(done.Llm));
@@ -268,6 +286,13 @@ namespace DiscoStudy.Core.Tests
             var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "children", settings.LearnerLevel, StudyPrompts.Version);
             Assert.True(cache.Cache.TryGet(key, out var stored));
             Assert.Equal("ребёнок", stored.MeaningHere);
+
+            // Rungs 3 and 4 come from the same answer: no further calls.
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(3, h.State.Card!.RevealDepth);
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(4, h.State.Card!.RevealDepth);
+            Assert.Equal(1, explainer.Calls);
 
             Assert.Contains(h.Labels, l => l.StartsWith("Word clicked: \"children\" in 29:121 (Kim Kitsuragi:", StringComparison.Ordinal));
             Assert.Contains("WordNet: 1 sense(s) for \"children\" -> lemma \"child\"", h.Labels);
@@ -315,15 +340,18 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Word_tap_without_cache_or_explainer_reports_llm_not_initialised()
+        public void Word_tap_without_explainer_reports_llm_not_initialised_and_without_cache_still_asks_the_explainer()
         {
             var explainer = new FakeExplainer();
             using (var h = new Harness(new StudyDependencies(ConfiguredSettings(), Dictionary(), null, explainer, ConfigPath)))
             {
                 h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
 
-                Assert.Equal(LlmStatus.NotInitialised, h.State.Card!.Llm.Status);
-                Assert.Equal("LLM client is not initialised.", StudyFormat.Llm(h.State.Card!.Llm, "Russian", ConfigPath));
+                Assert.Equal(LlmStatus.NotFetched, h.State.Card!.Llm.Status); // no cache is fine: the answer is just not stored
+                Assert.Equal(0, explainer.Calls);
+                h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+                Assert.Equal(1, explainer.Calls);
+                Assert.Equal(LlmStatus.Success, h.State.Card!.Llm.Status);
             }
 
             using (var cache = new TempCache())
@@ -332,9 +360,8 @@ namespace DiscoStudy.Core.Tests
                 h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
 
                 Assert.Equal(LlmStatus.NotInitialised, h.State.Card!.Llm.Status);
+                Assert.Equal("LLM client is not initialised.", StudyFormat.Llm(h.State.Card!.Llm, "Russian", ConfigPath));
             }
-
-            Assert.Equal(0, explainer.Calls);
         }
 
         [Fact]
@@ -365,7 +392,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Word_tap_with_cache_hit_shows_the_cached_answer_even_when_not_configured()
+        public void Word_tap_with_cache_hit_opens_at_rung_1_and_the_reveal_uses_the_cache_without_a_call()
         {
             var settings = ConfiguredSettings();
             settings.ApiKey = string.Empty;
@@ -379,31 +406,45 @@ namespace DiscoStudy.Core.Tests
 
             var card = h.State.Card!;
             Assert.Equal(LlmStatus.Cached, card.Llm.Status);
+            Assert.Equal(1, card.RevealDepth); // cached cards still open at rung 1: hidden until revealed
             Assert.Equal("ответ да", card.Llm.Explanation!.MeaningHere);
             Assert.Equal(0, explainer.Calls);
             Assert.Equal("LLM answer (cache)", StudyFormat.Status(card.Llm));
-            Assert.Contains("MEANING IN RUSSIAN:\nответ да", StudyFormat.Llm(card.Llm, "Russian", ConfigPath));
-            Assert.Contains(h.Labels, l => l.StartsWith("LLM card shown (cache=True, language=Russian):", StringComparison.Ordinal));
+
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(2, h.State.Card!.RevealDepth);
+            Assert.Equal(0, explainer.Calls);
+            Assert.Contains(h.Labels, l => l.StartsWith("Reveal rung 2 from cache", StringComparison.Ordinal));
+
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
+            Assert.Equal(4, h.State.Card!.RevealDepth);
+            Assert.Equal(0, explainer.Calls);
         }
 
         [Fact]
-        public void Word_tap_with_llm_error_shows_the_error_and_does_not_cache_it()
+        public void Word_tap_with_llm_error_shows_the_error_on_the_first_reveal_and_does_not_cache_it()
         {
             var explainer = new FakeExplainer { Error = new LlmException("LLM returned HTTP 401: bad key") };
             using var cache = new TempCache();
             using var h = new Harness(new StudyDependencies(ConfiguredSettings(), Dictionary(), cache.Cache, explainer, ConfigPath));
 
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
+            Assert.Equal(0, explainer.Calls);
+            Assert.Equal(LlmStatus.NotFetched, h.State.Card!.Llm.Status);
+
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
 
             var card = h.State.Card!;
             Assert.Equal(1, explainer.Calls);
+            Assert.Equal(2, card.RevealDepth);
             Assert.Equal(LlmStatus.Error, card.Llm.Status);
             Assert.Equal("LLM returned HTTP 401: bad key", card.Llm.ErrorMessage);
             Assert.Equal("LLM error: LLM returned HTTP 401: bad key", StudyFormat.Llm(card.Llm, "Russian", ConfigPath));
             Assert.Equal("LLM error", StudyFormat.Status(card.Llm));
             Assert.DoesNotContain(h.Labels, l => l.StartsWith("LLM card shown", StringComparison.Ordinal));
 
-            var key = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes");
+            var key = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version);
             Assert.False(cache.Cache.TryGet(key, out _));
         }
 
@@ -416,13 +457,17 @@ namespace DiscoStudy.Core.Tests
             h.Store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
 
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
             var first = explainer.Pending!;
 
             explainer.Pending = new TaskCompletionSource<LlmExplanation>();
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "case"));
+            Assert.Equal(1, explainer.Calls);
+            Assert.Equal("case", h.State.Card!.Word);
+            Assert.Equal(LlmStatus.NotFetched, h.State.Card!.Llm.Status);
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
             var second = explainer.Pending!;
             Assert.Equal(2, explainer.Calls);
-            Assert.Equal("case", h.State.Card!.Word);
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
 
             first.SetResult(new LlmExplanation("старое", "old", "old"));
@@ -448,6 +493,7 @@ namespace DiscoStudy.Core.Tests
 
             h.Store.Dispatch(new StudyIntent.Open(Line, new[] { Option }));
             h.Store.Dispatch(new StudyIntent.WordTapped(Option, "case"));
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
 
             h.Store.Dispatch(StudyIntent.Close.Instance);
@@ -479,21 +525,25 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Reply_option_tap_uses_the_option_line_as_context()
+        public void Reply_option_tap_uses_the_option_line_as_context_and_marks_reply_option()
         {
             var explainer = new FakeExplainer();
             using var cache = new TempCache();
             using var h = new Harness(new StudyDependencies(ConfiguredSettings(), Dictionary(), cache.Cache, explainer, ConfigPath));
 
             h.Store.Dispatch(new StudyIntent.Open(Line, new[] { Option }));
-            h.Store.Dispatch(new StudyIntent.WordTapped(Option, "case"));
+            h.Store.Dispatch(new StudyIntent.WordTapped(Option, "case", replyOption: true));
+            Assert.Equal(0, explainer.Calls);
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
 
             Assert.Equal("You", explainer.LastSpeaker);
             Assert.Equal("Ask about the case.", explainer.LastLine);
             Assert.Equal("case", explainer.LastWord);
+            Assert.True(explainer.LastReplyOption);
 
             var card = h.State.Card!;
             Assert.Same(Option, card.Line);
+            Assert.True(card.IsReplyOption);
             Assert.Equal(2, card.Senses.Count);
             Assert.Equal(
                 "1. (noun) a legal proceeding  [syn: lawsuit, suit, cause]\n2. (noun) a portable container",
@@ -514,6 +564,7 @@ namespace DiscoStudy.Core.Tests
             using var h = new Harness(new StudyDependencies(settings, Dictionary(), cache.Cache, explainer, ConfigPath));
 
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
+            h.Store.Dispatch(StudyIntent.RevealNext.Instance);
 
             var key = ExplanationCache.BuildKey("Turkish", "test-model", "29:121", "Yes", "B1", StudyPrompts.Version);
             Assert.True(cache.Cache.TryGet(key, out var stored));

@@ -1,71 +1,119 @@
+using System.Text;
+
 namespace DiscoStudy.Core
 {
     /// <summary>
-    /// Prompts for the LLM lookup card. Nothing here is tied to one language: the target
-    /// language is inserted by name, so any language the chosen model understands works.
+    /// Prompts for the LLM lookup and sentence cards. Nothing here is tied to one language: the
+    /// target language is inserted by name, so any language the chosen model understands works.
+    /// The learner level drives a short level guide inside the prompt (see <see cref="LevelGuide"/>).
     /// </summary>
     public static class StudyPrompts
     {
         /// <summary>Bump when any prompt changes so cached answers from older prompts are not reused.</summary>
-        public const string Version = "3";
+        public const string Version = "4";
 
-        /// <summary>Trims a configured learner level and falls back to B1; shared by prompts and cache keys.</summary>
+        /// <summary>Fallback learner level when Study.LearnerLevel is empty.</summary>
+        public const string DefaultLearnerLevel = "B1";
+
+        /// <summary>Trims a configured learner level and falls back to the default; shared by prompts and cache keys.</summary>
         public static string NormalizeLevel(string? learnerLevel)
         {
-            return string.IsNullOrWhiteSpace(learnerLevel) ? "B1" : learnerLevel!.Trim();
+            return string.IsNullOrWhiteSpace(learnerLevel) ? DefaultLearnerLevel : learnerLevel!.Trim();
+        }
+
+        /// <summary>A2-B1 (and unknown levels): simple English, short sentences, no grammar terms.</summary>
+        public static bool IsSimpleLevel(string? learnerLevel)
+        {
+            var level = NormalizeLevel(learnerLevel).ToUpperInvariant();
+            return level != "B2" && level != "C1" && level != "C2";
+        }
+
+        /// <summary>The level rules that replace the old one-size-fits-all "simple English" wording.</summary>
+        public static string LevelGuide(string? learnerLevel)
+        {
+            return IsSimpleLevel(learnerLevel)
+                ? "Level guide: use only the top-2,000 most common English words; at most 15 words per sentence; no grammar terms (say 'the verb', not 'participle')."
+                : "Level guide: idiom and nuance are allowed; explain in plain words; grammar may name structures (inversion, ellipsis, participle clause) when useful.";
         }
 
         public static string System(string targetLanguage, string learnerLevel = "B1")
         {
             var level = NormalizeLevel(learnerLevel);
             return
-                "You are an English vocabulary tutor inside the video game Disco Elysium. " +
-                "The player reads the game in English and wants to learn it. " +
-                "The player's explanation language is " + targetLanguage + ". The learner's English level is " + level + ". " +
-                "For one word or phrase from a dialogue line, reply with ONLY a JSON object with exactly these keys:\n" +
+                "You are an English tutor for a learner whose explanation language is " + targetLanguage +
+                " and whose CEFR level is " + level + ", playing Disco Elysium (literary C1-C2 English). " +
+                "Explain only the given line and word or phrase. The line is an NPC line or a reply option the player is considering. " +
+                "Never mention plot or anything outside the line. Never invent a meaning for a name. " +
+                LevelGuide(level) + " " +
+                "Reply with ONLY a JSON object with exactly these keys:\n" +
                 "{\n" +
-                "  \"word_meaning\": \"1-2 short sentences (max 25 words) in " + targetLanguage + ": what the word or phrase means in this line, its base form and nuance\",\n" +
-                "  \"rephrase\": \"the whole line rewritten in one short sentence of clear English at " + level + " level, keeping the word or a simple form of it\",\n" +
-                "  \"translation\": \"the whole line translated naturally into " + targetLanguage + " in one short sentence\"\n" +
+                "  \"is_name\": false,\n" +
+                "  \"word_meaning\": \"in " + targetLanguage + ", <= 2 short sentences (max 25 words): what the word or phrase means IN THIS LINE first, then its base form; no grammar terms\",\n" +
+                "  \"rephrase\": \"the whole line in " + level + " English, same meaning, keeping the word or a simple form of it so its meaning is clear\",\n" +
+                "  \"translation\": \"natural " + targetLanguage + " translation of the line\"\n" +
                 "}\n" +
-                "Keep it short and concrete: the answer must fit on a small game overlay card. No markdown, no commentary, JSON only.";
+                "Proper name or made-up word: \"is_name\": true and a short note in word_meaning. No markdown, no commentary, JSON only.";
         }
 
         public static string SystemSentence(string targetLanguage, string learnerLevel)
         {
             var level = NormalizeLevel(learnerLevel);
+            var grammar = IsSimpleLevel(level)
+                ? "everyday words, no grammar terms; may be empty"
+                : "may name structures (inversion, ellipsis, participle clause); may be empty";
             return
-                "You are an English language teacher helping a learner who is playing the video game Disco Elysium in English. " +
-                "The player's explanation language is " + targetLanguage + ". The learner's English level is " + level + ". " +
-                "For one sentence from the game, reply with ONLY a JSON object with exactly these keys:\n" +
+                "You are an English teacher for a " + level + " learner reading Disco Elysium (C1-C2). " +
+                "Explanation language: " + targetLanguage + ". " +
+                LevelGuide(level) + " " +
+                "Explain only the sentence below. The context is for understanding only - do not explain it. " +
+                "Do not reveal or guess plot or outcomes. " +
+                "Reply with ONLY a JSON object with exactly these keys:\n" +
                 "{\n" +
-                "  \"gist\": \"1-2 short sentences (max 30 words) in plain English at " + level + " level: what the speaker means\",\n" +
-                "  \"clauses\": [\"2-4 short verbatim chunks of the sentence (max 10 words each), followed by - and its short plain-English meaning\"],\n" +
-                "  \"tone\": \"the tone or register in a few words in " + targetLanguage + "\",\n" +
-                "  \"grammar\": \"one grammar point worth noticing, one short sentence in " + targetLanguage + "\",\n" +
-                "  \"notice\": \"one short line in " + targetLanguage + " about what to notice here\",\n" +
-                "  \"translation\": \"the sentence translated naturally into " + targetLanguage + " (max 2 sentences)\"\n" +
+                "  \"gist\": \"1-2 English sentences at " + level + ": what the speaker means\",\n" +
+                "  \"chunks\": [{\"text\": \"verbatim words from the sentence\", \"plain\": \"what this part means, simple " + level + " English\"}],\n" +
+                "  \"grammar\": \"one point in " + targetLanguage + ", " + grammar + "\",\n" +
+                "  \"notice\": \"one line in " + targetLanguage + ": what to notice; name a reusable everyday phrase if there is one\",\n" +
+                "  \"tone\": \"one line in " + targetLanguage + "\",\n" +
+                "  \"translation\": \"natural " + targetLanguage + " translation\"\n" +
                 "}\n" +
-                "Keep every field short and concrete: the answer must fit on a small game overlay card. No markdown, no commentary, JSON only.";
+                "2-4 chunks. \"text\" must be copied exactly from the sentence; never add words that are not in it. No markdown, no commentary, JSON only.";
         }
 
-        public static string UserSentence(string targetLanguage, string learnerLevel, string speaker, string sentence)
+        public static string UserSentence(
+            string targetLanguage,
+            string learnerLevel,
+            string speaker,
+            string sentence,
+            string context = "",
+            bool replyOption = false)
         {
-            return
-                "Target language: " + targetLanguage + "\n" +
-                "Learner level: " + NormalizeLevel(learnerLevel) + "\n" +
-                "Speaker: " + (string.IsNullOrEmpty(speaker) ? "(unknown)" : speaker) + "\n" +
-                "Sentence: " + sentence;
+            var builder = new StringBuilder();
+            builder.Append("Target language: ").Append(targetLanguage).Append('\n');
+            builder.Append("Learner level: ").Append(NormalizeLevel(learnerLevel)).Append('\n');
+            builder.Append("Speaker: ").Append(string.IsNullOrEmpty(speaker) ? "(unknown)" : speaker).Append('\n');
+            if (!string.IsNullOrWhiteSpace(context))
+            {
+                builder.Append("Context (do not explain): ").Append(context!.Trim()).Append('\n');
+            }
+
+            if (replyOption)
+            {
+                builder.Append("Note: one of the player's reply options, not yet chosen; do not judge it, do not say what it leads to.\n");
+            }
+
+            builder.Append("Sentence: ").Append(sentence);
+            return builder.ToString();
         }
 
-        public static string User(string targetLanguage, string learnerLevel, string speaker, string line, string word)
+        public static string User(string targetLanguage, string learnerLevel, string speaker, string line, string word, bool replyOption = false)
         {
-            return
-                "Target language: " + targetLanguage + "\n" +
-                "Learner level: " + NormalizeLevel(learnerLevel) + "\n" +
-                "Speaker: " + (string.IsNullOrEmpty(speaker) ? "(unknown)" : speaker) + "\n" +
-                "Line: " + line + "\n" +
-                "Word or phrase to explain: " + word;
+            var builder = new StringBuilder();
+            builder.Append("Target language: ").Append(targetLanguage).Append('\n');
+            builder.Append("Learner level: ").Append(NormalizeLevel(learnerLevel)).Append('\n');
+            builder.Append("Speaker: ").Append(string.IsNullOrEmpty(speaker) ? "(unknown)" : speaker).Append('\n');
+            builder.Append(replyOption ? "Line (a reply option the player is considering): " : "Line: ").Append(line).Append('\n');
+            builder.Append("Word or phrase to explain: ").Append(word);
+            return builder.ToString();
         }
     }
 }

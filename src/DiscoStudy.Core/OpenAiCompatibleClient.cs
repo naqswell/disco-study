@@ -60,11 +60,11 @@ namespace DiscoStudy.Core
             }
         }
 
-        public async Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+        public async Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
         {
             var content = await CompleteAsync(
                 StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel),
-                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word),
+                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word, replyOption),
                 400,
                 cancellationToken).ConfigureAwait(false);
             var explanation = LlmExplanation.FromModelContent(content);
@@ -76,14 +76,14 @@ namespace DiscoStudy.Core
             return explanation;
         }
 
-        public async Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+        public async Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
         {
             var content = await CompleteAsync(
                 StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel),
-                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence),
+                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence, context, replyOption),
                 560,
                 cancellationToken).ConfigureAwait(false);
-            var explanation = SentenceExplanation.FromModelContent(content);
+            var explanation = SentenceExplanation.FromModelContent(content, sentence);
             if (explanation.IsEmpty)
             {
                 throw new LlmException("LLM returned an empty answer.");

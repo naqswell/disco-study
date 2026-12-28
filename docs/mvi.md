@@ -10,7 +10,7 @@ The study panel is built on a small MVI (Model-View-Intent) layer modelled on
 |---|---|---|
 | `Store<Intent, State, Label>` | `Store<TState, TIntent, TAction, TLabel>` / `IStore<TState, TIntent, TLabel>`; `StudyStore` is the study-specific store | `Mvi/Store.cs`, `StudyStore.cs` |
 | `State` | `StudyState` (immutable: open flag, line, reply options, card, lookup generation) | `StudyState.cs` |
-| `Intent` | `StudyIntent.Open`, `Close`, `WordTapped`, `SentenceRequested`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`, `FollowLatest` (with `CaptureChanged`) | `StudyStore.cs` |
+| `Intent` | `StudyIntent.Open`, `Close`, `WordTapped`, `SentenceRequested`, `RevealNext`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`, `FollowLatest` (with `CaptureChanged`) | `StudyStore.cs` |
 | `Reducer` | pure `StudyReducer.Reduce(state, action)`; generic `Reducer<TState, TAction>` delegate | `StudyReducer.cs`, `Mvi/Store.cs` |
 | `Executor` / `ActionExecutor` (`executeIntent`, `executeAction`, `dispatch`, `forward`, `publish`) | `executeIntent` / `executeAction` callbacks passed to `Store`; they talk back through `IStoreContext` (`State`, `Send(action)`, `Publish(label)`) | `Mvi/Store.cs`, `StudyStore.cs` |
 | `Msg` (Executor → Reducer) and `Action` (forwarded back to Executor) | merged into one `TAction` (`StudyAction`): `context.Send(action)` runs the optional `executeAction` callback and then the reducer, so an action can both trigger follow-up work and change state | `Mvi/Store.cs` |

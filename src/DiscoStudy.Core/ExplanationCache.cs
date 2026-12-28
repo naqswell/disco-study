@@ -62,7 +62,8 @@ namespace DiscoStudy.Core
                 explanation = new LlmExplanation(
                     Read(root, "meaningHere"),
                     Read(root, "rephrase"),
-                    Read(root, "translation"));
+                    Read(root, "translation"),
+                    ReadBool(root, "isName", "is_name"));
                 return !explanation.IsEmpty;
             }
             catch (Exception e) when (e is IOException || e is JsonException || e is UnauthorizedAccessException)
@@ -80,6 +81,7 @@ namespace DiscoStudy.Core
                     meaningHere = explanation.MeaningHere,
                     rephrase = explanation.Rephrase,
                     translation = explanation.Translation,
+                    isName = explanation.IsName,
                 });
                 var path = PathFor(key);
                 var temp = path + "." + Guid.NewGuid().ToString("N") + ".tmp";
@@ -121,6 +123,28 @@ namespace DiscoStudy.Core
             return root.TryGetProperty(name, out var value) && value.ValueKind == JsonValueKind.String
                 ? value.GetString() ?? string.Empty
                 : string.Empty;
+        }
+
+        private static bool ReadBool(JsonElement root, params string[] names)
+        {
+            foreach (var name in names)
+            {
+                if (root.TryGetProperty(name, out var value))
+                {
+                    if (value.ValueKind == JsonValueKind.True)
+                    {
+                        return true;
+                    }
+
+                    if (value.ValueKind == JsonValueKind.String &&
+                        string.Equals(value.GetString(), "true", StringComparison.OrdinalIgnoreCase))
+                    {
+                        return true;
+                    }
+                }
+            }
+
+            return false;
         }
     }
 }

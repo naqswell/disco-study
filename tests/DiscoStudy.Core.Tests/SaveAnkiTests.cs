@@ -320,15 +320,15 @@ namespace DiscoStudy.Core.Tests
 
             public TaskCompletionSource<LlmExplanation>? Pending { get; set; }
 
-            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
             {
                 Calls++;
                 return Pending != null ? Pending.Task : Task.FromResult(Answer);
             }
 
-            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
             {
-                return Task.FromResult(new SentenceExplanation("gist", Array.Empty<string>(), string.Empty, string.Empty, string.Empty, string.Empty));
+                return Task.FromResult(new SentenceExplanation("gist", Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty));
             }
         }
 
@@ -460,7 +460,11 @@ namespace DiscoStudy.Core.Tests
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+            Assert.Equal(0, explainer.Calls); // rung 1: no AI call on tap
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 2: first call
             await WaitUntilAsync(() => store.State.Card?.Llm.Status == LlmStatus.Success);
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 3: meaning in Russian
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 4: translation
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
             var row = ws.Words.Words.Single();
@@ -571,6 +575,8 @@ namespace DiscoStudy.Core.Tests
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+            Assert.Equal(LlmStatus.NotFetched, store.State.Card!.Llm.Status);
+            store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(LlmStatus.Loading, store.State.Card!.Llm.Status);
 
             store.Dispatch(StudyIntent.SaveCard.Instance);
@@ -586,11 +592,44 @@ namespace DiscoStudy.Core.Tests
             explainer.Pending.SetResult(new LlmExplanation("нищета", "This place is very poor.", "Здесь царит нищета."));
             await WaitUntilAsync(() => store.State.Card?.Llm.Status == LlmStatus.Success);
 
+            // At rung 2 only the rephrase is revealed, so only the rephrase reaches the row:
+            // the meaning and translation stay hidden until rungs 3 and 4 are revealed.
             var filled = ws.Words.Words.Single();
-            Assert.Equal("нищета", filled.Meaning);
             Assert.Equal("This place is very poor.", filled.Rephrase);
-            Assert.Equal("Здесь царит нищета.", filled.Translation);
-            Assert.Contains(labels, l => l.Contains("updated with the AI answer"));
+            Assert.Equal(string.Empty, filled.Meaning);
+            Assert.Equal(string.Empty, filled.Translation);
+            Assert.Contains(labels, l => l.Contains("updated with the revealed answers"));
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 3: meaning
+            Assert.Equal("нищета", ws.Words.Words.Single().Meaning);
+            Assert.Equal(string.Empty, ws.Words.Words.Single().Translation);
+
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 4: translation
+            var finalRow = ws.Words.Words.Single();
+            Assert.Equal("нищета", finalRow.Meaning);
+            Assert.Equal("This place is very poor.", finalRow.Rephrase);
+            Assert.Equal("Здесь царит нищета.", finalRow.Translation);
+        }
+
+        [Fact]
+        public async Task An_already_saved_word_revealed_only_to_rung_2_never_gets_the_hidden_meaning_or_translation()
+        {
+            using var ws = new Workspace();
+            ws.Words.Save(new SavedWordRequest { Word = "squalor", EntryKey = "12:34", Line = Line.Text, Gloss = "(noun) a state of extreme poverty" });
+            var explainer = new FakeExplainer();
+            var cache = new ExplanationCache(Path.Combine(ws.DirectoryPath, "cache"));
+            using var store = new StudyStore(new StudyDependencies(ConfiguredSettings(), Dictionary(), cache, explainer, "cfg", null, null, ws.Words));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+            Assert.True(store.State.Card!.Saved);
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 2 only
+
+            Assert.Equal(LlmStatus.Success, store.State.Card!.Llm.Status);
+            var row = ws.Words.Words.Single();
+            Assert.Equal("This place is very poor.", row.Rephrase);
+            Assert.Equal(string.Empty, row.Meaning);
+            Assert.Equal(string.Empty, row.Translation);
         }
 
         [Fact]

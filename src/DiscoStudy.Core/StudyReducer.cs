@@ -20,10 +20,13 @@ namespace DiscoStudy.Core
                         follow: true,
                         cardHeld: false,
                         unseen: 0,
-                        cardAnchorSeq: null);
+                        cardAnchorSeq: null,
+                        notice: string.Empty,
+                        translationStreak: state.TranslationStreak);
 
                 case StudyAction.PanelClosed _:
                     // Hiding closes the card and invalidates lookups in flight; the transcript stays.
+                    // The translations-in-a-row streak survives a close (e.g. opening the pause menu).
                     return state.With(
                         false,
                         state.Line,
@@ -34,7 +37,9 @@ namespace DiscoStudy.Core
                         follow: true,
                         cardHeld: false,
                         unseen: 0,
-                        cardAnchorSeq: null);
+                        cardAnchorSeq: null,
+                        notice: string.Empty,
+                        translationStreak: state.TranslationStreak);
 
                 case StudyAction.CaptureChanged changed:
                     if (!state.IsOpen)
@@ -68,7 +73,8 @@ namespace DiscoStudy.Core
                         state.Follow,
                         state.CardHeld,
                         unseen,
-                        state.CardAnchorSeq);
+                        state.CardAnchorSeq,
+                        notice: lineChanged ? string.Empty : null);
 
                 case StudyAction.BrowseStarted _:
                     if (!state.IsOpen || (!state.Follow && !state.CardHeld))
@@ -108,19 +114,69 @@ namespace DiscoStudy.Core
                         state.CardAnchorSeq);
 
                 case StudyAction.CardShown shown:
-                    return shown.LookupId > state.LookupId
-                        ? state.With(
+                    if (shown.LookupId <= state.LookupId)
+                    {
+                        return state;
+                    }
+
+                    // A card that is replaced or dismissed without reaching the translation breaks
+                    // the "translations in a row" streak.
+                    var shownStreak = state.Card != null && !state.Card.TranslationRevealed ? 0 : state.TranslationStreak;
+                    return state.With(
+                        state.IsOpen,
+                        state.Line,
+                        state.Options,
+                        shown.Card,
+                        shown.LookupId,
+                        state.Transcript,
+                        follow: false,
+                        cardHeld: state.Follow,
+                        state.Unseen,
+                        shown.AnchorSeq,
+                        notice: string.Empty,
+                        translationStreak: shownStreak);
+
+                case StudyAction.CardRevealed revealed:
+                    if (revealed.LookupId != state.LookupId || state.Card == null)
+                    {
+                        return state;
+                    }
+
+                    var revealedStreak = state.TranslationStreak;
+                    if (!state.Card.TranslationRevealed && revealed.Card.TranslationRevealed)
+                    {
+                        revealedStreak++;
+                    }
+
+                    return state.With(
+                        state.IsOpen,
+                        state.Line,
+                        state.Options,
+                        revealed.Card,
+                        state.LookupId,
+                        state.Transcript,
+                        state.Follow,
+                        state.CardHeld,
+                        state.Unseen,
+                        state.CardAnchorSeq,
+                        notice: string.Empty,
+                        translationStreak: revealedStreak);
+
+                case StudyAction.NoticeShown notice:
+                    return notice.Text.Length == 0
+                        ? state
+                        : state.With(
                             state.IsOpen,
                             state.Line,
                             state.Options,
-                            shown.Card,
-                            shown.LookupId,
+                            state.Card,
+                            state.LookupId,
                             state.Transcript,
-                            follow: false,
-                            cardHeld: state.Follow,
+                            state.Follow,
+                            state.CardHeld,
                             state.Unseen,
-                            shown.AnchorSeq ?? state.CardAnchorSeq)
-                        : state;
+                            state.CardAnchorSeq,
+                            notice: notice.Text);
 
                 case StudyAction.LlmUpdated updated:
                     return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Word
@@ -153,19 +209,37 @@ namespace DiscoStudy.Core
                         : state;
 
                 case StudyAction.TranslationUpdated updated:
-                    return updated.LookupId == state.LookupId && state.Card != null
-                        ? state.With(
-                            state.IsOpen,
-                            state.Line,
-                            state.Options,
-                            state.Card.WithTranslation(updated.Status, updated.Translation, updated.Error),
-                            state.LookupId,
-                            state.Transcript,
-                            state.Follow,
-                            state.CardHeld,
-                            state.Unseen,
-                            state.CardAnchorSeq)
-                        : state;
+                    if (updated.LookupId != state.LookupId || state.Card == null)
+                    {
+                        return state;
+                    }
+
+                    // A successful keyless translation is the translation step of the card, so it
+                    // also reveals the final depth and counts toward the translation streak.
+                    var translatedCard = state.Card.WithTranslation(updated.Status, updated.Translation, updated.Error);
+                    if (updated.Status == LlmStatus.Success)
+                    {
+                        translatedCard = translatedCard.WithReveal(translatedCard.FinalDepth);
+                    }
+
+                    var translationStreak = state.TranslationStreak;
+                    if (!state.Card.TranslationRevealed && translatedCard.TranslationRevealed)
+                    {
+                        translationStreak++;
+                    }
+
+                    return state.With(
+                        state.IsOpen,
+                        state.Line,
+                        state.Options,
+                        translatedCard,
+                        state.LookupId,
+                        state.Transcript,
+                        state.Follow,
+                        state.CardHeld,
+                        state.Unseen,
+                        state.CardAnchorSeq,
+                        translationStreak: translationStreak);
 
                 case StudyAction.HintShown hint:
                     return hint.LookupId == state.LookupId && state.Card != null
@@ -204,7 +278,9 @@ namespace DiscoStudy.Core
                     }
 
                     // Dismissing a card that was holding the view resumes following the newest line.
+                    // A card dismissed before its translation breaks the translations-in-a-row streak.
                     var resumeFollow = state.CardHeld;
+                    var dismissedStreak = state.Card.TranslationRevealed ? state.TranslationStreak : 0;
                     return state.With(
                         state.IsOpen,
                         state.Line,
@@ -215,7 +291,9 @@ namespace DiscoStudy.Core
                         follow: resumeFollow || state.Follow,
                         cardHeld: false,
                         unseen: resumeFollow ? 0 : state.Unseen,
-                        cardAnchorSeq: null);
+                        cardAnchorSeq: null,
+                        notice: string.Empty,
+                        translationStreak: dismissedStreak);
 
                 default:
                     return state;

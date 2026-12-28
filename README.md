@@ -4,21 +4,32 @@ An English-learning layer for **Disco Elysium: The Final Cut** on Windows and ma
 You bring your own copy of the game; the tool adds an in-game study panel with
 word definitions, plain-English rephrasing and translation into your language.
 
-> Status: study-panel MVP working on macOS. The panel is docked on the left and
+> Status: study-panel working on macOS. The panel is docked on the left and
 > follows the dialogue live (new spoken lines and reply options update in place);
 > `H` hides/shows it. The current line and your own reply options are both
-> tappable, WordNet definitions work; the LLM card (meaning in context, rephrase,
-> translation) is wired and unit-tested, and needs an API key to go live.
-> Words and phrases can be saved explicitly (card `Save` chip or `Ctrl/Cmd+S`)
-> into a local list and exported to an Anki sentence-cloze deck with
-> `tools/anki/export_anki.py`. Windows has not been tested yet.
+> tappable. Cards are attempt-first: a tap shows WordNet senses only (no paid
+> call); `Show me more`, `Meaning in <language>` and `Translate to <language>`
+> reveal the AI rephrase → meaning in your language → translation one click at a
+> time (one LLM call, needs an API key to go live). Each reply option's number
+> chip (`1.`, …) opens that reply's sentence card, which reveals the teacher
+> breakdown step by step; tiny lines like "Yes?" get no card and no call. Words and phrases can be saved
+> explicitly (card `Save` chip or `Ctrl/Cmd+S`) into a local list and exported to
+> an Anki sentence-cloze deck with `tools/anki/export_anki.py`. Windows has not
+> been tested yet.
 
 ## What it does (target)
 
 - **Study panel** — a hotkey pauses the dialogue and shows the current line as
   tappable words, drawn inside the game by the plugin.
-- **Word card** — definition and synonyms (WordNet), meaning in this sentence,
-  a plain-English rephrase, and a translation into your language.
+- **Word card** — attempt-first and gated: WordNet definition and synonyms first;
+  then on request a plain-English rephrase, the meaning in your language, and
+  last the translation (each one click; the first reveal is the only AI call).
+  Names and made-up words are skipped with no call.
+- **Sentence card** — click a reply option's number chip (`1.`, …) or the footer
+  `✦ Explain sentence` button (for the newest line): attempt first, then gist +
+  verbatim chunks, what to notice, and the translation last. Too-short lines
+  and short skill-voice lines are refused with a notice; the third translation
+  in a row shows one line of advice.
 - **Your language** — the explanation language defaults to the game's own
   secondary language and can be changed; offline dictionary packs come from
   Wiktionary extracts (any language), with an LLM fallback for the rest.

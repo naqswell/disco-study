@@ -40,6 +40,9 @@ namespace DiscoStudy.Core
 
     public enum LlmStatus
     {
+        /// <summary>Not asked yet: the card opens before any AI call; the first call happens on reveal.</summary>
+        NotFetched,
+
         Loading,
         Success,
         Cached,
@@ -48,7 +51,7 @@ namespace DiscoStudy.Core
         Error,
     }
 
-    /// <summary>The LLM part of the card: loading, an answer, or why there is none.</summary>
+    /// <summary>The LLM part of the card: not asked yet, loading, an answer, or why there is none.</summary>
     public sealed class LlmCard
     {
         private LlmCard(LlmStatus status, LlmExplanation? explanation, string errorMessage)
@@ -65,6 +68,8 @@ namespace DiscoStudy.Core
 
         public string ErrorMessage { get; }
 
+        public static LlmCard NotFetched() => new LlmCard(LlmStatus.NotFetched, null, string.Empty);
+
         public static LlmCard Loading() => new LlmCard(LlmStatus.Loading, null, string.Empty);
 
         public static LlmCard Success(LlmExplanation explanation) =>
@@ -78,6 +83,9 @@ namespace DiscoStudy.Core
         public static LlmCard NotInitialised() => new LlmCard(LlmStatus.NotInitialised, null, string.Empty);
 
         public static LlmCard Error(string message) => new LlmCard(LlmStatus.Error, null, message ?? string.Empty);
+
+        /// <summary>True when an answer (fresh or cached) is attached to the card, whether or not it is revealed yet.</summary>
+        public bool HasAnswer => (Status == LlmStatus.Success || Status == LlmStatus.Cached) && Explanation != null;
     }
 
     public enum StudyCardScope
@@ -87,7 +95,7 @@ namespace DiscoStudy.Core
     }
 
     /// <summary>
-    /// The lookup card: either a word/phrase lookup (WordNet senses plus the LLM answer state)
+    /// The lookup card: either a word/phrase lookup (WordNet senses plus the gated AI ladder)
     /// or a sentence card (the teacher-like breakdown of one sentence from the log).
     /// </summary>
     public sealed class StudyCard
@@ -112,7 +120,11 @@ namespace DiscoStudy.Core
             string translationError,
             string actionHint,
             bool saved,
-            string saveNote)
+            string saveNote,
+            int revealDepth,
+            bool replyOption,
+            bool nameSkip,
+            string sentenceContext)
         {
             Scope = scope;
             Line = line ?? throw new ArgumentNullException(nameof(line));
@@ -134,6 +146,10 @@ namespace DiscoStudy.Core
             ActionHint = actionHint ?? string.Empty;
             Saved = saved;
             SaveNote = saveNote ?? string.Empty;
+            RevealDepth = revealDepth;
+            IsReplyOption = replyOption;
+            NameSkip = nameSkip;
+            SentenceContext = sentenceContext ?? string.Empty;
         }
 
         public StudyCard(
@@ -144,8 +160,11 @@ namespace DiscoStudy.Core
             WordNetStatus wordNetStatus,
             IReadOnlyList<WordNetSense> senses,
             LlmCard llm,
-            bool saved = false)
-            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty, saved, string.Empty)
+            bool saved = false,
+            int revealDepth = 1,
+            bool replyOption = false,
+            bool nameSkip = false)
+            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty, saved, string.Empty, revealDepth, replyOption, nameSkip, string.Empty)
         {
         }
 
@@ -197,6 +216,29 @@ namespace DiscoStudy.Core
         /// <summary>Short line shown after a save attempt (tray, duplicate, session limit).</summary>
         public string SaveNote { get; }
 
+        /// <summary>
+        /// How far the reader has revealed the card. Word cards: 1 = WordNet senses only (after a
+        /// tap), 2 = + plain-English rephrase, 3 = + meaning in the target language, 4 = + translation.
+        /// Sentence cards: 0 = attempt only, 1 = + gist + chunks, 2 = + what to notice, 3 = + translation.
+        /// </summary>
+        public int RevealDepth { get; }
+
+        /// <summary>True when the line is one of the player's reply options (not yet chosen).</summary>
+        public bool IsReplyOption { get; }
+
+        /// <summary>True for a capitalised single word with no WordNet entry: "Name or made-up word — skip", no AI call.</summary>
+        public bool NameSkip { get; }
+
+        /// <summary>The sentence right before this one in the same entry (passed to the LLM as Context, never explained).</summary>
+        public string SentenceContext { get; }
+
+        /// <summary>True once the translation of this card is on screen.</summary>
+        public bool TranslationRevealed =>
+            Scope == StudyCardScope.Word ? RevealDepth >= 4 : RevealDepth >= 3;
+
+        /// <summary>The depth at which the translation step is revealed for this scope.</summary>
+        public int FinalDepth => Scope == StudyCardScope.Word ? 4 : 3;
+
         public static StudyCard CreateSentence(
             DialogueLine line,
             string sentence,
@@ -204,7 +246,10 @@ namespace DiscoStudy.Core
             int count,
             LlmStatus status,
             SentenceExplanation? info = null,
-            string errorMessage = "")
+            string errorMessage = "",
+            int revealDepth = 0,
+            bool replyOption = false,
+            string context = "")
         {
             return new StudyCard(
                 StudyCardScope.Sentence,
@@ -226,24 +271,32 @@ namespace DiscoStudy.Core
                 string.Empty,
                 string.Empty,
                 false,
-                string.Empty);
+                string.Empty,
+                revealDepth,
+                replyOption,
+                false,
+                context);
         }
 
         public StudyCard WithLlm(LlmCard llm) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext);
 
         public StudyCard WithSentence(LlmStatus status, SentenceExplanation? info, string errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext);
 
         public StudyCard WithTranslation(LlmStatus status, string? translation, string? errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint, Saved, SaveNote);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext);
 
         public StudyCard WithHint(string? hint) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty, Saved, SaveNote);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext);
 
         /// <summary>After a save attempt: keeps the saved flag once set and replaces the save note.</summary>
         public StudyCard WithSave(bool saved, string? note) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved || saved, note ?? string.Empty);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved || saved, note ?? string.Empty, RevealDepth, IsReplyOption, NameSkip, SentenceContext);
+
+        /// <summary>Moves the reveal depth (clamped to 0..<see cref="FinalDepth"/>); everything else is kept.</summary>
+        public StudyCard WithReveal(int depth) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, Math.Max(0, Math.Min(FinalDepth, depth)), IsReplyOption, NameSkip, SentenceContext);
     }
 
     /// <summary>Everything the study panel renders. Immutable: each action produces a new state.</summary>
@@ -259,7 +312,9 @@ namespace DiscoStudy.Core
             bool follow = true,
             bool cardHeld = false,
             int unseen = 0,
-            int? cardAnchorSeq = null)
+            int? cardAnchorSeq = null,
+            string? notice = null,
+            int translationStreak = 0)
         {
             IsOpen = isOpen;
             Line = line;
@@ -271,6 +326,8 @@ namespace DiscoStudy.Core
             CardHeld = cardHeld;
             Unseen = unseen;
             CardAnchorSeq = cardAnchorSeq;
+            Notice = notice ?? string.Empty;
+            TranslationStreak = translationStreak;
         }
 
         public static StudyState Initial { get; } =
@@ -284,7 +341,7 @@ namespace DiscoStudy.Core
         /// <summary>The player's current reply options, each treated as a line.</summary>
         public IReadOnlyList<DialogueLine> Options { get; }
 
-        /// <summary>The open word card, or null when the card is cleared.</summary>
+        /// <summary>The open word / sentence card, or null when the card is cleared.</summary>
         public StudyCard? Card { get; }
 
         /// <summary>
@@ -315,6 +372,15 @@ namespace DiscoStudy.Core
         /// <summary>True when the card's line is not the newest spoken line.</summary>
         public bool CardFromEarlierLine => Card != null && !StudyReducer.SameLine(Line, Card.Line);
 
+        /// <summary>Short footer message, e.g. "Too short — tap a word" when a sentence card was refused.</summary>
+        public string Notice { get; }
+
+        /// <summary>How many cards in a row reached the translation; 3+ shows one line of advice.</summary>
+        public int TranslationStreak { get; }
+
+        /// <summary>True when the third (or later) consecutive translation just got revealed.</summary>
+        public bool ShowTranslationAdvice => TranslationStreak >= 3 && Card != null && Card.TranslationRevealed;
+
         public StudyState With(
             bool isOpen,
             DialogueLine? line,
@@ -325,7 +391,9 @@ namespace DiscoStudy.Core
             bool follow = true,
             bool cardHeld = false,
             int unseen = 0,
-            int? cardAnchorSeq = null) =>
-            new StudyState(isOpen, line, options, card, lookupId, transcript, follow, cardHeld, unseen, cardAnchorSeq);
+            int? cardAnchorSeq = null,
+            string? notice = null,
+            int? translationStreak = null) =>
+            new StudyState(isOpen, line, options, card, lookupId, transcript, follow, cardHeld, unseen, cardAnchorSeq, notice ?? Notice, translationStreak ?? TranslationStreak);
     }
 }

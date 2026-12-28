@@ -139,7 +139,7 @@ namespace DiscoStudy.Core.Tests
         [Fact]
         public void Tone_only_sentence_answer_is_not_empty()
         {
-            var explanation = new SentenceExplanation(string.Empty, Array.Empty<string>(), "sarcastic", string.Empty, string.Empty, string.Empty);
+            var explanation = new SentenceExplanation(string.Empty, Array.Empty<SentenceChunk>(), "sarcastic", string.Empty, string.Empty, string.Empty);
 
             Assert.False(explanation.IsEmpty);
         }

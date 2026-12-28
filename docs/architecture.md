@@ -47,11 +47,14 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   See [docs/mvi.md](mvi.md).
 - `StudyStore` (`StudyStore.cs`, `StudyReducer.cs`, `StudyState.cs`, `StudyFormat.cs`) — the
   study panel model and business logic: intents (`Open`, `Close`, `WordTapped`, `SentenceRequested`,
-  `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`,
-  `FollowLatest`), actions, pure reducer, immutable `StudyState` (open flag, line, reply options,
-  card, lookup generation, transcript scroll flags), WordNet/LLM/cache orchestration, and log
-  labels. `IExplainer` is the thin seam over `OpenAiCompatibleClient`; `StudyDependencies` carries
-  the dictionary, settings, cache, explainer, translator, config path, `WordStore` and
+  `RevealNext`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`,
+  `BrowseStarted`, `FollowLatest`), actions (`CardShown`, `CardRevealed`, `CardSaved`,
+  `LlmUpdated`, `SentenceUpdated`, `TranslationUpdated`, `HintShown`, `NoticeShown`, …), pure
+  reducer, immutable `StudyState` (open flag, line, reply options, card, lookup generation,
+  transcript scroll flags, footer notice, translation streak), WordNet/LLM/cache orchestration,
+  and log labels. `SentenceEligibility` is the pure filter for sentence-card requests.
+  `IExplainer` is the thin seam over `OpenAiCompatibleClient`; `StudyDependencies` carries the
+  dictionary, settings, cache, explainer, translator, config path, `WordStore` and
   `CloseAfterSave` from the plugin.
 - `WordStore` + `AnkiExporter` — saved-word list (explicit Save only) and sentence-cloze note
   building. See "Save + Anki export" below.
@@ -143,16 +146,23 @@ game shows dialogue line
   (dictionary, settings, cache, `OpenAiCompatibleClient` as `IExplainer`, config path).
 - **Mouse first, hotkeys are shortcuts only.** Every function has a visible clickable control:
   panel toggle = HUD book button; word card = click a word; phrase card = drag across words;
-  sentence card = the footer `✦ Sentence card` button (opens the sentence card for the focused
-  card's line / newest line, label becomes `✦ Next sentence 2/3 ›` while a multi-sentence card is
-  open); cycle sentences = the card's `next › 1 / 2` chip (also the footer button); translation =
-  the `Translate to <language>` chip; save a word/phrase card = the card's `Save` chip (gold,
-  top-right of the AI header row; becomes a muted `✓ Saved` once in the word list); scroll =
-  wheel anywhere over the panel + the scrollbar; jump to latest = the pill; close the card = the
-  card's `×` button (top-right) or click the active word again; close the panel = HUD button.
-  Hotkeys `H`, `Backspace`, `S`, `T`, `Ctrl/Cmd+S` (save an open word/phrase card; with any
-  other card or none it does nothing and never falls through to `S`), arrows/PgUp/PgDn/Home/End
-  mirror the same actions; Esc, digits, `Q`, `O`, `L` are never intercepted.
+  sentence card = the gold reply-number chip next to each reply option (`1.`, `2.`, …; reply-first:
+  two clicks from the screen to that option's card, and it lives in the marker column so it adds
+  no rows) and the footer `✦ Explain sentence` button
+  for the focused card's line / newest line (label becomes `✦ Next sentence 2/3 ›` while a
+  multi-sentence card is open); cycle sentences = the card's `next › 1 / 2` chip (also the footer
+  button); reveal steps = the card's gold primary chip (`✦ Show me more →` → `Meaning in
+  <language> ›` → `Translate to <language>` on word/phrase cards; `Show meaning →` → `What to
+  notice ›` → `Translate to <language>` on sentence cards); translation = that last chip, or
+  the keyless `Translate to <language>` chip when AI is unavailable; save a word/phrase card =
+  the card's `Save` chip (gold, right of the AI header row; becomes a muted `✓ Saved` once in
+  the word list); scroll = wheel anywhere over the panel + the scrollbar; jump to latest = the
+  pill; close the card = the card's `×` button (top-right) or click the active word again; close
+  the panel = HUD button.
+  Hotkeys `H`, `Backspace`, `S` (sentence card), `E` (next reveal step), `T` (translation
+  step), `Ctrl/Cmd+S` (save an open word/phrase card; with any other card or none it does
+  nothing and never falls through to `S`), arrows/PgUp/PgDn/Home/End mirror the same actions;
+  Esc, digits, `Q`, `O`, `L` are never intercepted.
 - The panel is a runtime Unity UI canvas (`ScreenSpaceOverlay`, sortingOrder 32000). CanvasScaler
   uses `ScaleWithScreenSize`, reference width 1785.6, `matchWidthOrHeight = 0` (width) - the same
   scaling rule as the game's own HUD canvas (reference 1920x1200, match width; measured from
@@ -240,15 +250,77 @@ game shows dialogue line
   `HudController` goes inactive), polled every 10 frames in `UpdateHudVisibility()`; the button is
   hidden in the main menu, loading screens, pause menu and other pages that hide the strip, and
   shows again in the world, in dialogue and in the character sheet. Clicking toggles the panel.
-- Sentence card (S key, pointer over the panel or a card open): `SentenceSplitter` splits the
-  focused card's line (or the newest line) into sentences; pressing S again cycles them.
-  `StudyIntent.SentenceRequested` builds a `StudyCard` with `Scope = Sentence` (same card slot,
-  `LookupId` invalidation); `IExplainer.ExplainSentenceAsync` returns a `SentenceExplanation`
-  (gist, clauses, tone, grammar, notice, translation) parsed from JSON and cached in
-  `SentenceCache`; `StudyAction.SentenceUpdated` applies the result. The card renders the
-  sentence in a blue-bar quote and, when the LLM is configured, GIST / CLAUSES / GRAMMAR /
-  WHAT TO NOTICE / TONE / TRANSLATION sections with the same chips as the word card; offline it
-  shows the muted chips + config hint. Phrase cards still route through the word-card prompt.
+- **Attempt-first, gated word card** (`StudyStore.ExecuteWordTapped` / `ExecuteReveal`):
+  - Tapping a word makes **0 LLM calls**. The card opens at `RevealDepth = 1` (WordNet senses,
+    lemma, POS, synonyms) plus the attempt line "What does it mean here? Make a guess, then
+    reveal." A cached answer is attached (`LlmCard.Cached`) but hidden, so cached cards also
+    open at rung 1 and reveal without a call.
+  - `StudyIntent.RevealNext` (gold chip / `E` / `T` at the translation step) walks the ladder:
+    rung 1 → 2 displays the plain-English rephrase and is the **first LLM call** (prompt v4;
+    `StudyPrompts.System`/`User` carry the level guide and mark reply-option lines);
+    rung 2 → 3 reveals `MEANING IN <LANG>` (word_meaning); rung 3 → 4 reveals `TRANSLATION ·
+    <LANG>` (translation). Rungs 3–4 come from the same answer: no further call. Every step
+    is a clickable primary chip; `E` mirrors it.
+  - Offline / not configured / not initialised: rung 1 shows the senses, a short note ("AI
+    explanation is off — add Llm.ApiKey in …") and the keyless `Translate to <language>` chip
+    (`StudyIntent.TranslateTapped`); a successful keyless translation also reveals rung 4 and
+    counts. A second tap while a keyless translation loads is ignored.
+  - **Name skip**: a capitalised single word with no WordNet entry (`NameSkip`, e.g. city or
+    made-up names) shows "Name or made-up word — skip", skips the dictionary and never calls
+    the AI (`RevealNext` is a silent no-op). `LlmExplanation.IsName` (`is_name` in the JSON,
+    persisted and read back by `ExplanationCache`) is handled the same way when the model flags
+    a name at rung 2: the card shows only the skip note and no further rung chips unlock.
+  - **Translation is counted**: `StudyState.TranslationStreak` increments each time a card
+    reaches its translation (AI reveal, keyless success, sentence or word); a card replaced or
+    dismissed before its translation resets it; translated cards keep it across dismissal, and
+    the streak also survives closing/reopening the panel (pause menu, `H`); a second keyless
+    translate tap after success does not increment again. At streak ≥ 3 the card shows one line
+    of advice ("Three translations in a row — try guessing from the English version first next
+    time."), never a block — the 4th translation still reveals. `Save` snapshots only what was
+    revealed (`SavedWordRequest.FromCard`: rung 2 adds rephrase, rung 3 meaning, rung 4
+    translation); a saved row keeps in step with later reveals (`UpdateSavedRow` on
+    `LlmUpdated`/`CardRevealed`/`TranslationUpdated` writes only the revealed fields, never
+    hidden cached/AI ones). An AI error at rung 2 keeps the card at depth 2 with a gold
+    `✦ Try again` chip (plus the keyless Translate fallback) and `RevealNext` re-issues the call.
+- **Sentence card** (`SentenceEligibility`, `SentenceSplitter`, `SentenceRequested`):
+  - Eligibility filter in Core: < 4 word tokens or < 3 content words, interjections/fillers
+    ("Yes?", "Huh.", "One moment.", "Oh, I don't know."), onomatopoeia / stage directions
+    (`*burp*`, `(He laughs.)`) → inert, reason `Too short — tap a word`; `I don’t know.` (curly
+    apostrophe) is refused like `I don't know.`; a skill-voice speaker (the 24 skills, including
+    Visual Calculus and Endurance) with < 10 words → `Short skill line — tap a word`. Ineligible
+    requests open no card, make no call and show the reason in a footer notice next to the
+    `Explain sentence` button (`StudyState.Notice`, cleared by the next card/reveal/open/close
+    or a new spoken line). A multi-sentence line only offers/cycles its eligible sentences; the
+    sentence before the chosen one in the original split is stored on the card
+    (`StudyCard.SentenceContext`) and passed as `Context (do not explain)` (so repeated identical
+    sentences still get their own context). Re-requesting the only eligible sentence of the open
+    card is a no-op: its reveal progress is kept.
+  - "Explain sentence" is reply-first: each reply option's number (`1.`, `2.`, …) is a small
+    gold chip button in the marker column (`_replySentenceButtons`, hit-tested in
+    `UpdateReplyButtons`); clicking dispatches `SentenceRequested(line, anchorSeq: null,
+    replyOption: true)` and the card carries the gold `REPLY OPTION — not chosen yet` tag (word
+    cards tapped in a reply option do too, and the prompt marks the line as a reply option). It
+    sits where the plain number used to be, so the replies block grows by nothing and long reply
+    lists cannot push the transcript/card out of the panel. The footer button / `S` opens or
+    cycles the card for the focused card's line or the newest line. A new card's
+    `CardAnchorSeq` is taken from the request only (null for reply/latest-line cards), so a
+    reply card always sits after the log rather than under an old transcript entry.
+  - Steps mirror the word ladder: step 0 attempt line only (`RevealDepth = 0`, **no call**) →
+    `Show meaning` → step 1 `GIST` + `BREAKDOWN` chunks (first LLM call) → `What to notice` →
+    step 2 `WHAT TO NOTICE` / `GRAMMAR` / `TONE` (same answer) → `Translate to <language>` →
+    step 3 `TRANSLATION · <LANG>` (gated, last, counted). A cached answer also opens at step 0
+    (attempt-first holds for cached cards; `Show meaning` reveals step 1 for free). Offline /
+    error cards show the attempt line, a short note and the keyless `Translate to <language>`
+    chip; its success reveals step 3 and counts. An AI error at step 1 (or at word rung 2)
+    shows a gold `✦ Try again` chip that re-issues the call (`RevealNext` at the error state).
+  - `SentenceExplanation` (prompt v4) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
+    `text` must match whole words of the sentence (letters/digits/apostrophes are word chars;
+    whitespace normalised, case-insensitive) or the chunk is dropped (invented words never
+    reach the card); the sentence's own slice (original casing and punctuation) is kept so the
+    card always quotes it verbatim; at most 4 chunks; string items are ignored. `SentenceCache`
+    stores/reads `chunks: [{text, plain}]` (old v3 keys are not read: `StudyPrompts.Version =
+    "4"`). The client passes the sentence to `FromModelContent(content, sentence)` so
+    validation happens at the source.
 - Card layout (inline card, chat-flow): the card is a block INSIDE the transcript content
   (`_cardRoot` is a child of `_contentRect`, and doubles as `_cardContent`): `RebuildTranscript`
   inserts it directly below the entry it explains - anchored by `CardAnchorSeq` (the clicked
@@ -279,22 +351,26 @@ game shows dialogue line
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
   phrase). Releasing on the same word is a normal click; dragging off the words cancels.
-- Prompt sizes: v3 prompts ask for compact answers (word: word_meaning <= 25 words, one-sentence
-  rephrase and translation; sentence: gist <= 30 words, 2-4 short verbatim chunks, one-line
-  tone/grammar/notice, <= 2-sentence translation) and the client sends `max_tokens` (400 word /
-  560 sentence). Both cache keys include the normalized learner level and `StudyPrompts.Version`.
-  Offline cards show only the keyless `Translate to <language>` action chip (hidden while a
-  translation is loading; a second tap while loading is ignored) and a short note instead of
-  `Explain grammar`.
-- Translation and grammar chips: `StudyIntent.TranslateTapped` / `ExplainGrammarTapped` (the
-  card's `Translate to <language>` / `Explain grammar` action chips, or the `T` key). Translation
-  uses `ITranslator` (`FreeWebTranslator`: keyless Google Translate web endpoint with
-  `client=dict-chrome-ex`, since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON
-  responses), translates the card's line or sentence with surrounding quotes trimmed, and reports
-  `StudyAction.TranslationUpdated` (loading / answer / error) shown under `TRANSLATION · <LANG>`.
-  `Explain grammar` on a word/phrase card opens the sentence card for its line; on an offline
-  sentence card it shows a hint (`StudyAction.HintShown`). The jump pill is a rounded chip shown
-  only when there are unseen lines or the log overflows.
+- Prompts v4 (`StudyPrompts`, `Version = "4"`): the word prompt asks for
+  `{is_name, word_meaning (<= 2 short sentences / max 25 words, meaning in this line first),
+  rephrase, translation}` and the sentence prompt for `{gist, chunks[{text, plain}], grammar,
+  notice, tone, translation}`; both carry a `LevelGuide` chosen by `LearnerLevel`
+  (`IsSimpleLevel`: A2–B1/unknown → top-2,000 words, ≤ 15 words per sentence, no grammar terms;
+  B2+ → idiom/nuance allowed, structures may be named) instead of a hard-coded "simple B1".
+  `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence); both cache keys
+  include the normalized level and `StudyPrompts.Version`. No JSON response-format flag is sent
+  (some OpenAI-compatible servers reject it); parsing stays tolerant of code fences.
+- Translation and grammar intents: `StudyIntent.TranslateTapped` uses `ITranslator`
+  (`FreeWebTranslator`: keyless Google Translate web endpoint with `client=dict-chrome-ex`,
+  since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON responses),
+  translates the card's line or sentence with surrounding quotes trimmed, and reports
+  `StudyAction.TranslationUpdated` (loading / answer / error) under `TRANSLATION · <LANG>`;
+  reducer success also sets `RevealDepth` to the final step so the reveal is counted.
+  `ExplainGrammarTapped` (kept in Core for API compatibility/tests; the panel has no visible
+  chip for it since the sentence card has its own controls) on a word/phrase card opens the
+  sentence card for its line (attempt step, no call); on an offline sentence card it shows a
+  hint (`StudyAction.HintShown`). The jump pill is a rounded chip shown only when there are
+  unseen lines or the log overflows.
 - **Save + Anki export** (word and phrase cards; sentence-card saving is not wired yet):
   tapping a word or opening a card never writes anything. `StudyIntent.SaveCard` (the card's
   `Save` chip, or `Ctrl/Cmd+S` while a word-scope card is open; plain `S` stays the sentence

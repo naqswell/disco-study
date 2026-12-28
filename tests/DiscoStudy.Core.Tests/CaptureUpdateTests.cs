@@ -20,11 +20,11 @@ namespace DiscoStudy.Core.Tests
         {
             public TaskCompletionSource<LlmExplanation> Pending { get; } = new TaskCompletionSource<LlmExplanation>();
 
-            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
                 => Pending.Task;
 
-            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
-                => Task.FromResult(new SentenceExplanation("g", new[] { "c" }, "t", "gr", "n", "tr"));
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
+                => Task.FromResult(new SentenceExplanation("g", new[] { new SentenceChunk("c", "meaning") }, "t", "gr", "n", "tr"));
         }
 
         private static LlmSettings Settings(bool configured)
@@ -145,6 +145,8 @@ namespace DiscoStudy.Core.Tests
             var store = CreateStore(true, out var explainer, labels: new List<string>());
             store.Dispatch(new StudyIntent.Open(LineA, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.WordTapped(LineA, "case", anchorSeq: 1));
+            Assert.Equal(LlmStatus.NotFetched, store.State.Card!.Llm.Status);
+            store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(LlmStatus.Loading, store.State.Card!.Llm.Status);
             Assert.Equal(1, store.State.CardAnchorSeq);
 

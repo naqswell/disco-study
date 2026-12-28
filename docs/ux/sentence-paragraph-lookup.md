@@ -118,6 +118,8 @@ Language-agnostic by design: target language and level are inserted by name, sou
 
 Validate: `text` must be a substring of the sentence (after normalising whitespace and punctuation), else drop; 2–4 chunks, ≤ 3 key items; keys must already be in the sentence — never new vocabulary; no proper names. User message: target language, level, speaker, sentence, plus the preceding sentence of the same entry as `Context (do not explain)`. Never future entries or outcomes.
 
+*Built so far (prompt v4, `StudyPrompts.Version = "4"`):* `gist`, `chunks: [{text, plain}]`, `grammar`, `notice`, `tone`, `translation`, with the preceding-sentence context and the reply-option note; chunk validation matches whole words after whitespace normalisation (case-insensitive) and keeps the sentence's own casing and punctuation. **Not built yet:** `key[]`, `punct`, the `Regenerate` overwrite, and the paragraph / replies-group prompts.
+
 **Paragraph** (`max_tokens ≈ 520`): `gist`, `situation`, `chunks[]`, `candidate_sentences: [{"index": 2, "why": "…"}]` (1-based, validated), `notice`, `translation: ["…", "…"]` per sentence (joined unaligned on mismatch).
 
 **Replies group** (`max_tokens ≈ 320`): `options: [{"index": 1, "plain": "…", "tone": "…"}]`, `difference`, `notice`; no recommendation, no outcomes. **Phrase:** existing word prompt.
@@ -134,7 +136,7 @@ Validate: `text` must be a substring of the sentence (after normalising whitespa
 | interjection, onomatopoeia, stage direction (`*burp*`) | hidden |
 | skill-voice speaker (local skills list), < 10 words | hidden; `Shift+S` forces |
 | target language = source language | translation hidden everywhere |
-| sentence cached | pill reads `Sentence · cached`; opens instantly |
+| sentence cached | pill reads `Sentence · cached`; opens instantly (not built yet: a cached sentence card still opens at the attempt step and `Show meaning` reveals it without a call) |
 
 Level (`Study.LearnerLevel`, honoured in prompt **and** key):
 

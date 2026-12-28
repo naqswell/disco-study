@@ -121,7 +121,7 @@ namespace DiscoStudy.Core.Tests
 
     public class TranslateGuardTests
     {
-        private static readonly DialogueLine Line = new DialogueLine("Kim Kitsuragi", "\"Yes?\"", 29, 121);
+        private static readonly DialogueLine Line = new DialogueLine("Kim Kitsuragi", "\"What do you want to know?\"", 29, 121);
 
         private sealed class PendingTranslator : ITranslator
         {
@@ -138,11 +138,11 @@ namespace DiscoStudy.Core.Tests
 
         private sealed class NoExplainer : IExplainer
         {
-            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
                 => Task.FromResult(new LlmExplanation("m", "r", "t"));
 
-            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
-                => Task.FromResult(new SentenceExplanation("g", new[] { "c" }, "t", "gr", "n", "tr"));
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
+                => Task.FromResult(new SentenceExplanation("g", new[] { new SentenceChunk("c", "meaning") }, "t", "gr", "n", "tr"));
         }
 
         [Fact]
@@ -234,14 +234,14 @@ namespace DiscoStudy.Core.Tests
 
     public class CacheBeforeExplainerTests
     {
-        private static readonly DialogueLine Line = new DialogueLine("Kim Kitsuragi", "\"Yes?\"", 29, 121);
+        private static readonly DialogueLine Line = new DialogueLine("Kim Kitsuragi", "\"What do you want to know?\"", 29, 121);
 
         private sealed class NullExplainer : IExplainer
         {
-            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, CancellationToken cancellationToken = default)
+            public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
                 => throw new InvalidOperationException("must not be called");
 
-            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, CancellationToken cancellationToken = default)
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
                 => throw new InvalidOperationException("must not be called");
         }
 
@@ -268,8 +268,8 @@ namespace DiscoStudy.Core.Tests
             var dir = Path.Combine(Path.GetTempPath(), "discostudy-cachefirst-s-" + Guid.NewGuid().ToString("N"));
             var settings = new LlmSettings { TargetLanguage = "Russian", Model = "m", LearnerLevel = "B1" };
             var cache = new SentenceCache(dir + "-s");
-            var key = SentenceCache.BuildKey("Russian", "m", Line.Key, 0, "\"Yes?\"", "B1", StudyPrompts.Version);
-            cache.Set(key, new SentenceExplanation("Is that right?", new[] { "Yes - a question" }, "neutral", "short question", "rising tone", "Да?"));
+            var key = SentenceCache.BuildKey("Russian", "m", Line.Key, 0, Line.Text, "B1", StudyPrompts.Version);
+            cache.Set(key, new SentenceExplanation("Is that right?", new[] { new SentenceChunk("Yes?", "a short question") }, "neutral", "short question", "rising tone", "Да?"));
             var store = new StudyStore(new StudyDependencies(settings, null, null, null, "cfg", cache));
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
