@@ -43,8 +43,10 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
-  `f9a6777` in-game settings overlay (languages, level, provider/model/endpoint/key, toggles,
-  AnkiConnect URL; live apply + saved config), `defa0a6` transcript entry pooling + dead helper
+  `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,
+  paragraph/replies caches, Apple helper paragraph/replies schemas), `f9a6777` in-game settings
+  overlay (languages, level, provider/model/endpoint/key, toggles, AnkiConnect URL; live apply +
+  saved config), `defa0a6` transcript entry pooling + dead helper
   removal, `c0b1285` AnkiConnect later-reveal updates + persisted note ids, `f2f642e` review fixes,
   `7242517` double-click Anki export launchers, `29660a1` optional AnkiConnect push on save
   (`[Anki] ConnectUrl`, off by default), `7c764e5` `Study.TranslateOnlyReplies`, `c445f22`
@@ -55,7 +57,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **314 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **337 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -197,9 +199,23 @@ later reveals),
 `DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs`
 (MaxSensesShown 3, SavedGloss, CardWord, Clip/ClipWords word-boundary clip; dead tests-only
 helpers Title/Status/Llm/WordNet removed in `defa0a6`), `LlmRouter.cs` (routes IExplainer calls
-per live `LlmSettings.ResolvedProvider`), `StudySettingsOptions.cs` (language/level/provider/
-model/endpoint presets), `StudyDependencies` mutable `CloseAfterSave`/`TranslateOnlyReplies`/
-`AnkiConnect`, `Mvi/Store.cs`.
+per live `LlmSettings.ResolvedProvider`, including paragraph/replies), `StudySettingsOptions.cs`
+(language/level/provider/model/endpoint presets), `ParagraphBuilder.cs` (beat snapshot:
+target + earlier non-You entries ≤5 entries / 120 words; sentences numbered; eligibility ≥25
+words), `ParagraphExplanation.cs` (gist, situation, verbatim chunks ≤4, candidates ≤3 with
+1-based sentence indices, notice, per-sentence translations), `RepliesGroupExplanation.cs`
+(options with index/plain/tone, difference, notice), `ParagraphCache.cs` / `RepliesGroupCache.cs`
+(separate dirs `paragraph-cache/`, `replies-cache/`), `StudyCardScope` now Word/Sentence/
+Paragraph/RepliesGroup (StudyCard fields ParagraphInfo/ParagraphStatus/ParagraphSentences,
+RepliesInfo/RepliesStatus/RepliesLines; CanBeSaved only word/sentence; FinalDepth Word 4 /
+Sentence 3 / Paragraph 2 / RepliesGroup 1; TranslationRevealed false for replies), intents
+`ParagraphRequested(anchorSeq?)`, `RepliesGroupRequested`, `SentenceRequested(..., sentenceIndex)`
+drill-down, messages `ParagraphUpdated`/`RepliesUpdated`, `IExplainer` paragraph/replies methods
+(default interface implementations throw for old fakes), `StudyDependencies` mutable
+`CloseAfterSave`/`TranslateOnlyReplies`/`AnkiConnect` + `ParagraphCache`/`RepliesGroupCache`,
+`Mvi/Store.cs`. Apple helper (`tools/apple-intelligence/DiscoStudyAppleAI.swift`) extended with
+`@Generable` paragraph/replies schemas and kinds `paragraph`/`replies`; rebuilt with
+`scripts/build-apple-ai.sh` (release helper deployed).
 `StudyPanelBehaviour.cs` (~4700 lines incl partial `StudyPanelBehaviour.Settings.cs`, legacy
 Unity UI built at runtime; transcript entry views reused when layout + visible window unchanged,
 entry Text/Image objects recycled from pools on window rebuilds, static procedural sprites
@@ -209,6 +225,20 @@ client swap), `Plugin.cs` (config keys incl TranslateOnlyReplies + `[Anki] Conne
 LlmRouter, probes Apple helper whenever present on macOS, disposes Router/translator/SettingsController),
 `DialogueCapture.cs` (options via ReplyOptionIdentity), `SubtitleProbe.cs` (ProbeEnabled only
 gates logging; capture always runs).
+Mouse triggers for the teacher cards: speaker name → sentence card; **em dash after the speaker
+name** → paragraph card for that entry's beat (prefix split into name + dash labels; long
+speaker names keep one label without the dash trigger); reply number → that reply's sentence
+card; **dash `-` after the reply number** → replies-group card (hover gold). Paragraph card:
+heading `Paragraph`, GIST, SITUATION, USEFUL CHUNKS (clickable rows → word/phrase card on the
+source entry), CLOSER LOOK (clickable rows → sentence card for that exact sentence), WHAT TO
+NOTICE, on-demand Translation (numbered per sentence, or keyless card.Translation); error shows
+Try again + Translate; offline AI note + Translate; `TranslateOnlyReplies` blocks paragraph
+translation. Replies card: heading `Replies`, each original option + plain meaning + `Tone:`
+then HOW THEY DIFFER / WHAT TO NOTICE; no Save chip, no translation; error Try again; no-options
+notice `No reply choices on screen`. Both never save (`SaveCard` no-op); panel card builder now
+has `CardClickableBlock` (transparent hover-fill row button), `RebuildParagraphCard` /
+`DrawParagraphTranslationSection` / `RebuildRepliesGroupCard`. `ClearCardObjects` registers the
+persistent `×` for every scope.
 `DialogueCapture` hooks proven: `LogRenderer.DelayedAdd(FinalEntry)` +
 `DialogueSystemController.OnDialogueEntrySpoken(Subtitle)`; options from
 `DialogueManager.currentConversationState.pcResponses`; conversation-active flag
@@ -519,9 +549,32 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   on macOS) was compile-checked/deployed after the live run. 311 Core + 20 Python tests.
 - **Layout math extraction**: `StudyLayout.EffectiveRepliesBottom` in Core (pure formula moved
   out of the plugin view) with 3 tests in `StudyCoreTests`/`SettingsCoreTests.cs`; plugin
-  `EffectiveRepliesBottom` delegates to it. 314 Core tests total.
+  `EffectiveRepliesBottom` delegates to it.
+- **Paragraph + Replies-group cards (`0e723a8`)**: Core models/builders/parsers/caches/prompts
+  and store flow as described in the map above; 23 new Core tests in
+  `tests/DiscoStudy.Core.Tests/ParagraphRepliesTests.cs` (beat building/caps/short notice,
+  paragraph/replies JSON validation & caps, cache round-trips, prompts, store flows: paragraph
+  loading/success/translation/free reveal/cache/offline keyless/TranslateOnlyReplies/retry,
+  replies group/cache/no-options/lookup-only, explicit sentenceIndex drill-down, Apple client
+  paragraph/replies kinds). Swift helper built clean; DLLs + helper deployed. Live-verified:
+  - Replies group via reply dash against real Apple Intelligence: 5 options explained with
+    tone + HOW THEY DIFFER + WHAT TO NOTICE; no Save chip; clicking the reply number still opens
+    that reply's sentence card; clicking a loading sentence cancels it and opens the replies card.
+  - Paragraph via speaker em dash on the 47-word Kim line (entry 29:394) against Apple
+    Intelligence: request built 1 entry / 47 words / 3 sentences, Apple refused the sensitive
+    crime content → normal error card with `✦ Try again` + Translate fallback (no crash). Same
+    line against local mock OpenAI (`setup/mock_cards_llm.py` on 127.0.0.1:8781, temporary
+    Provider=openai config, restored afterwards): full paragraph card rendered (GIST, SITUATION,
+    USEFUL CHUNKS, CLOSER LOOK 1 & 3, WHAT TO NOTICE, Translate to Russian); clicking Translate
+    revealed numbered Russian per-sentence translations; clicking closer-look row 3 opened the
+    sentence card for sentence 3/3 (`sentenceIndex` drill-down); reopening the same paragraph
+    from cache made no new LLM call; clicking useful chunk `"Three days ago"` opened its phrase
+    card on entry 29:394. Old triggers (speaker name, reply number) still work. Scrollable card
+    was wheel-scrolled (pooling/fast path exercised with card content). Test caches (incl.
+    paragraph-cache/replies-cache mock answers), words.json deleted; cfg restored from
+    `setup/plugin.cfg.before-settings-ui`; game closed.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 314 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  session: 337 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
 
 ## Still open / next work
@@ -544,11 +597,13 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
    by design so the game never sees hotkeys); clipboard Paste uses `GUIUtility.systemCopyBuffer`;
    the dialog's scroll/21:9/4:3 layouts are computed but were only live-verified at native
    2940x1912 where all content fit; UI text is English; no "Test connection" button.
-4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
-   / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
-   triage / tray / caps are **dropped** by the product direction above.)
-5. **Translation scope**: done via `Study.TranslateOnlyReplies` (default false); decide whether
-   the user wants it flipped to true in their cfg (currently false in the game config).
+4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, TTS (low
+   value), controller, CJK/RTL fonts. Paragraph and replies-group lookup cards are done
+   (`0e723a8`; mouse triggers are the speaker em dash and reply dash, no P/R keyboard keys).
+   (2-minute recap / triage / tray / caps are **dropped** by the product direction above.)
+5. **Translation scope**: done via `Study.TranslateOnlyReplies` (default false) with a
+   `Translate only replies` toggle chip in the in-game settings overlay; user asked for it to be
+   a UI toggle (kept default false; user can flip it in Settings).
 6. **Blocked on user**: cloud LLM API key not live-tested (Apple Intelligence is live-tested;
    OpenAI-compatible path remains mock-tested), non-English `LearnLanguage` not live-tested,
    Windows build/test (`scripts/install-windows.ps1` missing; `.bat` launcher untested), real
