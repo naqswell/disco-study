@@ -65,21 +65,77 @@ namespace DiscoStudy.Core
             new ProviderOption("OpenAI-compatible", LlmProvider.OpenAiCompatible),
         };
 
-        /// <summary>Common OpenAI-compatible model names (free text can still be typed in the UI).</summary>
+        /// <summary>OpenAI model presets (shown when the endpoint is api.openai.com).</summary>
+        public static readonly IReadOnlyList<string> OpenAiModelPresets = new[]
+        {
+            "gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o4-mini",
+        };
+
+        /// <summary>Alibaba Token Plan chat models available on its OpenAI-compatible endpoint.</summary>
+        public static readonly IReadOnlyList<string> AlibabaTokenPlanModelPresets = new[]
+        {
+            "qwen3.8-flash", "qwen3.8-max", "qwen3.7-plus", "qwen3.7-max",
+            "deepseek-v4.1-flash", "deepseek-v4.1-flash-1214", "deepseek-v4-pro", "glm-5.4",
+        };
+
+        /// <summary>Local (Ollama / LM Studio) model presets.</summary>
+        public static readonly IReadOnlyList<string> LocalModelPresets = new[]
+        {
+            "llama3.2:3b", "llama3.1:8b", "qwen2.5:7b", "mistral",
+        };
+
+        /// <summary>All common model names (default/generic endpoints; free text can still be typed in the UI).</summary>
         public static readonly IReadOnlyList<string> ModelPresets = new[]
         {
             "gpt-4o-mini", "gpt-4o", "gpt-4.1-mini", "gpt-4.1", "o4-mini",
+            "qwen3.8-flash", "qwen3.8-max", "qwen3.7-plus", "qwen3.7-max",
+            "deepseek-v4.1-flash", "deepseek-v4.1-flash-1214", "deepseek-v4-pro", "glm-5.4",
             "llama3.2:3b", "llama3.1:8b", "qwen2.5:7b", "mistral",
         };
+
+        /// <summary>The Alibaba Token Plan OpenAI-compatible endpoint.</summary>
+        public const string AlibabaTokenPlanBaseUrl = "https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1";
 
         /// <summary>Common OpenAI-compatible endpoints.</summary>
         public static readonly IReadOnlyList<SettingsPreset> BaseUrlPresets = new[]
         {
             new SettingsPreset("OpenAI", "https://api.openai.com/v1"),
+            new SettingsPreset("Alibaba Token Plan", AlibabaTokenPlanBaseUrl),
             new SettingsPreset("OpenRouter", "https://openrouter.ai/api/v1"),
             new SettingsPreset("Ollama", "http://127.0.0.1:11434/v1"),
             new SettingsPreset("LM Studio", "http://127.0.0.1:1234/v1"),
         };
+
+        /// <summary>
+        /// Model presets for the configured endpoint: Alibaba Token Plan shows its qwen/deepseek/glm
+        /// chat models, api.openai.com the GPT models, local endpoints the Ollama/LM Studio names,
+        /// and any other/custom endpoint all common presets. The UI still allows typing any model.
+        /// </summary>
+        public static IReadOnlyList<string> ModelPresetsFor(string? baseUrl)
+        {
+            var url = (baseUrl ?? string.Empty).Trim().ToLowerInvariant();
+            if (url.Length == 0)
+            {
+                return ModelPresets;
+            }
+
+            if (url.Contains("token-plan") || url.Contains("aliyuncs.com"))
+            {
+                return AlibabaTokenPlanModelPresets;
+            }
+
+            if (url.Contains("api.openai.com"))
+            {
+                return OpenAiModelPresets;
+            }
+
+            if (url.Contains("localhost") || url.Contains("127.0.0.1"))
+            {
+                return LocalModelPresets;
+            }
+
+            return ModelPresets;
+        }
 
         /// <summary>AnkiConnect choices: empty = off, otherwise the local add-on URL.</summary>
         public const string LocalAnkiConnectUrl = "http://127.0.0.1:8765";

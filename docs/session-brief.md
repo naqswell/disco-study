@@ -57,7 +57,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **337 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **338 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -605,9 +605,17 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
     still running); the empty note types `DiscoStudy Sentence Cloze` / `DiscoStudy Sentence`
     remain in the collection (AnkiConnect has no deleteModel; the mod reuses them on next save).
     No user decks/notes touched.
+- **Alibaba Token Plan endpoint + endpoint-specific model presets**: `StudySettingsOptions` now
+  has `AlibabaTokenPlanBaseUrl` (`https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`)
+  as a BaseUrl preset chip ("Alibaba Token Plan"), plus `OpenAiModelPresets`,
+  `AlibabaTokenPlanModelPresets` (qwen3.8-flash, qwen3.8-max, qwen3.7-plus, qwen3.7-max,
+  deepseek-v4.1-flash, deepseek-v4.1-flash-1214, deepseek-v4-pro, glm-5.4 — taken from the
+  endpoint's `/models` list and verified live with qwen3.8-flash) and `LocalModelPresets`;
+  `ModelPresetsFor(baseUrl)` picks the list for the chosen endpoint (other/custom → all common
+  presets); the settings overlay's MODEL section uses it, and Edit… still accepts any model id.
+  Core test added (`Alibaba_token_plan_endpoint_has_its_own_model_presets`). 338 Core tests.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 337 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
-  closed.
+  session: 338 Core + 20 Python. Deployed Release DLLs are the latest build.
 
 ## Still open / next work
 

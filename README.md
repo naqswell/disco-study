@@ -133,8 +133,12 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   **In-game settings:** click the sliders icon on the HUD strip (left of the study
   book icon) to open Settings. You can pick the explanation language, the language
   being learned, learner level, AI provider (Auto / Apple Intelligence /
-  OpenAI-compatible), model and endpoint presets (or type custom values with the
-  on-screen mouse keyboard), API key (masked, with Edit/Clear and Paste), the
+  OpenAI-compatible), endpoint presets (OpenAI, Alibaba Token Plan, OpenRouter, Ollama,
+  LM Studio) and model presets that follow the endpoint (e.g. Alibaba Token Plan shows
+  `qwen3.8-flash`, `qwen3.8-max`, `deepseek-v4.1-flash`, `glm-5.4`, …; OpenAI shows
+  `gpt-4o-mini`, `gpt-4o`, …; local endpoints show llama/qwen/mistral names), or type any
+  custom endpoint/model with the on-screen mouse keyboard, API key (masked, with
+  Edit/Clear and Paste), the
   Translate-only-replies / Close-after-save toggles and the AnkiConnect URL.
   Changes apply immediately and are saved to the plugin config file. Only
   `Hotkey`, `Docked` and the probe switch remain config-file settings.

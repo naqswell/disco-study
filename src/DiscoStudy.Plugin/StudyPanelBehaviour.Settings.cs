@@ -726,9 +726,10 @@ namespace DiscoStudy.Plugin
                 SettingsValueLine("Apple Intelligence unavailable: " + reason, SoftTextColor);
             }
 
-            // Model.
+            // Model: presets follow the chosen endpoint (Alibaba Token Plan / OpenAI / local),
+            // and Edit… accepts any custom model id.
             SettingsSectionHeader("MODEL (OPENAI-COMPATIBLE)", "Edit…", () => StartSettingsEdit(SettingsField.Model));
-            SettingsFlowChips(StudySettingsOptions.ModelPresets, settings.Model, v =>
+            SettingsFlowChips(StudySettingsOptions.ModelPresetsFor(settings.BaseUrl), settings.Model, v =>
             {
                 settings.SetModel(v);
                 OnSettingsApplied();

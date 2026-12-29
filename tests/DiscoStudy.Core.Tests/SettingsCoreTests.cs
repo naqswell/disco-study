@@ -177,6 +177,36 @@ namespace DiscoStudy.Core.Tests
             Assert.True(StudySettingsOptions.SameValue(" Russian ", "russian"));
             Assert.False(StudySettingsOptions.SameValue("Russian", "Turkish"));
         }
+
+        [Fact]
+        public void Alibaba_token_plan_endpoint_has_its_own_model_presets()
+        {
+            var alibaba = StudySettingsOptions.AlibabaTokenPlanBaseUrl;
+            Assert.Equal("https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1", alibaba);
+            Assert.Contains(StudySettingsOptions.BaseUrlPresets, p => p.Label == "Alibaba Token Plan" && p.Value == alibaba);
+
+            var alibabaModels = StudySettingsOptions.ModelPresetsFor(alibaba);
+            Assert.Contains("qwen3.8-flash", alibabaModels);
+            Assert.Contains("deepseek-v4.1-flash-1214", alibabaModels);
+            Assert.Contains("glm-5.4", alibabaModels);
+            Assert.DoesNotContain("gpt-4o-mini", alibabaModels);
+
+            var openAiModels = StudySettingsOptions.ModelPresetsFor("https://api.openai.com/v1");
+            Assert.Contains("gpt-4o-mini", openAiModels);
+            Assert.DoesNotContain("qwen3.8-flash", openAiModels);
+
+            var localModels = StudySettingsOptions.ModelPresetsFor("http://127.0.0.1:11434/v1");
+            Assert.Contains("llama3.2:3b", localModels);
+            Assert.DoesNotContain("gpt-4o-mini", localModels);
+
+            // Custom/unknown endpoints show every common preset.
+            var customModels = StudySettingsOptions.ModelPresetsFor("https://llm.example/v1");
+            Assert.Contains("gpt-4o-mini", customModels);
+            Assert.Contains("qwen3.8-flash", customModels);
+            Assert.Contains("llama3.2:3b", customModels);
+            Assert.Equal(StudySettingsOptions.ModelPresets, customModels);
+            Assert.Equal(StudySettingsOptions.ModelPresets.Count, StudySettingsOptions.ModelPresets.Distinct().Count());
+        }
     }
 
     public class StudyLayoutTests

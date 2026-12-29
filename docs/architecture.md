@@ -295,9 +295,14 @@ game shows dialogue line
   masked scroll viewport with the scrollbar in the panel's right margin, wheel/arrow keys
   scroll when content exceeds the height). It shows a live AI status line and:
   explanation language (`TargetLanguage`), language being learned (`LearnLanguage`), learner
-  level, AI provider (Auto / Apple Intelligence / OpenAI-compatible), model presets
-  (gpt-4o-mini, gpt-4o, gpt-4.1-mini, gpt-4.1, o4-mini, local Ollama-style names), endpoint
-  presets (OpenAI, OpenRouter, Ollama, LM Studio), API key (masked, with Edit/Clear), study
+  level, AI provider (Auto / Apple Intelligence / OpenAI-compatible), model presets that follow
+  the chosen endpoint (`StudySettingsOptions.ModelPresetsFor`: api.openai.com → gpt-4o-mini,
+  gpt-4o, gpt-4.1-mini, gpt-4.1, o4-mini; Alibaba Token Plan → qwen3.8-flash, qwen3.8-max,
+  qwen3.7-plus, qwen3.7-max, deepseek-v4.1-flash, deepseek-v4.1-flash-1214, deepseek-v4-pro,
+  glm-5.4; local endpoints → llama3.2:3b, llama3.1:8b, qwen2.5:7b, mistral; other/custom endpoints
+  → all common presets; Edit… still accepts any model id), endpoint presets (OpenAI, Alibaba
+  Token Plan `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`,
+  OpenRouter, Ollama, LM Studio), API key (masked, with Edit/Clear), study
   toggles (Translate only replies, Close after save), and AnkiConnect URL (Off / Local / custom).
   Every control is mouse-clickable; each section has an Edit… chip opening a modal on-screen
   keyboard (rows for digits, letters, Shift, symbols `. - _ : / @`, Space, Del, Clear, Paste from
