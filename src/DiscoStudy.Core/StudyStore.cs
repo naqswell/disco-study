@@ -513,7 +513,8 @@ namespace DiscoStudy.Core
         private readonly object _requestGate = new object();
         private CancellationTokenSource? _requestCts;
         private readonly object _ankiGate = new object();
-        private readonly HashSet<string> _ankiPushed = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _ankiSyncing = new HashSet<string>(StringComparer.Ordinal);
+        private readonly HashSet<string> _ankiDirty = new HashSet<string>(StringComparer.Ordinal);
 
         /// <param name="dependencies">Dictionary, settings, cache and explainer.</param>
         /// <param name="post">
@@ -605,64 +606,178 @@ namespace DiscoStudy.Core
             request.Dispose();
         }
 
-        private void PushWordToAnkiOnce(AnkiConnectClient anki, SavedWord word, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        /// <summary>
+        /// Schedules the AnkiConnect sync of one saved row. A row without a note id is added; a
+        /// row with a note id (the first push succeeded earlier, possibly in an earlier session)
+        /// is updated via updateNoteFields. One worker runs per row: requests that arrive while a
+        /// call is in flight are coalesced into one follow-up pass with the latest row data.
+        /// </summary>
+        private void ScheduleAnkiSync(AnkiConnectClient anki, bool sentence, string entryKey, string unit, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
-            var key = "word\n" + (word.EntryKey ?? string.Empty) + "\n" + WordStore.NormalizeWord(word.Word);
+            var key = AnkiRowKey(sentence, entryKey, unit);
             lock (_ankiGate)
             {
-                if (!_ankiPushed.Add(key))
+                if (_ankiSyncing.Contains(key))
                 {
-                    return; // already sent (or being sent) for this row
-                }
-            }
-
-            _ = PushWordToAnkiAsync(anki, word, key, context);
-        }
-
-        private void PushSentenceToAnkiOnce(AnkiConnectClient anki, SavedSentence sentence, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
-        {
-            var key = "sentence\n" + (sentence.EntryKey ?? string.Empty) + "\n" + WordStore.NormalizeWord(sentence.Sentence);
-            lock (_ankiGate)
-            {
-                if (!_ankiPushed.Add(key))
-                {
+                    _ankiDirty.Add(key);
                     return;
                 }
+
+                _ankiSyncing.Add(key);
+                _ankiDirty.Remove(key);
             }
 
-            _ = PushSentenceToAnkiAsync(anki, sentence, key, context);
+            _ = SyncAnkiRowAsync(anki, sentence, key, entryKey ?? string.Empty, unit ?? string.Empty, context);
         }
 
-        /// <summary>Pushes the saved row (with any answers filled in so far) if AnkiConnect is on and it was not sent yet.</summary>
-        private void PushSavedWordFromStore(string entryKey, string word, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        private void ScheduleAnkiSyncForCard(StudyCard card, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             var anki = _dependencies.AnkiConnect;
-            var words = _dependencies.SavedWords;
-            if (anki == null || words == null)
+            if (anki == null || _dependencies.SavedWords == null)
             {
                 return;
             }
 
-            var row = words.Find(entryKey, word);
-            if (row != null)
+            if (card.Scope == StudyCardScope.Word)
             {
-                PushWordToAnkiOnce(anki, row, context);
+                ScheduleAnkiSync(anki, false, card.Line.Key, card.Word, context);
+            }
+            else
+            {
+                ScheduleAnkiSync(anki, true, card.Line.Key, card.Sentence, context);
             }
         }
 
-        private void PushSavedSentenceFromStore(string entryKey, string sentence, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        private static string AnkiRowKey(bool sentence, string? entryKey, string? unit) =>
+            (sentence ? "sentence\n" : "word\n") + (entryKey ?? string.Empty) + "\n" + WordStore.NormalizeWord(unit ?? string.Empty);
+
+        private async Task SyncAnkiRowAsync(
+            AnkiConnectClient anki,
+            bool sentence,
+            string key,
+            string entryKey,
+            string unit,
+            IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
-            var anki = _dependencies.AnkiConnect;
             var words = _dependencies.SavedWords;
-            if (anki == null || words == null)
+            if (words == null)
             {
+                lock (_ankiGate)
+                {
+                    _ankiDirty.Remove(key);
+                    _ankiSyncing.Remove(key);
+                }
+
                 return;
             }
 
-            var row = words.FindSentence(entryKey, sentence);
-            if (row != null)
+            try
             {
-                PushSentenceToAnkiOnce(anki, row, context);
+                while (true)
+                {
+                    var wordRow = sentence ? null : words.Find(entryKey, unit);
+                    var sentenceRow = sentence ? words.FindSentence(entryKey, unit) : null;
+                    if (wordRow == null && sentenceRow == null)
+                    {
+                        break; // row vanished (should not happen)
+                    }
+
+                    var noteId = sentence ? sentenceRow!.AnkiNoteId : wordRow!.AnkiNoteId;
+                    if (noteId.HasValue)
+                    {
+                        try
+                        {
+                            if (sentence)
+                            {
+                                await anki.UpdateSentenceAsync(sentenceRow!, noteId.Value).ConfigureAwait(false);
+                            }
+                            else
+                            {
+                                await anki.UpdateWordAsync(wordRow!, noteId.Value).ConfigureAwait(false);
+                            }
+                        }
+                        catch (AnkiConnectException e) when (e.Message.IndexOf("not found", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            // The note was deleted in Anki: forget its id so a later save/reveal adds it again.
+                            if (sentence)
+                            {
+                                words.SetSentenceAnkiNoteId(entryKey, unit, null);
+                            }
+                            else
+                            {
+                                words.SetAnkiNoteId(entryKey, unit, null);
+                            }
+
+                            context.Publish(new StudyLabel(
+                                $"AnkiConnect: note {noteId.Value} for {(sentence ? "sentence" : "word")} \"{StudyFormat.Clip(unit, 50)}\" was not found in Anki; it will be added again on the next save or reveal"));
+                            break;
+                        }
+
+                        context.Publish(new StudyLabel(sentence
+                            ? $"AnkiConnect: updated sentence \"{StudyFormat.Clip(unit, 50)}\" ({entryKey}) in Anki"
+                            : $"AnkiConnect: updated \"{unit}\" ({entryKey}) in Anki"));
+                    }
+                    else
+                    {
+                        var result = sentence
+                            ? await anki.AddSentenceAsync(sentenceRow!).ConfigureAwait(false)
+                            : await anki.AddWordAsync(wordRow!).ConfigureAwait(false);
+                        if (result.Outcome == AnkiConnectOutcome.Added && result.NoteId.HasValue)
+                        {
+                            try
+                            {
+                                if (sentence)
+                                {
+                                    words.SetSentenceAnkiNoteId(entryKey, unit, result.NoteId.Value);
+                                }
+                                else
+                                {
+                                    words.SetAnkiNoteId(entryKey, unit, result.NoteId.Value);
+                                }
+                            }
+                            catch (Exception e)
+                            {
+                                context.Publish(new StudyLabel("AnkiConnect: note added, but its id could not be saved locally: " + e.Message));
+                            }
+
+                            context.Publish(new StudyLabel(sentence
+                                ? $"AnkiConnect: added sentence \"{StudyFormat.Clip(unit, 50)}\" ({entryKey}) to the Anki deck (#{result.NoteId.Value})"
+                                : $"AnkiConnect: added \"{unit}\" ({entryKey}) to the Anki deck (#{result.NoteId.Value})"));
+                        }
+                        else
+                        {
+                            context.Publish(new StudyLabel(sentence
+                                ? $"AnkiConnect: sentence \"{StudyFormat.Clip(unit, 50)}\" ({entryKey}) is already in Anki"
+                                : $"AnkiConnect: \"{unit}\" ({entryKey}) is already in Anki"));
+                        }
+                    }
+
+                    lock (_ankiGate)
+                    {
+                        if (_ankiDirty.Remove(key))
+                        {
+                            continue; // the row changed while this call ran: sync again with the latest row
+                        }
+
+                        _ankiSyncing.Remove(key);
+                        return;
+                    }
+                }
+
+                lock (_ankiGate)
+                {
+                    _ankiDirty.Remove(key);
+                    _ankiSyncing.Remove(key);
+                }
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("AnkiConnect sync failed (the card and its answers are still saved locally): " + e.Message));
+                lock (_ankiGate)
+                {
+                    _ankiDirty.Remove(key);
+                    _ankiSyncing.Remove(key);
+                }
             }
         }
 
@@ -778,6 +893,12 @@ namespace DiscoStudy.Core
             else
             {
                 UpdateSavedSentence(card, context);
+            }
+
+            // Keep the optional AnkiConnect note in step with the row (add first time, update later).
+            if (card.Saved)
+            {
+                ScheduleAnkiSyncForCard(card, context);
             }
         }
 
@@ -1210,9 +1331,9 @@ namespace DiscoStudy.Core
             if (_dependencies.AnkiConnect != null && result.Word != null && !waitingForAi)
             {
                 // Fire-and-forget: a slow or closed Anki app never blocks saving the row locally.
-                // A save made while the AI answer is still loading is pushed once the answer
+                // A save made while the AI answer is still loading is synced once the answer
                 // lands and fills the row (so the Anki note is not left with a gloss-only back).
-                PushWordToAnkiOnce(_dependencies.AnkiConnect, result.Word, context);
+                ScheduleAnkiSyncForCard(card, context);
             }
 
             switch (result.Outcome)
@@ -1269,7 +1390,7 @@ namespace DiscoStudy.Core
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
             if (_dependencies.AnkiConnect != null && result.Sentence != null && !waitingForAi)
             {
-                PushSentenceToAnkiOnce(_dependencies.AnkiConnect, result.Sentence, context);
+                ScheduleAnkiSyncForCard(card, context);
             }
 
             switch (result.Outcome)
@@ -1288,46 +1409,6 @@ namespace DiscoStudy.Core
                 case SaveOutcome.Duplicate:
                     context.Publish(new StudyLabel($"Already saved: \"{StudyFormat.Clip(card.Sentence, 60)}\" in {card.Line.Key}"));
                     break;
-            }
-        }
-
-        private async Task PushWordToAnkiAsync(AnkiConnectClient anki, SavedWord word, string key, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
-        {
-            try
-            {
-                var result = await anki.AddWordAsync(word).ConfigureAwait(false);
-                context.Publish(new StudyLabel(result.Outcome == AnkiConnectOutcome.Added
-                    ? $"AnkiConnect: added \"{word.Word}\" ({word.EntryKey}) to the Anki deck (#{result.NoteId?.ToString() ?? "?"})"
-                    : $"AnkiConnect: \"{word.Word}\" ({word.EntryKey}) is already in Anki"));
-            }
-            catch (Exception e)
-            {
-                lock (_ankiGate)
-                {
-                    _ankiPushed.Remove(key); // allow a later save/reveal to retry the push
-                }
-
-                context.Publish(new StudyLabel("AnkiConnect push failed (the card is still saved locally): " + e.Message));
-            }
-        }
-
-        private async Task PushSentenceToAnkiAsync(AnkiConnectClient anki, SavedSentence sentence, string key, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
-        {
-            try
-            {
-                var result = await anki.AddSentenceAsync(sentence).ConfigureAwait(false);
-                context.Publish(new StudyLabel(result.Outcome == AnkiConnectOutcome.Added
-                    ? $"AnkiConnect: added sentence \"{StudyFormat.Clip(sentence.Sentence, 50)}\" ({sentence.EntryKey}) to the Anki deck (#{result.NoteId?.ToString() ?? "?"})"
-                    : $"AnkiConnect: sentence \"{StudyFormat.Clip(sentence.Sentence, 50)}\" ({sentence.EntryKey}) is already in Anki"));
-            }
-            catch (Exception e)
-            {
-                lock (_ankiGate)
-                {
-                    _ankiPushed.Remove(key);
-                }
-
-                context.Publish(new StudyLabel("AnkiConnect push failed (the card is still saved locally): " + e.Message));
             }
         }
 
@@ -1628,7 +1709,7 @@ namespace DiscoStudy.Core
                     var card = CurrentOpenCard(state, lookupId, StudyCardScope.Sentence);
                     if (card != null && card.Saved)
                     {
-                        PushSavedSentenceFromStore(card.Line.Key, card.Sentence, context);
+                        ScheduleAnkiSyncForCard(card, context);
                     }
 
                     return true;
@@ -1650,7 +1731,6 @@ namespace DiscoStudy.Core
                     if (card.Saved)
                     {
                         UpdateSavedCard(card.WithSentence(LlmStatus.Success, answer, string.Empty), context);
-                        PushSavedSentenceFromStore(card.Line.Key, card.Sentence, context);
                     }
                 }
 
@@ -1695,7 +1775,7 @@ namespace DiscoStudy.Core
                     var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
                     if (card != null && card.Saved)
                     {
-                        PushSavedWordFromStore(card.Line.Key, card.Word, context);
+                        ScheduleAnkiSyncForCard(card, context);
                     }
 
                     return true;
@@ -1717,8 +1797,7 @@ namespace DiscoStudy.Core
                     context.Publish(new StudyLabel(ShownLog(answer, fromCache: false, _dependencies.Settings.TargetLanguage)));
                     if (card.Saved)
                     {
-                        UpdateSavedRow(card.WithLlm(updatedLlm), context);
-                        PushSavedWordFromStore(card.Line.Key, card.Word, context);
+                        UpdateSavedCard(card.WithLlm(updatedLlm), context);
                     }
                 }
 

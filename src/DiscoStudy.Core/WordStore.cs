@@ -50,6 +50,12 @@ namespace DiscoStudy.Core
         /// "learning"/"tray"). The mod does not manage learning and the exporter exports every row.
         /// </summary>
         public string Status { get; set; } = WordStore.StatusSaved;
+
+        /// <summary>
+        /// Anki note id from the optional AnkiConnect push (null when the row was never pushed);
+        /// later reveals use it to update the note in Anki. Ignored by the .apkg exporter.
+        /// </summary>
+        public long? AnkiNoteId { get; set; }
     }
 
     /// <summary>Everything the view sends when the reader explicitly saves the open word/phrase card.</summary>
@@ -178,6 +184,9 @@ namespace DiscoStudy.Core
         public string SavedAtUtc { get; set; } = string.Empty;
 
         public string Status { get; set; } = WordStore.StatusSaved;
+
+        /// <summary>Anki note id from the optional AnkiConnect push (null when never pushed).</summary>
+        public long? AnkiNoteId { get; set; }
     }
 
     /// <summary>Everything the executor sends when the reader explicitly saves a sentence card.</summary>
@@ -764,6 +773,70 @@ namespace DiscoStudy.Core
             lock (_gate)
             {
                 return FindSentenceLocked(entryKey ?? string.Empty, sentence ?? string.Empty);
+            }
+        }
+
+        /// <summary>Remembers the AnkiConnect note id of a saved word (persisted in words.json); false when the row does not exist.</summary>
+        public bool SetAnkiNoteId(string entryKey, string word, long? noteId)
+        {
+            lock (_gate)
+            {
+                var row = FindLocked(entryKey ?? string.Empty, word ?? string.Empty);
+                if (row == null)
+                {
+                    return false;
+                }
+
+                if (row.AnkiNoteId == noteId)
+                {
+                    return false;
+                }
+
+                var previous = row.AnkiNoteId;
+                row.AnkiNoteId = noteId;
+                try
+                {
+                    PersistLocked();
+                }
+                catch (Exception)
+                {
+                    row.AnkiNoteId = previous;
+                    throw;
+                }
+
+                return true;
+            }
+        }
+
+        /// <summary>Remembers the AnkiConnect note id of a saved sentence (persisted in words.json); false when the row does not exist.</summary>
+        public bool SetSentenceAnkiNoteId(string entryKey, string sentence, long? noteId)
+        {
+            lock (_gate)
+            {
+                var row = FindSentenceLocked(entryKey ?? string.Empty, sentence ?? string.Empty);
+                if (row == null)
+                {
+                    return false;
+                }
+
+                if (row.AnkiNoteId == noteId)
+                {
+                    return false;
+                }
+
+                var previous = row.AnkiNoteId;
+                row.AnkiNoteId = noteId;
+                try
+                {
+                    PersistLocked();
+                }
+                catch (Exception)
+                {
+                    row.AnkiNoteId = previous;
+                    throw;
+                }
+
+                return true;
             }
         }
 

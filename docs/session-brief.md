@@ -52,7 +52,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **299 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **304 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -189,7 +189,8 @@ whole-word verbatim validation keeping the sentence's own casing; JSON must be a
 instead of echoed as translation), `ReplyOptionIdentity.cs` (reply options deduped: first keeps
 destination entry id, later duplicates get unique negative synthetic id; used by DialogueCapture),
 `AnkiConnectClient.cs` (optional `[Anki] ConnectUrl` push: createDeck, modelNames/createModel with
-export_anki.py's fields/template/CSS, addNote, duplicate → AlreadyInAnki),
+export_anki.py's fields/template/CSS, addNote, duplicate → AlreadyInAnki, updateNoteFields for
+later reveals),
 `DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs`
 (MaxSensesShown 3, ClipWords word-boundary clip; still contains old unshown helpers Status,
 Title, Llm, WordNet — tests use them), `Mvi/Store.cs`.
@@ -439,17 +440,35 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   by `ThrowIfCancellationRequested` after the await, so a cancelled lookup is never cached (the
   old stale-result test now asserts cancelled + not cached). 6 new Core tests. Rebuilt, redeployed
   and live-re-verified the AnkiConnect push against the mock server after the fixes.
+- **AnkiConnect later-reveal updates**: `SavedWord` / `SavedSentence` gain `ankiNoteId`
+  (persisted in `words.json`, ignored by the exporter); a successful `addNote` stores the id on
+  the row (`WordStore.SetAnkiNoteId` / `SetSentenceAnkiNoteId`). Every saved-row update (word
+  rung reveals via `SendRevealed`, sentence translation reveal, LLM answer completion, duplicate
+  save) schedules a per-row Anki sync worker: no note id → `addNote`; note id → `updateNoteFields`
+  for that id (new `AnkiConnectClient.UpdateWordAsync`/`UpdateSentenceAsync`/`UpdateNoteAsync`,
+  outcome `Updated`). Requests arriving while a call is in flight are coalesced (`_ankiSyncing` +
+  `_ankiDirty`), so a reveal racing the initial add is sent as a follow-up update with the latest
+  row. A duplicate save in a new session uses the persisted id to update instead of re-adding; a
+  note deleted in Anki ("not found") clears the stored id so the next save/reveal re-adds it.
+  Existing rows imported into Anki via the `.apkg` / refused as duplicate have no stored id and
+  are still reported as already in Anki (not updated). 5 new Core tests (client update request
+  shapes, word/sentence later-reveal updates, persisted-id duplicate save). Live-verified against
+  the mock AnkiConnect server with `CloseAfterSave=false`: save word `again` at rung 2 → addNote
+  (#1234567890, `ankiNoteId` written to words.json) → rung 3 meaning → `updateNoteFields` id
+  1234567890 → rung 4 translation → another `updateNoteFields`; log showed
+  `AnkiConnect: updated "again" (29:582) in Anki` after each reveal.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 299 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  session: 304 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
 
 ## Still open / next work
 
 1. **AnkiConnect follow-ups (optional)**: real Anki desktop app + AnkiConnect add-on not
-   live-tested (mock HTTP server was); later reveals after the initial push update `words.json`
-   (and a fresh .apkg) but are not re-pushed to an existing Anki note (no updateNoteFields);
-   duplicate saves only retry the push across restarts/sessions (within one session the row is
-   pushed once).
+   live-tested (mock HTTP server was, including later-reveal `updateNoteFields`); notes that were
+   imported from the `.apkg` or refused as duplicates in Anki have no stored `ankiNoteId`, so they
+   are never updated via AnkiConnect; if a note is deleted in Anki the id is cleared on the next
+   failed update and re-added on the following save/reveal; a failed update is not retried
+   automatically until the next save/reveal/duplicate save.
 2. **Export convenience follow-up (optional)**: double-click launchers exist; no in-game export
    action/button (would need chrome text on the panel or a new mouse control; skipped).
 3. **Remaining code-review / cleanup (low)**: transcript object pooling (fast path avoids

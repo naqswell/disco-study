@@ -39,8 +39,10 @@ Agreed decisions for the project (from planning rounds).
    import whenever needed — no Anki server required. *Added 2026-12-29:* AnkiConnect
    is an optional setting only — `[Anki] ConnectUrl` (empty by default = off);
    when set, a card save also pushes the note to the running Anki app
-   (`AnkiConnectClient`, creates the deck/note types on first use) and a failed
-   push is only logged, never blocking or undoing the local save.
+   (`AnkiConnectClient`, creates the deck/note types on first use), a failed
+   push is only logged, never blocking or undoing the local save, and the note
+   id is kept on the row (`words.json` `ankiNoteId`) so later reveals update
+   the existing note with `updateNoteFields`.
 6. **"Easy English" pack** — parallel project; rewrite pack loaded as a
    substitute language, toggled with the game's Q key.
 7. **One repo, three build targets** — shared C# plugin source compiled per

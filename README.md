@@ -127,8 +127,9 @@ generator come in later steps.
 
 While playing, open a word, phrase or sentence card and click `Save` (or press
 `Ctrl/Cmd+S`). Saved words and sentence cards live in
-`BepInEx/plugins/DiscoStudy/words.json` (`words` and `sentences` lists). To build an
-Anki deck:
+`BepInEx/plugins/DiscoStudy/words.json` (`words` and `sentences` lists; an
+optional `ankiNoteId` field records the AnkiConnect note when one was pushed).
+To build an Anki deck:
 
 ```sh
 python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
@@ -155,9 +156,10 @@ after saving.
 If you use the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on,
 set `[Anki] ConnectUrl = http://127.0.0.1:8765` in the plugin config and every
 saved card is also pushed straight into your running Anki collection (the deck
-and both note types are created on first use). Leave it empty (default) to use
-only the portable `.apkg` workflow; a failed push is only logged and never blocks
-saving locally.
+and both note types are created on first use). Later reveals of a saved card
+update that same Anki note, and the note id is stored on the row in `words.json`.
+Leave it empty (default) to use only the portable `.apkg` workflow; a failed push
+is only logged and never blocks saving locally.
 
 See [docs/architecture.md](docs/architecture.md),
 [docs/decisions.md](docs/decisions.md) and [docs/roadmap.md](docs/roadmap.md).

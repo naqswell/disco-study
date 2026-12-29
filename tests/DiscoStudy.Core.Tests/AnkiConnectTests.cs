@@ -245,6 +245,44 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
+        public async Task Updating_a_word_sends_updateNoteFields_for_the_stored_note_id()
+        {
+            var handler = new AnkiHandler(request => request.GetProperty("action").GetString() == "updateNoteFields"
+                ? Ok("null")
+                : Error("unexpected action"));
+            using var client = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+
+            var result = await client.UpdateWordAsync(Word(), 987654321);
+
+            Assert.Equal(AnkiConnectOutcome.Updated, result.Outcome);
+            Assert.Equal(987654321L, result.NoteId);
+            Assert.Single(handler.Requests);
+            var request = handler.Requests[0];
+            Assert.Equal("updateNoteFields", request.GetProperty("action").GetString());
+            var note = request.GetProperty("params").GetProperty("note");
+            Assert.Equal(987654321L, note.GetProperty("id").GetInt64());
+            var fields = note.GetProperty("fields");
+            Assert.Contains("{{c1::squalor}}", fields.GetProperty("Text").GetString());
+            Assert.Contains("Здесь царит нищета.", fields.GetProperty("Back Extra").GetString());
+        }
+
+        [Fact]
+        public async Task Updating_a_sentence_sends_updateNoteFields_for_the_stored_note_id()
+        {
+            var handler = new AnkiHandler(request => request.GetProperty("action").GetString() == "updateNoteFields"
+                ? Ok("null")
+                : Error("unexpected action"));
+            using var client = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+
+            var result = await client.UpdateSentenceAsync(Sentence(), 42);
+
+            Assert.Equal(AnkiConnectOutcome.Updated, result.Outcome);
+            var note = handler.Requests[0].GetProperty("params").GetProperty("note");
+            Assert.Equal(42L, note.GetProperty("id").GetInt64());
+            Assert.Contains("{{c1::squalor here}}", note.GetProperty("fields").GetProperty("Text").GetString());
+        }
+
+        [Fact]
         public async Task A_duplicate_note_is_reported_as_already_in_anki_not_as_a_failure()
         {
             var handler = new AnkiHandler(request =>
@@ -386,6 +424,7 @@ namespace DiscoStudy.Core.Tests
                 case "createDeck": return Ok("1");
                 case "modelNames": return Ok("[\"DiscoStudy Sentence\",\"DiscoStudy Sentence Cloze\"]");
                 case "addNote": return Ok("777");
+                case "updateNoteFields": return Ok("null");
                 default: return Error("unexpected action");
             }
         }
@@ -546,7 +585,128 @@ namespace DiscoStudy.Core.Tests
             Assert.False(store.State.IsOpen);
             Assert.Equal(1, workspace.Words.Count);
             Assert.Equal(1, new WordStore(workspace.Words.FilePath).Count);
-            await WaitForLabelAsync(labels, "AnkiConnect push failed");
+            await WaitForLabelAsync(labels, "AnkiConnect sync failed");
+        }
+
+        private static async Task WaitForAsync(Func<bool> condition, string what)
+        {
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (!condition())
+            {
+                if (DateTime.UtcNow >= deadline)
+                {
+                    throw new TimeoutException("Condition was not met in time: " + what);
+                }
+
+                await Task.Delay(5);
+            }
+        }
+
+        [Fact]
+        public async Task A_later_word_reveal_updates_the_existing_Anki_note_and_persists_its_id()
+        {
+            using var workspace = new Workspace();
+            var handler = new StubHandler(Successful);
+            using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki));
+            var labels = new ConcurrentQueue<string>();
+            store.ObserveLabels(label => labels.Enqueue(label.Message));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 2: rephrase
+            await WaitForAsync(() => store.State.Card!.Llm.Status == LlmStatus.Success, "rung 2 answer");
+            store.Dispatch(StudyIntent.SaveCard.Instance);
+            await WaitForLabelAsync(labels, "AnkiConnect: added");
+
+            Assert.Equal(777L, workspace.Words.Words.Single().AnkiNoteId);
+            Assert.Equal(777L, new WordStore(workspace.Words.FilePath).Words.Single().AnkiNoteId);
+            Assert.Equal(1, handler.Actions.Count(a => a == "addNote"));
+            Assert.DoesNotContain("updateNoteFields", handler.Actions);
+
+            // Rung 3 (meaning) then rung 4 (translation) update the same Anki note.
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            await WaitForAsync(
+                () => workspace.Words.Words.Single().Translation.Length > 0 &&
+                      handler.Requests.Any(r => r.GetProperty("action").GetString() == "updateNoteFields" &&
+                                                r.GetProperty("params").GetProperty("note").GetProperty("fields").GetProperty("Back Extra").GetString()!.Contains("Здесь царит нищета.")),
+                "updateNoteFields with translation");
+
+            var update = handler.Requests.Last(r => r.GetProperty("action").GetString() == "updateNoteFields");
+            var note = update.GetProperty("params").GetProperty("note");
+            Assert.Equal(777L, note.GetProperty("id").GetInt64());
+            var back = note.GetProperty("fields").GetProperty("Back Extra").GetString();
+            Assert.Contains("нищета", back);
+            Assert.Contains("Здесь царит нищета.", back);
+            Assert.Equal(1, handler.Actions.Count(a => a == "addNote"));
+            Assert.True(handler.Actions.Count(a => a == "updateNoteFields") >= 1);
+        }
+
+        [Fact]
+        public async Task A_later_sentence_translation_updates_the_existing_Anki_note()
+        {
+            using var workspace = new Workspace();
+            var handler = new StubHandler(Successful);
+            using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki));
+            var labels = new ConcurrentQueue<string>();
+            store.ObserveLabels(label => labels.Enqueue(label.Message));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.SentenceRequested(Line));
+            await WaitForAsync(() => store.State.Card!.SentenceStatus == LlmStatus.Success, "sentence answer");
+            store.Dispatch(StudyIntent.SaveCard.Instance);
+            await WaitForLabelAsync(labels, "AnkiConnect: added sentence");
+            Assert.Equal(777L, workspace.Words.Sentences.Single().AnkiNoteId);
+
+            // Reveal the already-fetched translation: the row gains it and the Anki note is updated.
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            await WaitForAsync(
+                () => workspace.Words.Sentences.Single().Translation.Length > 0 &&
+                      handler.Requests.Any(r => r.GetProperty("action").GetString() == "updateNoteFields" &&
+                                                r.GetProperty("params").GetProperty("note").GetProperty("fields").GetProperty("Back Extra").GetString()!.Contains("Translation · Russian")),
+                "sentence updateNoteFields with translation");
+
+            var update = handler.Requests.Last(r => r.GetProperty("action").GetString() == "updateNoteFields");
+            var note = update.GetProperty("params").GetProperty("note");
+            Assert.Equal(777L, note.GetProperty("id").GetInt64());
+            Assert.Contains("{{c1::squalor here}}", note.GetProperty("fields").GetProperty("Text").GetString());
+            Assert.Contains("tr", note.GetProperty("fields").GetProperty("Back Extra").GetString());
+            Assert.Equal(1, handler.Actions.Count(a => a == "addNote"));
+        }
+
+        [Fact]
+        public async Task A_saved_note_id_persists_so_a_duplicate_save_in_a_new_session_updates_instead_of_re_adding()
+        {
+            using var workspace = new Workspace();
+            var handler = new StubHandler(Successful);
+            using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+            using (var first = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki)))
+            {
+                var firstLabels = new ConcurrentQueue<string>();
+                first.ObserveLabels(label => firstLabels.Enqueue(label.Message));
+                first.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+                first.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+                first.Dispatch(StudyIntent.RevealNext.Instance);
+                await WaitForAsync(() => first.State.Card!.Llm.Status == LlmStatus.Success, "first session answer");
+                first.Dispatch(StudyIntent.SaveCard.Instance);
+                await WaitForLabelAsync(firstLabels, "AnkiConnect: added");
+            }
+
+            // New game session: reload words.json (with its saved note id) and save the same word again.
+            var reloaded = new WordStore(workspace.Words.FilePath);
+            using var second = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, reloaded, false, false, anki));
+            var labels = new ConcurrentQueue<string>();
+            second.ObserveLabels(label => labels.Enqueue(label.Message));
+            second.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            second.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+            second.Dispatch(StudyIntent.SaveCard.Instance);
+
+            await WaitForLabelAsync(labels, "AnkiConnect: updated");
+            Assert.Equal(1, handler.Actions.Count(a => a == "addNote"));
+            Assert.Contains("updateNoteFields", handler.Actions);
+            Assert.Equal(777L, reloaded.Words.Single().AnkiNoteId);
         }
     }
 }

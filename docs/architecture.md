@@ -64,10 +64,14 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   app (`[Anki] ConnectUrl` empty by default = off): `createDeck`, `modelNames` / `createModel`
   (same fields, template and CSS as the exporter) and `addNote`, with duplicate notes reported as
   already in Anki. Readiness is serialised and cached per client; a concurrent "already exists"
-  model error counts as ready. The store fires the push after a save asynchronously and only logs
-  the result (a failed push never blocks or undoes the local save). A card saved while the AI
-  answer is still loading is pushed when that answer lands and fills the row (or on failure with
-  what was saved); pushes are deduplicated per saved row for the session.
+  model error counts as ready. The store syncs the row asynchronously and only logs the result (a
+  failed sync never blocks or undoes the local save). A card saved while the AI answer is still
+  loading is synced when that answer lands and fills the row (or on failure with what was saved).
+  A successful add stores the Anki note id on the row (`words.json` field `ankiNoteId`); later
+  reveals and translations of that saved card (or a duplicate save in a later session, or a retry
+  after the note was deleted in Anki, which clears the id) are sent as `updateNoteFields` for
+  that note instead of adding it again. One worker per row coalesces requests that arrive while
+  a call is in flight into one follow-up pass with the latest row data.
 - `DialogueTokenizer` — splits a dialogue line into word / whitespace /
   punctuation tokens with spans into the original string (used to render
   tappable words).

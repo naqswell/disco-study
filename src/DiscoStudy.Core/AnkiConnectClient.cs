@@ -23,6 +23,9 @@ namespace DiscoStudy.Core
 
         /// <summary>AnkiConnect refused the note as a duplicate: it is already in the collection.</summary>
         AlreadyInAnki,
+
+        /// <summary>An existing note's fields were updated (later reveals after the first push).</summary>
+        Updated,
     }
 
     public sealed class AnkiConnectResult
@@ -143,11 +146,7 @@ namespace DiscoStudy.Core
             }
 
             await EnsureReadyAsync(note.Model, cancellationToken).ConfigureAwait(false);
-            var fields = new Dictionary<string, string>
-            {
-                [TextField] = note.Front,
-                [BackField] = note.Back,
-            };
+            var fields = BuildFields(note);
             var tags = (note.Tags ?? string.Empty).Split(new[] { ' ' }, StringSplitOptions.RemoveEmptyEntries);
             var request = new
             {
@@ -176,6 +175,83 @@ namespace DiscoStudy.Core
             {
                 return new AnkiConnectResult(AnkiConnectOutcome.AlreadyInAnki, null, "Already in Anki");
             }
+        }
+
+        /// <summary>Rewrites the fields of an already-pushed word note (e.g. after a later reveal added answers).</summary>
+        public Task<AnkiConnectResult> UpdateWordAsync(SavedWord word, long noteId, CancellationToken cancellationToken = default)
+        {
+            if (word == null)
+            {
+                throw new ArgumentNullException(nameof(word));
+            }
+
+            var notes = AnkiExporter.BuildNotes(new[] { word });
+            if (notes.Count == 0)
+            {
+                throw new AnkiConnectException("Nothing to send: the saved word or its line is empty.");
+            }
+
+            return UpdateNoteAsync(notes[0], noteId, cancellationToken);
+        }
+
+        /// <summary>Rewrites the fields of an already-pushed sentence note (e.g. after its translation was revealed).</summary>
+        public Task<AnkiConnectResult> UpdateSentenceAsync(SavedSentence sentence, long noteId, CancellationToken cancellationToken = default)
+        {
+            if (sentence == null)
+            {
+                throw new ArgumentNullException(nameof(sentence));
+            }
+
+            var notes = AnkiExporter.BuildSentenceNotes(new[] { sentence });
+            if (notes.Count == 0)
+            {
+                throw new AnkiConnectException("Nothing to send: the saved sentence is empty.");
+            }
+
+            return UpdateNoteAsync(notes[0], noteId, cancellationToken);
+        }
+
+        public async Task<AnkiConnectResult> UpdateNoteAsync(AnkiNote note, long noteId, CancellationToken cancellationToken = default)
+        {
+            if (note == null)
+            {
+                throw new ArgumentNullException(nameof(note));
+            }
+
+            if (!IsConfigured)
+            {
+                throw new AnkiConnectException("AnkiConnect URL is not configured.");
+            }
+
+            if (noteId <= 0)
+            {
+                throw new AnkiConnectException("Invalid Anki note id.");
+            }
+
+            var request = new
+            {
+                action = "updateNoteFields",
+                version = 6,
+                @params = new
+                {
+                    note = new
+                    {
+                        id = noteId,
+                        fields = BuildFields(note),
+                    },
+                },
+            };
+            await InvokeAsync(request, cancellationToken).ConfigureAwait(false);
+            return new AnkiConnectResult(AnkiConnectOutcome.Updated, noteId, "Updated in Anki ✓");
+        }
+
+        private static Dictionary<string, string> BuildFields(AnkiNote note)
+        {
+            return new Dictionary<string, string>
+            {
+                [TextField] = note.Front,
+                [BackField] = note.Back,
+            };
         }
 
         /// <summary>
