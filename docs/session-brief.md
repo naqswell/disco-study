@@ -614,6 +614,15 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   `ModelPresetsFor(baseUrl)` picks the list for the chosen endpoint (other/custom → all common
   presets); the settings overlay's MODEL section uses it, and Edit… still accepts any model id.
   Core test added (`Alibaba_token_plan_endpoint_has_its_own_model_presets`). 338 Core tests.
+  Live-verified in game (`u2`–`u8`): Settings with `BaseUrl` = Alibaba Token Plan showed the
+  `Alibaba Token Plan` endpoint chip selected and the Alibaba model chips (current `gpt-4o-mini`
+  as the highlighted custom chip); clicking `qwen3.8-flash` persisted `Model = qwen3.8-flash`;
+  API key pasted via the on-screen keyboard `Paste` button (key read from the local credential
+  store, never printed) showed `Set (114 characters)` and was written to cfg; closing Settings
+  and tapping a word (`four`) + `✦ Show me more` returned a real qwen3.8-flash answer
+  (`LLM card shown ... language=Russian`). Note: qwen3.8-flash took ~15–25 s for that long
+  line/word. Game closed afterwards, cfg restored to defaults, test `words.json` and all caches
+  cleared.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
   session: 338 Core + 20 Python. Deployed Release DLLs are the latest build.
 
