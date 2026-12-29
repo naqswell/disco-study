@@ -46,7 +46,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   `d9d8a12` language packs + free dictionaries/translation, `36f8d96` full-review fixes
   (`docs/reviews/code-review-4.md`: separate dictionary request slot, save-while-loading gloss,
   Failed state + free-dictionary cache, name-skip, Unicode/pack-builder edges, round-trip fixture),
-  `12f5eff` remove `CloseAfterSave` + always keep panel open with green `✓ Saved` banner
+  `12f5eff` remove `CloseAfterSave` + always keep panel open with green `✓ Saved` banner,
+  `f6d63c8` Settings dialog above the HUD dockbar with live dockbar buttons
   (371 Core + 28 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
   Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
@@ -756,7 +757,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   Live save click later verified in game: `again` card stayed open, chip turned green `✓ Saved`,
   green banner showed `Saved ✓ — word #1 in your card list.`, `words.json` row written; test
   `words.json` removed and game closed afterwards.
-- **Settings dialog no longer overlaps the bottom HUD dockbar (2026-12-29)**: `LayoutSettingsWindow`
+- **Settings dialog no longer overlaps the bottom HUD dockbar (2026-12-29, `f6d63c8`)**: `LayoutSettingsWindow`
   now uses `SettingsTopMargin = 24` and `SettingsDockbarReserve = HudStripTop + 22` (=104), so the
   panel ends above the dockbar/buttons instead of covering the study sliders/book strip; the dim
   overlay also stops at the reserve so the dockbar stays bright. `UpdateHudButtons` no longer
