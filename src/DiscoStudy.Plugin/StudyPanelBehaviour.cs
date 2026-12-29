@@ -19,7 +19,7 @@ namespace DiscoStudy.Plugin
     /// shows/hides the panel; scrolling up pauses following, the jump pill returns to the newest
     /// line. All UI is built at runtime with legacy Unity UI.
     /// </summary>
-    public sealed class StudyPanelBehaviour : MonoBehaviour
+    public sealed partial class StudyPanelBehaviour : MonoBehaviour
     {
         // Injected MonoBehaviours need this constructor (IL2CPP).
         public StudyPanelBehaviour(IntPtr ptr)
@@ -66,17 +66,21 @@ namespace DiscoStudy.Plugin
 
         private const int PollIntervalFrames = 10;
         private const float FollowBottomThreshold = 24f;
-        // HUD book button: mimics the game's bottom-right HUD strip. The strip piece extends the
-        // game's strip to the left. The constants are relative to the GameView rect (the game's
-        // rendered viewport, which excludes the letterbox bars), so they hold on every aspect
-        // ratio: the game's strip sits flush on the view's bottom edge (0..82 units), the piece
-        // spans -800..-700 units from the view's right edge, and the icon slot pitch is ~111
-        // units (icon centre -739 / 40 units, 60-unit glyph, 16-unit underline).
-        private const float HudStripLeft = 800f;
+        // HUD buttons: mimic the game's bottom-right HUD strip. The strip piece extends the game's
+        // strip to the left and holds two icons at the game's icon pitch (~111 units): the study
+        // book (icon centre -739 from the view's right edge) and the settings sliders (-850).
+        // The constants are relative to the GameView rect (the game's rendered viewport, which
+        // excludes the letterbox bars), so they hold on every aspect ratio: the game's strip sits
+        // flush on the view's bottom edge (0..82 units), the piece spans -911..-700 units from the
+        // view's right edge, 60-unit glyphs, 16-unit underlines.
+        private const float HudStripLeft = 911f;
         private const float HudStripRight = 700f;
         private const float HudStripBottom = 0f;
         private const float HudStripTop = 82f;
+        private const float HudBookSlotWidth = 100f;
         private const float HudIconCenterRight = 739f;
+        private const float HudIconPitch = 111f;
+        private const float HudSettingsCenterRight = HudIconCenterRight + HudIconPitch;
         private const float HudIconCenterBottom = 40f;
         private const float HudIconSize = 60f;
         private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
@@ -140,6 +144,7 @@ namespace DiscoStudy.Plugin
         /// <summary>Keep the panel visible on the left from startup and follow the dialogue live.</summary>
         internal static bool Docked = true;
         internal static StudyDependencies? Dependencies;
+        internal static SettingsController? Settings;
 
         private readonly List<Chip> _chips = new List<Chip>();          // reply-option chips
         private readonly List<GameObject> _chipObjects = new List<GameObject>();
@@ -354,6 +359,7 @@ namespace DiscoStudy.Plugin
             _tObjects.Clear();
             _tChips.Clear();
             _transcriptSentenceButtons.Clear();
+            ClearSettingsReferences();
             DestroySprite(ref _roundedSprite);
             if (_canvas != null)
             {
@@ -376,6 +382,7 @@ namespace DiscoStudy.Plugin
             DestroySprite(ref _panelSprite);
             DestroySprite(ref _hudStripSprite);
             DestroySprite(ref _hudIconSprite);
+            DestroySprite(ref _hudSettingsIconSprite);
         }
 
         private static void DestroySprite(ref Sprite? sprite)
@@ -463,9 +470,17 @@ namespace DiscoStudy.Plugin
                     {
                         Render(_store.State);
                     }
+
+                    OnSettingsViewportChanged();
                 }
 
-                UpdateHudButton();
+                UpdateHudButtons();
+
+                if (_settingsVisible)
+                {
+                    UpdateSettingsInput();
+                    return;
+                }
 
                 if (Input.GetKeyDown(ToggleKey))
                 {
@@ -656,14 +671,28 @@ namespace DiscoStudy.Plugin
             if (visible != _hudButtonVisible)
             {
                 _hudButtonVisible = visible;
-                _hudButtonGo.SetActive(visible);
+                if (_hudRootGo != null)
+                {
+                    _hudRootGo.SetActive(visible);
+                }
+                else if (_hudButtonGo != null)
+                {
+                    _hudButtonGo.SetActive(visible);
+                }
+
                 _hudHovered = false;
+                _settingsHudHovered = false;
                 if (_hudTooltipGo != null && _hudTooltipGo.activeSelf)
                 {
                     _hudTooltipGo.SetActive(false);
                 }
 
-                Plugin.Logger.LogInfo(visible ? "Game HUD visible: showing study HUD button" : "Game HUD hidden: hiding study HUD button");
+                if (_settingsHudTooltipGo != null && _settingsHudTooltipGo.activeSelf)
+                {
+                    _settingsHudTooltipGo.SetActive(false);
+                }
+
+                Plugin.Logger.LogInfo(visible ? "Game HUD visible: showing study HUD buttons" : "Game HUD hidden: hiding study HUD buttons");
                 RefreshHudVisuals(_store != null && _store.State.IsOpen);
             }
         }
@@ -947,6 +976,7 @@ namespace DiscoStudy.Plugin
 
             UpdateGameViewport();
             ApplyBottomLayout();
+            BuildSettingsUi(viewRect);
 
             _root.SetActive(false);
             _built = true;
@@ -1560,6 +1590,11 @@ namespace DiscoStudy.Plugin
             if (menuOrView)
             {
                 _wasConversationActive = false;
+                if (_settingsVisible)
+                {
+                    CloseSettings("game menu or other HUD view opened");
+                }
+
                 if (_store.State.IsOpen)
                 {
                     Plugin.Logger.LogInfo("Game menu or other HUD view opened: hiding study panel");
@@ -4075,7 +4110,7 @@ namespace DiscoStudy.Plugin
 
         private static Sprite BuildHudStripSpriteCore()
         {
-            const int w = 165;
+            const int w = 348; // 211 units * 1.6465 px/unit: book + settings slots
             const int h = 135;
             var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
             texture.filterMode = FilterMode.Bilinear;
@@ -4109,13 +4144,17 @@ namespace DiscoStudy.Plugin
                 cloud[i] = (float)rng.NextDouble();
             }
 
-            // A few faint scratches in the left half, like the game's strip.
+            // A few faint scratches spread along the piece, like the game's strip.
             var scratches = new (float X0, float Y0, float X1, float Y1, float Strength)[]
             {
                 (14f, 92f, 58f, 74f, 0.50f),
                 (22f, 70f, 62f, 96f, 0.42f),
                 (48f, 40f, 96f, 22f, 0.34f),
                 (8f, 52f, 34f, 44f, 0.30f),
+                (170f, 104f, 236f, 78f, 0.42f),
+                (182f, 52f, 238f, 88f, 0.34f),
+                (262f, 36f, 322f, 58f, 0.32f),
+                (280f, 98f, 334f, 74f, 0.28f),
             };
 
             for (var y = 0; y < h; y++)
@@ -4301,93 +4340,137 @@ namespace DiscoStudy.Plugin
 
         private void BuildHudButton(Transform canvas)
         {
-            var go = new GameObject("StudyHudButton");
-            var hit = go.AddComponent<Image>();
-            hit.color = new Color(0f, 0f, 0f, 0f);
-            hit.raycastTarget = true;
-            var rect = hit.rectTransform;
-            rect.SetParent(canvas, false);
-            rect.anchorMin = new Vector2(1f, 0f);
-            rect.anchorMax = new Vector2(1f, 0f);
-            rect.pivot = new Vector2(1f, 0f);
-            rect.anchoredPosition = new Vector2(-HudStripRight, HudStripBottom);
-            rect.sizeDelta = new Vector2(HudStripLeft - HudStripRight, HudStripTop - HudStripBottom);
-            _hudButtonRect = rect;
-            _hudButtonGo = go;
+            // One container for the whole strip extension: the shared painted piece plus the two
+            // icon slots (study book, settings sliders), so hiding/showing the HUD strip hides both.
+            var rootGo = new GameObject("StudyHudButtons");
+            var rootRect = rootGo.AddComponent<RectTransform>();
+            rootRect.SetParent(canvas, false);
+            rootRect.anchorMin = new Vector2(1f, 0f);
+            rootRect.anchorMax = new Vector2(1f, 0f);
+            rootRect.pivot = new Vector2(1f, 0f);
+            rootRect.anchoredPosition = new Vector2(-HudStripRight, HudStripBottom);
+            rootRect.sizeDelta = new Vector2(HudStripLeft - HudStripRight, HudStripTop - HudStripBottom);
+            _hudRootGo = rootGo;
 
-            // Strip piece that extends the game's HUD strip to the left.
+            // Strip piece that extends the game's HUD strip to the left (spans both icons).
             var stripGo = new GameObject("Strip");
             var strip = stripGo.AddComponent<Image>();
             strip.sprite = BuildHudStripSprite();
             strip.color = Color.white;
             strip.raycastTarget = false;
             var stripRect = strip.rectTransform;
-            stripRect.SetParent(rect, false);
+            stripRect.SetParent(rootRect, false);
             stripRect.anchorMin = new Vector2(0f, 0f);
             stripRect.anchorMax = new Vector2(1f, 1f);
             stripRect.offsetMin = new Vector2(0f, 0f);
             stripRect.offsetMax = new Vector2(0f, 0f);
 
+            // Book slot: hit rect spanning right offsets 700..800 from the view's right edge.
+            var go = new GameObject("StudyHudButton");
+            var hit = go.AddComponent<Image>();
+            hit.color = new Color(0f, 0f, 0f, 0f);
+            hit.raycastTarget = true;
+            var rect = hit.rectTransform;
+            rect.SetParent(rootRect, false);
+            rect.anchorMin = new Vector2(1f, 0f);
+            rect.anchorMax = new Vector2(1f, 0f);
+            rect.pivot = new Vector2(1f, 0f);
+            rect.anchoredPosition = Vector2.zero;
+            rect.sizeDelta = new Vector2(HudBookSlotWidth, HudStripTop - HudStripBottom);
+            _hudButtonRect = rect;
+            _hudButtonGo = go;
+
             // Line-art book icon, same size and weight as the game's HUD icons.
-            var iconGo = new GameObject("Icon");
+            _hudIcon = CreateHudIcon(rect, "Icon", BuildBookIconSprite(), -(HudIconCenterRight - HudStripRight));
+            _hudUnderline = CreateHudUnderline(rect, "Underline", -(HudIconCenterRight - HudStripRight));
+
+            // Settings slot: hit rect spanning right offsets 800..911 from the view's right edge.
+            var settingsGo = new GameObject("StudySettingsHudButton");
+            var settingsHit = settingsGo.AddComponent<Image>();
+            settingsHit.color = new Color(0f, 0f, 0f, 0f);
+            settingsHit.raycastTarget = true;
+            _settingsHudRect = settingsHit.rectTransform;
+            _settingsHudRect.SetParent(rootRect, false);
+            _settingsHudRect.anchorMin = new Vector2(1f, 0f);
+            _settingsHudRect.anchorMax = new Vector2(1f, 0f);
+            _settingsHudRect.pivot = new Vector2(1f, 0f);
+            _settingsHudRect.anchoredPosition = new Vector2(-HudBookSlotWidth, 0f);
+            _settingsHudRect.sizeDelta = new Vector2(HudStripLeft - HudStripRight - HudBookSlotWidth, HudStripTop - HudStripBottom);
+            _settingsHudGo = settingsGo;
+            var settingsIconX = -(HudSettingsCenterRight - (HudStripRight + HudBookSlotWidth));
+            _settingsHudIcon = CreateHudIcon(_settingsHudRect, "SettingsIcon", BuildSettingsIconSprite(), settingsIconX);
+            _settingsHudUnderline = CreateHudUnderline(_settingsHudRect, "SettingsUnderline", settingsIconX);
+
+            // Hover tooltips above the HUD piece: what each icon is and how to start.
+            _hudTooltipGo = CreateHudTooltip(canvas, "HudTooltip", "Study words · H — click a word, drag for a phrase", -(HudStripRight + 50f));
+            _settingsHudTooltipGo = CreateHudTooltip(canvas, "SettingsHudTooltip", "Settings · language, AI model, Anki", -HudSettingsCenterRight);
+
+            _hudButtonVisible = true;
+            RefreshHudVisuals(false);
+            UpdateHudVisibility();
+        }
+
+        private Image CreateHudIcon(RectTransform slot, string name, Sprite sprite, float anchoredX)
+        {
+            var iconGo = new GameObject(name);
             var icon = iconGo.AddComponent<Image>();
-            icon.sprite = BuildBookIconSprite();
+            icon.sprite = sprite;
             icon.color = HudIconColor;
             icon.raycastTarget = false;
             var iconRect = icon.rectTransform;
-            iconRect.SetParent(rect, false);
+            iconRect.SetParent(slot, false);
             iconRect.anchorMin = new Vector2(1f, 0f);
             iconRect.anchorMax = new Vector2(1f, 0f);
             iconRect.pivot = new Vector2(0.5f, 0.5f);
-            iconRect.anchoredPosition = new Vector2(-(HudIconCenterRight - HudStripRight), HudIconCenterBottom - HudStripBottom);
+            iconRect.anchoredPosition = new Vector2(anchoredX, HudIconCenterBottom - HudStripBottom);
             iconRect.sizeDelta = new Vector2(HudIconSize, HudIconSize);
-            _hudIcon = icon;
+            return icon;
+        }
 
-            // Short gold underline under the icon, shown while the study panel is open.
-            var lineGo = new GameObject("Underline");
+        private Image CreateHudUnderline(RectTransform slot, string name, float anchoredX)
+        {
+            var lineGo = new GameObject(name);
             var line = lineGo.AddComponent<Image>();
             line.sprite = RoundedSprite();
             line.type = Image.Type.Sliced;
             line.color = GoldColor;
             line.raycastTarget = false;
             var lineRect = line.rectTransform;
-            lineRect.SetParent(rect, false);
+            lineRect.SetParent(slot, false);
             lineRect.anchorMin = new Vector2(1f, 0f);
             lineRect.anchorMax = new Vector2(1f, 0f);
             lineRect.pivot = new Vector2(0.5f, 0.5f);
-            lineRect.anchoredPosition = new Vector2(-(HudIconCenterRight - HudStripRight), 16f - HudStripBottom);
+            lineRect.anchoredPosition = new Vector2(anchoredX, 16f - HudStripBottom);
             lineRect.sizeDelta = new Vector2(24f, 2.5f);
-            _hudUnderline = line;
+            return line;
+        }
 
-            // Hover tooltip above the HUD piece: says what the book icon is and how to start.
-            var tipGo = new GameObject("HudTooltip");
+        private GameObject CreateHudTooltip(Transform canvas, string name, string text, float anchoredX)
+        {
+            var tipGo = new GameObject(name);
             var tipBg = tipGo.AddComponent<Image>();
             tipBg.sprite = RoundedSprite();
             tipBg.type = Image.Type.Sliced;
             tipBg.color = new Color(0.075f, 0.085f, 0.105f, 0.94f);
             tipBg.raycastTarget = false;
-            var tipText = CreateText(tipGo.transform, "HudTooltipText", 15, new Color(0.94f, 0.92f, 0.88f, 1f), FontStyle.Normal, TextAnchor.MiddleCenter);
+            var tipText = CreateText(tipGo.transform, name + "Text", 15, new Color(0.94f, 0.92f, 0.88f, 1f), FontStyle.Normal, TextAnchor.MiddleCenter);
             tipText.horizontalOverflow = HorizontalWrapMode.Overflow;
-            tipText.text = "Study words · H — click a word, drag for a phrase";
+            tipText.text = text;
             var tipWidth = tipText.preferredWidth + 26f;
             var tipRect = tipBg.rectTransform;
             tipRect.SetParent(canvas, false);
             tipRect.anchorMin = new Vector2(1f, 0f);
             tipRect.anchorMax = new Vector2(1f, 0f);
             tipRect.pivot = new Vector2(0.5f, 0f);
-            tipRect.anchoredPosition = new Vector2(-(HudStripRight + 50f), HudStripTop + 14f);
+            tipRect.anchoredPosition = new Vector2(anchoredX, HudStripTop + 14f);
             tipRect.sizeDelta = new Vector2(tipWidth, 30f);
             var tipTextRect = tipText.rectTransform;
             tipTextRect.anchorMin = new Vector2(0f, 0f);
             tipTextRect.anchorMax = new Vector2(1f, 1f);
             tipTextRect.offsetMin = new Vector2(0f, 0f);
             tipTextRect.offsetMax = new Vector2(0f, 0f);
-            _hudTooltipGo = tipGo;
             tipGo.SetActive(false);
-
-            _hudButtonVisible = true;
-            RefreshHudVisuals(false);
-            UpdateHudVisibility();
+            return tipGo;
         }
 
         private void RefreshHudVisuals(bool panelOpen)
@@ -4404,31 +4487,83 @@ namespace DiscoStudy.Plugin
             _hudUnderline.color = _hudHovered ? HighlightColor : GoldColor;
             if (_hudTooltipGo != null)
             {
-                var showTip = _hudHovered && _hudButtonVisible;
+                var showTip = _hudHovered && _hudButtonVisible && !_settingsVisible;
                 if (_hudTooltipGo.activeSelf != showTip)
                 {
                     _hudTooltipGo.SetActive(showTip);
                 }
             }
+
+            if (_settingsHudIcon != null && _settingsHudUnderline != null)
+            {
+                _settingsHudIcon.color = _settingsVisible
+                    ? (_settingsHudHovered ? HighlightColor : GoldColor)
+                    : (_settingsHudHovered ? HudIconHoverColor : HudIconColor);
+                _settingsHudUnderline.enabled = _settingsVisible;
+                _settingsHudUnderline.color = _settingsHudHovered ? HighlightColor : GoldColor;
+            }
+
+            if (_settingsHudTooltipGo != null)
+            {
+                var showSettingsTip = _settingsHudHovered && _hudButtonVisible && !_settingsVisible;
+                if (_settingsHudTooltipGo.activeSelf != showSettingsTip)
+                {
+                    _settingsHudTooltipGo.SetActive(showSettingsTip);
+                }
+            }
         }
 
-        /// <summary>Hover highlight and click-to-toggle for the HUD book button while the HUD is on screen.</summary>
-        private void UpdateHudButton()
+        /// <summary>Hover highlight and click-to-toggle for the two HUD buttons (study book, settings) while the HUD is on screen.</summary>
+        private void UpdateHudButtons()
         {
             if (_hudButtonRect == null || _store == null || !_hudButtonVisible)
             {
                 return;
             }
 
-            var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
-            var over = RectTransformUtility.RectangleContainsScreenPoint(_hudButtonRect, mouse, null);
-            if (over != _hudHovered)
+            if (_settingsVisible)
             {
-                _hudHovered = over;
+                // The settings dialog covers the HUD strip; its own buttons handle input.
+                if (_hudHovered || _settingsHudHovered)
+                {
+                    _hudHovered = false;
+                    _settingsHudHovered = false;
+                    RefreshHudVisuals(_store.State.IsOpen);
+                }
+
+                return;
+            }
+
+            var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+            var overSettings = _settingsHudRect != null &&
+                               RectTransformUtility.RectangleContainsScreenPoint(_settingsHudRect, mouse, null);
+            var overBook = !overSettings &&
+                           RectTransformUtility.RectangleContainsScreenPoint(_hudButtonRect, mouse, null);
+            if (overBook != _hudHovered || overSettings != _settingsHudHovered)
+            {
+                _hudHovered = overBook;
+                _settingsHudHovered = overSettings;
                 RefreshHudVisuals(_store.State.IsOpen);
             }
 
-            if (over && Input.GetMouseButtonDown(0))
+            if (!Input.GetMouseButtonDown(0))
+            {
+                return;
+            }
+
+            if (overSettings)
+            {
+                Plugin.Logger.LogInfo(_settingsVisible ? "HUD settings button clicked (closing)" : "HUD settings button clicked");
+                if (_settingsVisible)
+                {
+                    CloseSettings("HUD button");
+                }
+                else
+                {
+                    OpenSettings();
+                }
+            }
+            else if (overBook)
             {
                 Plugin.Logger.LogInfo("HUD button clicked");
                 if (_store.State.IsOpen)

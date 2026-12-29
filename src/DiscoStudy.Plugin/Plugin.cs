@@ -27,11 +27,12 @@ namespace DiscoStudy.Plugin
 
         private IDisposable? _explainerDisposable;
         private IDisposable? _translatorDisposable;
-        private IDisposable? _ankiConnectDisposable;
+        private SettingsController? _settingsController;
 
         public override bool Unload()
         {
             StudyPanelBehaviour.ReleaseSharedAssets();
+            StudyPanelBehaviour.Settings = null;
             try
             {
                 _explainerDisposable?.Dispose();
@@ -52,7 +53,7 @@ namespace DiscoStudy.Plugin
 
             try
             {
-                _ankiConnectDisposable?.Dispose();
+                _settingsController?.Dispose();
             }
             catch (Exception)
             {
@@ -61,7 +62,7 @@ namespace DiscoStudy.Plugin
 
             _explainerDisposable = null;
             _translatorDisposable = null;
-            _ankiConnectDisposable = null;
+            _settingsController = null;
             return true;
         }
 
@@ -171,13 +172,14 @@ namespace DiscoStudy.Plugin
             }
 
             // Apple Intelligence (macOS Foundation Models, 26+): probe the small Swift helper beside
-            // the plugin. On supported Macs auto mode picks it by default; missing helper / older
-            // macOS / disabled Apple Intelligence just leaves it unavailable for the fallback path.
+            // the plugin whenever it exists, even if the config currently forces OpenAI-compatible,
+            // so the in-game settings UI can switch to Apple Intelligence live. On supported Macs
+            // auto mode picks it by default; missing helper / older macOS / disabled Apple
+            // Intelligence just leaves it unavailable for the fallback path.
             IAppleIntelligenceRunner? appleRunner = null;
             AppleIntelligenceProbe? appleProbe = null;
             var helperPath = Path.Combine(pluginDir, "DiscoStudyAppleAI");
-            if (requestedProvider != LlmProvider.OpenAiCompatible &&
-                RuntimeInformation.IsOSPlatform(OSPlatform.OSX) &&
+            if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX) &&
                 File.Exists(helperPath))
             {
                 var runner = new ProcessAppleIntelligenceRunner(helperPath, 40);
@@ -257,21 +259,16 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("Could not open the word list: " + e.Message);
             }
 
-            IExplainer explainer = settings.ResolvedProvider == ResolvedLlmProvider.AppleIntelligence && appleRunner != null
-                ? new AppleIntelligenceClient(settings, appleRunner)
-                : new OpenAiCompatibleClient(settings);
+            // Both LLM clients exist for the lifetime of the plugin; LlmRouter picks the active one
+            // per request from the live LlmSettings, so the settings UI can switch provider, model,
+            // endpoint and API key without a restart.
+            var appleClient = appleRunner != null ? new AppleIntelligenceClient(settings, appleRunner) : null;
+            var openAiClient = new OpenAiCompatibleClient(settings);
+            IExplainer explainer = new LlmRouter(settings, appleClient, openAiClient);
             var translator = new FreeWebTranslator();
             _explainerDisposable = explainer as IDisposable;
             _translatorDisposable = translator;
-            AnkiConnectClient? ankiConnect = null;
-            if (!string.IsNullOrWhiteSpace(ankiConnectUrl.Value))
-            {
-                ankiConnect = new AnkiConnectClient(ankiConnectUrl.Value);
-                _ankiConnectDisposable = ankiConnect;
-                Logger.LogInfo("AnkiConnect push enabled: " + ankiConnect.Url);
-            }
-
-            StudyPanelBehaviour.Dependencies = new StudyDependencies(
+            var dependencies = new StudyDependencies(
                 settings,
                 dictionary,
                 cache,
@@ -281,12 +278,36 @@ namespace DiscoStudy.Plugin
                 translator,
                 wordStore,
                 closeAfterSave.Value,
-                translateOnlyReplies.Value,
-                ankiConnect);
+                translateOnlyReplies.Value);
+            var settingsController = new SettingsController(
+                Config,
+                dependencies,
+                settings,
+                appleProbe,
+                provider,
+                baseUrl,
+                apiKey,
+                model,
+                learnLanguage,
+                targetLanguage,
+                learnerLevel,
+                closeAfterSave,
+                translateOnlyReplies,
+                ankiConnectUrl);
+            _settingsController = settingsController;
+            StudyPanelBehaviour.Settings = settingsController;
+            StudyPanelBehaviour.Dependencies = dependencies;
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;
             StudyPanelBehaviour.Docked = docked.Value;
+
+            if (dependencies.AnkiConnect != null)
+            {
+                Logger.LogInfo("AnkiConnect push enabled: " + dependencies.AnkiConnect.Url);
+            }
+
+            Logger.LogInfo("In-game settings: sliders HUD icon (target=" + settings.TargetLanguage + ", learn=" + settings.LearnLanguage + ", level=" + settings.LearnerLevel + ")");
 
             Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, docked={StudyPanelBehaviour.Docked}, learnLanguage={settings.LearnLanguage}, targetLanguage={settings.TargetLanguage}, " +
                            $"llm={DescribeLlm(settings)}");

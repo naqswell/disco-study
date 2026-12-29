@@ -120,6 +120,15 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   `Translate to <language>` button only on your own reply option cards (word cards
   keep their full ladder).
 
+  **In-game settings:** click the sliders icon on the HUD strip (left of the study
+  book icon) to open Settings. You can pick the explanation language, the language
+  being learned, learner level, AI provider (Auto / Apple Intelligence /
+  OpenAI-compatible), model and endpoint presets (or type custom values with the
+  on-screen mouse keyboard), API key (masked, with Edit/Clear and Paste), the
+  Translate-only-replies / Close-after-save toggles and the AnkiConnect URL.
+  Changes apply immediately and are saved to the plugin config file. Only
+  `Hotkey`, `Docked` and the probe switch remain config-file settings.
+
 `tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
 generator come in later steps.
 

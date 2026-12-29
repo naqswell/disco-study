@@ -77,7 +77,9 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   tappable words).
 - `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
 - `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient`, `AppleIntelligenceClient`
-  (both implement `IExplainer`), `IAppleIntelligenceRunner` / `ProcessAppleIntelligenceRunner`,
+  (both implement `IExplainer`), `LlmRouter` (forwards to Apple or OpenAI per live
+  `LlmSettings.ResolvedProvider`), `StudySettingsOptions` (preset languages/levels/providers/
+  models/endpoints for the settings UI), `IAppleIntelligenceRunner` / `ProcessAppleIntelligenceRunner`,
   `ExplanationCache` / `SentenceCache` — prompt building, response parsing (JSON must be an object;
   arrays/primitives are rejected rather than echoed as text), Apple helper bridge, HTTP client,
   disk cache (unique temp file, atomic replace/move overwrite). `StudyStore` keeps one cancellable
@@ -262,23 +264,50 @@ game shows dialogue line
     change, entry labels and fill/underline/anchor images are recycled from pools (deactivated
     instead of destroyed, re-acquired with reset properties) rather than recreated. Not yet
     implemented from the doc: draggable scrollbar, hover-hold, `LATEST` tag.
-- HUD entry point: `StudyHudButton` mimics the game's own bottom-right HUD strip. A procedural
-  strip piece (`BuildHudStripSprite`, 165x135: near-black translucent fill sampled from the game
+- HUD entry points: `StudyHudButtons` mimics the game's own bottom-right HUD strip. A procedural
+  strip piece (`BuildHudStripSprite`, 348x135: near-black translucent fill sampled from the game
   strip, slightly rising ragged top edge, lighter top/bottom rims, faint noise and scratches)
-  extends the game's strip to the left (100x82 units, anchored `-HudStripRight/-HudStripBottom`,
-  overlapping the game's strip left edge at ~715 units from the right). On it sits a line-art open
-  book glyph (`BuildBookIconSprite`, 144 px alpha mask from signed distances to strokes, 44 units)
-  in the same warm grey as the game's icons (149,139,127), on the game's icon pitch (~111 units
-  left of the first game icon at `-HudIconCenterRight/-HudIconCenterBottom = 739/66.5`). Hover
-  brightens the icon; while the panel is open the icon turns gold with a short gold underline.
-  Visibility follows the game's HUD strip: `IsGameHudMenuVisible()` checks
-  `HudMenuController.Current != null && activeInHierarchy && canvasGroup.alpha > 0.05`
+  extends the game's strip to the left (211x82 units anchored at `-HudStripRight/-HudStripBottom`,
+  right offsets 700..911 from the view's right edge, overlapping the game's strip left edge at
+  ~715 units from the right). It holds two line-art icons at the game's ~111-unit icon pitch, in
+  the same warm grey as the game's icons (149,139,127): the open book
+  (`BuildBookIconSprite`, 144 px alpha mask from signed distances to strokes, 60-unit glyph,
+  centre `-HudIconCenterRight/-HudIconCenterBottom = 739/40`) and the settings sliders
+  (`BuildSettingsIconSprite`: three slider lines with outlined knobs, centre
+  `-HudSettingsCenterRight = 850/40`, slot right offsets 800..911). Hover brightens an icon; the
+  book turns gold with a gold underline while the study panel is open, the sliders while the
+  settings dialog is open. Visibility follows the game's HUD strip: `IsGameHudMenuVisible()`
+  checks `HudMenuController.Current != null && activeInHierarchy && canvasGroup.alpha > 0.05`
   (`HudMenuController` stays active for the strip in the character-sheet views while
-  `HudController` goes inactive), polled every 10 frames in `UpdateHudVisibility()`; the button is
-  hidden in the main menu, loading screens, pause menu and other pages that hide the strip, and
-  shows again in the world, in dialogue and in the character sheet. Clicking toggles the panel.
-  Hovering the HUD piece shows a small tooltip above it (`Study words · H — click a word, drag
-  for a phrase`), hidden again when the HUD strip hides.
+  `HudController` goes inactive), polled every 10 frames in `UpdateHudVisibility()`; both icons
+  are hidden in the main menu, loading screens, pause menu and other pages that hide the strip,
+  and show again in the world, in dialogue and in the character sheet. Clicking the book toggles
+  the study panel, the sliders toggle the settings dialog. Each icon has a hover tooltip above
+  the strip (`Study words · H — click a word, drag for a phrase` /
+  `Settings · language, AI model, Anki`), hidden when the HUD strip hides.
+- **In-game settings overlay** (`StudyPanelBehaviour.Settings.cs`, `SettingsController.cs`,
+  `StudySettingsOptions`, `LlmRouter`): the sliders HUD icon opens a centered dialog inside
+  GameView (840-wide panel, height = view height - 48 so it also fits 4:3/21:9; content sits in a
+  masked scroll viewport with the scrollbar in the panel's right margin, wheel/arrow keys
+  scroll when content exceeds the height). It shows a live AI status line and:
+  explanation language (`TargetLanguage`), language being learned (`LearnLanguage`), learner
+  level, AI provider (Auto / Apple Intelligence / OpenAI-compatible), model presets
+  (gpt-4o-mini, gpt-4o, gpt-4.1-mini, gpt-4.1, o4-mini, local Ollama-style names), endpoint
+  presets (OpenAI, OpenRouter, Ollama, LM Studio), API key (masked, with Edit/Clear), study
+  toggles (Translate only replies, Close after save), and AnkiConnect URL (Off / Local / custom).
+  Every control is mouse-clickable; each section has an Edit… chip opening a modal on-screen
+  keyboard (rows for digits, letters, Shift, symbols `. - _ : / @`, Space, Del, Clear, Paste from
+  clipboard, Cancel, Done) so typing a model name, endpoint, API key, custom language or Anki
+  URL never touches the game's keyboard shortcuts. Clicking a chip/toggle or Done applies the
+  change immediately: `SettingsController` updates the shared mutable `LlmSettings` and
+  `StudyDependencies.CloseAfterSave/TranslateOnlyReplies/AnkiConnect`, writes the BepInEx
+  `ConfigEntry` values and saves the config file; the open card is rebuilt so language labels and
+  Translate chips follow. Both LLM clients are created once at load; Core `LlmRouter` routes each
+  request to Apple Intelligence or the OpenAI-compatible client from the live
+  `LlmSettings.ResolvedProvider` (the Apple helper is probed whenever it exists on macOS so the
+  UI can switch to it). Cache keys already include target/learn language, level, prompt version
+  and active model, so no stale answers are served after a change. The dialog closes via its `×`
+  button and auto-closes when a game menu / other HUD view opens.
 - **Attempt-first, gated word card** (`StudyStore.ExecuteWordTapped` / `ExecuteReveal`):
   - Tapping a word makes **0 LLM calls**. The card opens at `RevealDepth = 1` (WordNet senses,
     lemma, POS, synonyms) plus the attempt line "What does it mean here? Make a guess, then
@@ -521,7 +550,8 @@ game shows dialogue line
   (`Provider`, `BaseUrl`, `ApiKey`, `Model`), `[Study]` (`Hotkey`, `LearnLanguage`,
   `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`, `TranslateOnlyReplies`) and `[Anki]`
   (`ConnectUrl`, empty = off; e.g. `http://127.0.0.1:8765` pushes each save to AnkiConnect).
-  **`LearnLanguage` is the language being
+  Except `Hotkey`/`Docked`, these are also editable live in the in-game settings overlay, which
+  writes them back to the same config file (`SettingsController`). **`LearnLanguage` is the language being
   learned** (default English; game dialogue/source and `word_meaning`/rephrase/sentence
   explanation are in it); **`TargetLanguage` is the explanation/translation language**. WordNet
   and the capitalised-name skip heuristic apply only when `LearnLanguage` is English; other

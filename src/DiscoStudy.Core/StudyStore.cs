@@ -65,20 +65,22 @@ namespace DiscoStudy.Core
         /// <summary>Local saved-word list (null when it could not be opened: saving is then unavailable).</summary>
         public WordStore? SavedWords { get; }
 
-        /// <summary>Hide the panel right after a word is saved to the word list.</summary>
-        public bool CloseAfterSave { get; }
+        /// <summary>Hide the panel right after a word is saved to the word list (mutable: the in-game settings apply live).</summary>
+        public bool CloseAfterSave { get; set; }
 
         /// <summary>
         /// When true, sentence cards of NPC/other spoken lines never show or fetch a translation:
         /// only the player's own reply option cards can be translated (word cards are unchanged).
+        /// Mutable so the settings UI can toggle it live.
         /// </summary>
-        public bool TranslateOnlyReplies { get; }
+        public bool TranslateOnlyReplies { get; set; }
 
         /// <summary>
         /// Optional AnkiConnect push (only when [Anki] ConnectUrl is set): a successful save also
         /// sends the note to the running Anki app. A failed push never blocks or undoes the save.
+        /// Mutable so the settings UI can switch the URL live.
         /// </summary>
-        public AnkiConnectClient? AnkiConnect { get; }
+        public AnkiConnectClient? AnkiConnect { get; set; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
