@@ -7,15 +7,14 @@ word definitions, simpler rephrasing in the language you are learning, and trans
 > Status: study-panel working on macOS. The panel is docked on the left and
 > follows the dialogue live (new spoken lines and reply options update in place);
 > `H` hides/shows it. The current line and your own reply options are both
-> tappable. Word cards are attempt-first: a tap shows WordNet senses (English
-> learning only) with no paid call; `Show me more`, `Meaning in <language>` and
-> `Translate to <language>` reveal the simpler rephrase in the learned language →
-> meaning in your explanation language → translation one click at a time (one LLM
-> call: Apple Intelligence by default on supported Macs, or an OpenAI-compatible
-> endpoint with your own key). Sentence cards open in one click from a speaker name
-> or a reply option's number and show the simpler explanation at once; translation
-> appears only when you press `Translate to <language>`; tiny lines like "Yes?" get
-> no card and no call. Words, phrases and sentence cards can be saved
+> tappable. Word cards are free-first: a tap shows dictionary senses (installed
+> Wiktionary language pack for the taught pair, or WordNet for English, or the
+> keyless free web dictionary when neither has the word) with target-language
+> translations and synonyms — no LLM call and no API key. `Show me more`,
+> `Meaning in <language>` and `Translate to <language>` add the optional AI ladder
+> (Apple Intelligence by default on supported Macs, or an OpenAI-compatible
+> endpoint with your own key); `Translate to <language>` always works without an
+> LLM through the keyless free web translator. Sentence cards open in one click from a speaker name
 > explicitly (card `Save` chip or `Ctrl/Cmd+S`) into a local list and exported to
 > an Anki sentence-cloze deck with `tools/anki/export_anki.py`. Windows has not
 > been tested yet.
@@ -24,11 +23,13 @@ word definitions, simpler rephrasing in the language you are learning, and trans
 
 - **Study panel** — a hotkey pauses the dialogue and shows the current line as
   tappable words, drawn inside the game by the plugin.
-- **Word card** — attempt-first and gated: WordNet definition and synonyms first;
-  then on request a simpler rephrase in the language being learned, the meaning
-  in your explanation language, and last the translation (each one click; the
-  first reveal is the only AI call). Names and made-up words are skipped with no
-  call (English learning only).
+- **Word card** — free dictionaries first: an installed Wiktionary language pack
+  for your (learned, explanation) language pair, WordNet for English, or the
+  keyless free web dictionary fallback; target-language translations and synonyms
+  show immediately with no LLM. Then on request a simpler rephrase in the language
+  being learned, the meaning in your explanation language, and last the
+  translation (each one click; the first reveal is the only AI call). Names and
+  made-up words are skipped with no call (English learning only).
 - **Sentence card** — click a speaker name in the log (e.g. `KIM KITSURAGI`) or a
   reply option's number (`1.`, …): the explanation opens at once in simpler
   `<LearnLanguage>` — gist, verbatim chunk breakdown, what to notice, grammar and
@@ -38,8 +39,11 @@ word definitions, simpler rephrasing in the language you are learning, and trans
   key chunk clozed. Too-short lines and short skill-voice lines are refused with a
   notice on the top row; `S` remains a shortcut for the newest/focused line.
 - **Your language** — the explanation language defaults to the game's own
-  secondary language and can be changed; offline dictionary packs come from
-  Wiktionary extracts (any language), with an LLM fallback for the rest.
+  secondary language and can be changed. Free lookup works without any LLM:
+  offline **language packs** built from Wiktionary/Kaikki extracts for any
+  language pair, WordNet for English, a keyless **free web dictionary** fallback,
+  and a keyless **free web translator** on the card's `Translate to <language>`
+  button. The LLM is optional for richer contextual explanations.
 - **Review outside the game** — an explicit `Save` on a word/phrase or sentence
   card adds it, its original line and the answers shown to a local list
   (`words.json`); lookups are never saved by tapping. There are no caps, trays or
@@ -61,7 +65,7 @@ word definitions, simpler rephrasing in the language you are learning, and trans
 |---|---|
 | `src/DiscoStudy.Core` | Plain .NET library — tokenizer, lookup, packs, prompts, cache, Anki export. No game references, tested in CI. |
 | `src/DiscoStudy.Plugin` | BepInEx 6 (IL2CPP) plugin — Harmony hooks, in-game UI. Built locally per platform against interop assemblies generated from the user's own game. |
-| `tools/` | Python toolbox — WordNet builder, Anki helpers, optional future pack tools. |
+| `tools/` | Python toolbox — WordNet builder, Wiktionary language-pack builder, Anki helpers. |
 | `scripts/` | Install scripts for Windows and macOS. |
 
 The same C# plugin source is compiled twice: Windows x64 against stock
@@ -102,13 +106,36 @@ Dictionary data packs are CC BY-SA 4.0 with attribution.
 dotnet test tests/DiscoStudy.Core.Tests      # core library tests
 python3 -m compileall tools                   # tools syntax check
 python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter tests
+python3 -m unittest discover -s tools/packs -p "test_*.py"  # language-pack builder tests
 ```
 
 ### Local data the plugin needs
 
-- `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv` — build it from WordNet 3.1:
-  `python3 tools/wordnet/build_wordnet.py <wordnet dict dir> <output tsv>`.
-- LLM: on macOS 26+ with Apple Intelligence available, the plugin uses Apple
+- `BepInEx/plugins/DiscoStudy/data/wordnet-en.tsv` — free English dictionary; build it from
+  WordNet 3.1: `python3 tools/wordnet/build_wordnet.py <wordnet dict dir> <output tsv>`.
+- **Free language packs** — drop `.tsv` / `.tsv.gz` files into
+  `BepInEx/plugins/DiscoStudy/data/language-packs/` (no native database library needed).
+  Build one from a Kaikki/Wiktextract JSONL dump for any language pair:
+
+  ```sh
+  # English Wiktionary → Russian explanations (data is CC BY-SA 4.0, from Wiktionary)
+  python3 tools/packs/build_pack.py kaikki.org-dictionary-English.jsonl \
+      BepInEx/plugins/DiscoStudy/data/language-packs/en-ru.tsv --target-code ru
+  # German Wiktionary → Russian, gzipped
+  python3 tools/packs/build_pack.py kaikki.org-dictionary-German.jsonl.gz \
+      BepInEx/plugins/DiscoStudy/data/language-packs/de-ru.tsv.gz \
+      --learn-code de --target-code ru
+  ```
+
+  Packs are loaded at startup (logged in `LogOutput.log`, listed in Settings). A matching
+  pack is used first for its language pair; English falls back to WordNet when the pack
+  has no entry. When no local dictionary has a word, the card asks the **free keyless web
+  dictionary** (`translate.googleapis.com`, `dt=bd`) and updates in place; no account or
+  API key is needed, though that public endpoint is rate-limited and may change.
+- **Free translation** — the `Translate to <language>` button on word, sentence and
+  paragraph cards uses a keyless web translator (`FreeWebTranslator`) whenever the LLM has no
+  translation or is not configured. Free dictionaries and translation work with no LLM at all.
+- LLM (optional): on macOS 26+ with Apple Intelligence available, the plugin uses Apple
   Intelligence on-device by default (no API key). Build the bridge with
   `scripts/build-apple-ai.sh` into `BepInEx/plugins/DiscoStudy/DiscoStudyAppleAI`
   (or let `scripts/install-macos.sh` build it). To use a cloud or local
@@ -138,13 +165,14 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   `qwen3.8-flash`, `qwen3.8-max`, `deepseek-v4.1-flash`, `glm-5.4`, …; OpenAI shows
   `gpt-4o-mini`, `gpt-4o`, …; local endpoints show llama/qwen/mistral names), or type any
   custom endpoint/model with the on-screen mouse keyboard, API key (masked, with
-  Edit/Clear and Paste), the
+  Edit/Clear and Paste), the free dictionaries status line, the
   Translate-only-replies / Close-after-save toggles and the AnkiConnect URL.
   Changes apply immediately and are saved to the plugin config file. Only
   `Hotkey`, `Docked` and the probe switch remain config-file settings.
 
-`tools/wordnet/build_wordnet.py` is the first toolbox item; optional future tools (language
-packs, a language-agnostic simplified rewrite pack) are not built yet.
+`tools/wordnet/build_wordnet.py` builds WordNet; `tools/packs/build_pack.py` builds
+Wiktionary/Kaikki language packs. A language-agnostic simplified rewrite pack is optional
+future work (never English-only).
 
 ### Saved cards → Anki
 

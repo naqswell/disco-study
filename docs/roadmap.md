@@ -5,8 +5,14 @@
    dialogue line, speaker and entry id when a new line is shown.
 3. [MVP done on macOS] **Study panel MVP** — hotkey opens the panel, line shown as tappable words,
    a word click shows a WordNet definition plus one LLM call on the card.
-4. **Language packs** — `pack-builder` tool, first Wiktionary-based packs,
-   target-language setting, LLM fallback.
+4. [done 2026-12-29] **Language packs + free dictionaries/translation** —
+   `tools/packs/build_pack.py` turns Wiktionary/Kaikki JSONL dumps into compact TSV /
+   `.tsv.gz` packs for any learned→target pair (senses, target-language translations,
+   synonyms, inflected forms; CC BY-SA 4.0, no native SQLite); the plugin loads packs
+   from `data/language-packs/` and shows them on word cards (pack → WordNet for English
+   → keyless free web dictionary fallback), with keyless free web translation on cards
+   even when the LLM is off; LLM remains an optional richer fallback. Target-language
+   setting was already in place.
 5. [done — word/phrase and sentence cards] **Saving + Anki export** — explicit `Save` chip /
    `Ctrl(Cmd)+S` on the card, local `words.json` (`words` + `sentences`) with line context and
    the revealed answers (no caps, trays or learning statuses: the mod only mines cards),

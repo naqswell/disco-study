@@ -12,10 +12,13 @@ namespace DiscoStudy.Core
         public const int MaxGlossChars = 110;
 
         public const string WordNetUnavailableMessage =
-            "WordNet data is not loaded. Put wordnet-en.tsv into BepInEx/plugins/DiscoStudy/data/.";
+            "No free dictionary is available. Add wordnet-en.tsv or a language pack in BepInEx/plugins/DiscoStudy/data/, or use Translate.";
 
         public const string WordNetLanguageMessage =
-            "The WordNet dictionary is available only when learning English.";
+            "No dictionary pack is installed for this language pair. Add a Wiktionary pack in BepInEx/plugins/DiscoStudy/data/language-packs/, or use Translate.";
+
+        /// <summary>Maximum translations shown per sense on the card / saved back.</summary>
+        public const int MaxTranslationsShown = 4;
 
         public static string CardWord(StudyCard card)
         {
@@ -25,8 +28,55 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
-        /// The WordNet glosses shown on the card, as saved with a word and shown on the Anki back:
-        /// "(pos) gloss" per line, up to <see cref="MaxSensesShown"/> senses. Empty when there is none.
+        /// One sense as text: "(pos) gloss" plus target-language translations when the sense has
+        /// them (language packs and the free web dictionary). Empty-string glosses fall back to
+        /// the translations.
+        /// </summary>
+        public static string SenseLine(WordNetSense sense, int maxTranslations = MaxTranslationsShown)
+        {
+            if (sense == null)
+            {
+                return string.Empty;
+            }
+
+            var translations = TranslationsText(sense.Translations, maxTranslations);
+            string body;
+            if (sense.Gloss.Length > 0)
+            {
+                body = translations.Length > 0 ? sense.Gloss + " — " + translations : sense.Gloss;
+            }
+            else
+            {
+                body = translations;
+            }
+
+            return "(" + sense.PartOfSpeech + ") " + body;
+        }
+
+        public static string TranslationsText(IReadOnlyList<string>? translations, int max = MaxTranslationsShown)
+        {
+            if (translations == null || translations.Count == 0)
+            {
+                return string.Empty;
+            }
+
+            var shown = new List<string>();
+            for (var i = 0; i < translations.Count && shown.Count < max; i++)
+            {
+                var value = (translations[i] ?? string.Empty).Trim();
+                if (value.Length > 0 && !shown.Contains(value))
+                {
+                    shown.Add(value);
+                }
+            }
+
+            return string.Join(", ", shown);
+        }
+
+        /// <summary>
+        /// The dictionary senses shown on the card, as saved with a word and shown on the Anki back:
+        /// "(pos) gloss [— translations]" per line, up to <see cref="MaxSensesShown"/> senses.
+        /// Empty when there is none.
         /// </summary>
         public static string SavedGloss(StudyCard card)
         {
@@ -38,8 +88,7 @@ namespace DiscoStudy.Core
             var parts = new List<string>();
             for (var i = 0; i < card.Senses.Count && i < MaxSensesShown; i++)
             {
-                var sense = card.Senses[i];
-                parts.Add("(" + sense.PartOfSpeech + ") " + sense.Gloss);
+                parts.Add(SenseLine(card.Senses[i]));
             }
 
             return string.Join("\n", parts);

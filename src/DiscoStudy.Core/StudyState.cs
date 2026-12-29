@@ -39,6 +39,9 @@ namespace DiscoStudy.Core
 
         /// <summary>The English WordNet dictionary does not apply to the language being learned.</summary>
         NotAvailableForLanguage,
+
+        /// <summary>The keyless online free dictionary lookup is in flight.</summary>
+        Loading,
     }
 
     public enum LlmStatus
@@ -135,7 +138,8 @@ namespace DiscoStudy.Core
             IReadOnlyList<ParagraphSentence>? paragraphSentences,
             RepliesGroupExplanation? repliesInfo,
             LlmStatus? repliesStatus,
-            IReadOnlyList<DialogueLine>? repliesLines)
+            IReadOnlyList<DialogueLine>? repliesLines,
+            string dictionaryName)
         {
             Scope = scope;
             Line = line ?? throw new ArgumentNullException(nameof(line));
@@ -144,6 +148,7 @@ namespace DiscoStudy.Core
             Lemma = lemma ?? string.Empty;
             WordNetStatus = wordNetStatus;
             Senses = senses ?? Array.Empty<WordNetSense>();
+            DictionaryName = dictionaryName ?? string.Empty;
             Llm = llm ?? throw new ArgumentNullException(nameof(llm));
             Sentence = sentence ?? string.Empty;
             SentenceIndex = sentenceIndex;
@@ -180,8 +185,9 @@ namespace DiscoStudy.Core
             bool saved = false,
             int revealDepth = 1,
             bool replyOption = false,
-            bool nameSkip = false)
-            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty, saved, string.Empty, revealDepth, replyOption, nameSkip, string.Empty, null, null, null, null, null, null)
+            bool nameSkip = false,
+            string dictionaryName = "")
+            : this(StudyCardScope.Word, line, word, normalizedWord, lemma, wordNetStatus, senses, llm, string.Empty, 0, 1, null, null, string.Empty, string.Empty, null, string.Empty, string.Empty, saved, string.Empty, revealDepth, replyOption, nameSkip, string.Empty, null, null, null, null, null, null, dictionaryName)
         {
         }
 
@@ -199,6 +205,9 @@ namespace DiscoStudy.Core
         public WordNetStatus WordNetStatus { get; }
 
         public IReadOnlyList<WordNetSense> Senses { get; }
+
+        /// <summary>Display name of the dictionary that supplied the senses (e.g. "WordNet", a pack name, "Free web dictionary"); empty when none.</summary>
+        public string DictionaryName { get; }
 
         public LlmCard Llm { get; }
 
@@ -326,7 +335,8 @@ namespace DiscoStudy.Core
                 null,
                 null,
                 null,
-                null);
+                null,
+                string.Empty);
         }
 
         /// <summary>A paragraph card (dialogue beat): opens at depth 1 with its explanation shown; depth 2 reveals the translation.</summary>
@@ -369,7 +379,8 @@ namespace DiscoStudy.Core
                 list,
                 null,
                 null,
-                Array.Empty<DialogueLine>());
+                Array.Empty<DialogueLine>(),
+                string.Empty);
         }
 
         /// <summary>A replies-group card: all reply options analysed at once, never saved, no translation.</summary>
@@ -412,34 +423,39 @@ namespace DiscoStudy.Core
                 null,
                 info,
                 status,
-                list);
+                list,
+                string.Empty);
         }
 
+        /// <summary>Updates the dictionary part of a word card (async free-dictionary lookup or pack refresh); everything else is kept.</summary>
+        public StudyCard WithDictionary(WordNetStatus status, IReadOnlyList<WordNetSense> senses, string lemma, string dictionaryName) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, lemma ?? Lemma, status, senses ?? Array.Empty<WordNetSense>(), Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, dictionaryName ?? string.Empty);
+
         public StudyCard WithLlm(LlmCard llm) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
 
         public StudyCard WithSentence(LlmStatus status, SentenceExplanation? info, string errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, info, status, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
 
         public StudyCard WithParagraph(LlmStatus status, ParagraphExplanation? info, string errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, info, status, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, errorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, info, status, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
 
         public StudyCard WithReplies(LlmStatus status, RepliesGroupExplanation? info, string errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, info, status, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, info, status, RepliesLines, DictionaryName);
 
         public StudyCard WithTranslation(LlmStatus status, string? translation, string? errorMessage) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, translation ?? string.Empty, status, errorMessage ?? string.Empty, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
 
         public StudyCard WithHint(string? hint) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, hint ?? string.Empty, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
 
         /// <summary>After a save attempt: keeps the saved flag once set and replaces the save note.</summary>
         public StudyCard WithSave(bool saved, string? note) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved || saved, note ?? string.Empty, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved || saved, note ?? string.Empty, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
 
         /// <summary>Moves the reveal depth (clamped to 0..<see cref="FinalDepth"/>); everything else is kept.</summary>
         public StudyCard WithReveal(int depth) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, Math.Max(0, Math.Min(FinalDepth, depth)), IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines);
+            new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, Math.Max(0, Math.Min(FinalDepth, depth)), IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);
     }
 
     /// <summary>Everything the study panel renders. Immutable: each action produces a new state.</summary>

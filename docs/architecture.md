@@ -32,7 +32,7 @@
 ```
 src/DiscoStudy.Core        game-free .NET library (netstandard2.1)
 src/DiscoStudy.Plugin      BepInEx 6 IL2CPP plugin (net6.0), references interop DLLs
-tools/                     Python: pack-builder, easy-english generator, anki helpers
+tools/                     Python: WordNet builder, Wiktionary pack builder, anki helpers
 scripts/                   install-macos.sh, install-windows.ps1
 ```
 
@@ -51,14 +51,14 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   study panel model and business logic: intents (`Open`, `Close`, `WordTapped`, `SentenceRequested`,
   `ParagraphRequested`, `RepliesGroupRequested`, `RevealNext`, `TranslateTapped`,
   `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`, `FollowLatest`), messages
-  (`CardShown`, `CardRevealed`, `CardSaved`, `LlmUpdated`, `SentenceUpdated`,
+  (`CardShown`, `CardRevealed`, `CardSaved`, `LlmUpdated`, `DictionaryUpdated`, `SentenceUpdated`,
   `ParagraphUpdated`, `RepliesUpdated`, `TranslationUpdated`, `HintShown`, `NoticeShown`, …), pure
   reducer, immutable `StudyState` (open flag, line, reply options, card, lookup generation,
-  transcript scroll flags, top-row notice, translation streak), WordNet/LLM/cache orchestration,
-  and log labels. `SentenceEligibility` is the pure filter for sentence-card requests.
+  transcript scroll flags, top-row notice, translation streak), dictionary/WordNet/LLM/cache
+  orchestration, and log labels. `SentenceEligibility` is the pure filter for sentence-card requests.
   `IExplainer` is the thin seam over `OpenAiCompatibleClient`; `StudyDependencies` carries the
-  dictionary, settings, cache, explainer, translator, config path, `WordStore` and
-  `CloseAfterSave` from the plugin.
+  dictionaries, language packs, free web dictionary/translator, settings, cache, explainer,
+  config path, `WordStore` and `CloseAfterSave` from the plugin.
 - `WordStore` + `AnkiExporter` — saved word/phrase and sentence-card lists (explicit Save only)
   and cloze note building for both (`DiscoStudy Sentence Cloze`, `DiscoStudy Sentence`). See
   "Save + Anki export" below. `AnkiConnectClient` is the optional push to a running Anki desktop
@@ -76,7 +76,20 @@ Pure logic with no game references so it builds and is unit-tested in CI:
 - `DialogueTokenizer` — splits a dialogue line into word / whitespace /
   punctuation tokens with spans into the original string (used to render
   tappable words).
-- `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
+- `WordNetDictionary` + `WordForms` — offline English dictionary lookup with morphology;
+  `WordNetSense` carries optional target-language `Translations` (packs and the free web
+  dictionary fill it; WordNet leaves it empty).
+- `LanguagePack` + `LanguagePackLibrary` — offline free dictionary packs built from
+  Wiktionary/Kaikki JSONL by `tools/packs/build_pack.py` and loaded from
+  `BepInEx/plugins/DiscoStudy/data/language-packs/` (`*.tsv`, `*.tsv.gz`). Each pack has a
+  metadata header (`learn=`, `learnName=`, `target=`, `targetName=`, `name=`, `source=`,
+  `license=`, `attribution=`) and rows `lemma<TAB>pos<TAB>gloss<TAB>translations<TAB>synonyms`
+  (`|`-separated values; `pos=x` rows map inflected forms to base lemmas). No native SQLite:
+  packs stay plain text/gzip so the IL2CPP plugin needs no native library on macOS/Windows.
+- `FreeWebTranslator` — implements both `ITranslator` (keyless line/sentence translation,
+  `dt=t`) and `IDictionaryLookup` (keyless bilingual dictionary via `dt=bd`, part of speech +
+  target-language words); `PartsOfSpeech`/`LanguageCodes` normalise POS codes and language
+  names/codes for packs and the web services.
 - `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient`, `AppleIntelligenceClient`
   (both implement `IExplainer`, including the paragraph/replies-group methods whose interface
   defaults throw for test fakes), `LlmRouter` (forwards to Apple or OpenAI per live
@@ -89,7 +102,13 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   disk cache (unique temp file, atomic replace/move overwrite). `StudyStore` keeps one cancellable
   request in flight: a new card/tap, dismissal, close or dispose cancels the pending LLM or
   keyless translation call (the HTTP request/helper process stops and its answer is not cached).
-- Lookup, language packs (later steps).
+- Word lookup chain (`ExecuteWordTapped`): installed `LanguagePackLibrary.Find(learn, target,
+  word)` first (no LLM/label "Language pack …"), then WordNet when learning English (pack miss
+  falls back to WordNet), then the keyless `IDictionaryLookup` (`FreeWebTranslator.LookupAsync`)
+  asynchronously when neither has the word and it is not a skipped capitalised English name:
+  the card opens at `WordNetStatus.Loading` ("Looking up the free dictionary…") and a
+  `DictionaryUpdated` message fills senses in place (cancellation/error clears Loading or sets
+  `NotFound`). No dictionary step ever calls the LLM; the optional AI ladder is separate.
 
 ### Plugin
 
@@ -155,8 +174,10 @@ game shows dialogue line
   -> Hook (Dialogue System state -> DialogueCapture)
   -> Study panel view (tokens from Core)
   -> Dispatch(StudyIntent.WordTapped)
-       -> StudyStore: offline pack (WordNet definitions + Wiktionary EN->XX)
-       -> StudyStore: LLM (meaning in context, rephrase, translation)  [cached by line+word]
+       -> StudyStore: free offline pack (Wiktionary learned→target, then WordNet for English)
+          -> async keyless free web dictionary if neither has the word
+       -> StudyStore: optional LLM (meaning in context, rephrase, translation) [cached]
+       -> keyless free web translator on the card's Translate button (no LLM needed)
   -> Dispatch(StudyIntent.SaveCard)  [Save chip on the card or Ctrl/Cmd+S; never on tap]
        -> WordStore: words.json (words dedupe line+word, sentences dedupe line+sentence; no caps:
           every saved card is exported)
@@ -495,7 +516,8 @@ game shows dialogue line
   servers reject it); parsing stays tolerant of code fences.
 - Translation and grammar intents: `StudyIntent.TranslateTapped` uses `ITranslator`
   (`FreeWebTranslator`: keyless Google Translate web endpoint with `client=dict-chrome-ex`,
-  since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON responses),
+  since `client=gtx` answers 429 to .NET's HttpClient; nested or flat JSON responses; the same
+  class implements `IDictionaryLookup` with `dt=bd` for the free web dictionary fallback),
   translates the card's line or sentence with surrounding quotes trimmed, and reports
   `StudyMsg.TranslationUpdated` (loading / answer / error) under `TRANSLATION · <LANG>`;
   reducer success also sets `RevealDepth` to the final step so the reveal is counted.
@@ -604,8 +626,11 @@ game shows dialogue line
   learned** (default English; game dialogue/source and `word_meaning`/rephrase/sentence
   explanation are in it); **`TargetLanguage` is the explanation/translation language**. WordNet
   and the capitalised-name skip heuristic apply only when `LearnLanguage` is English; other
-  languages rely on the LLM (the dictionary section is hidden). The keyless translator uses
-  `LearnLanguage` as its source language (including translation into English).
+  languages use installed language packs for their pair, and fall back to the keyless free web
+  dictionary + translator (or the optional LLM) when no pack has the word. The keyless
+  translator and free dictionary use `LearnLanguage` as source and `TargetLanguage` as target
+  (including translation into English). Language packs in `data/language-packs/` are loaded at
+  plugin startup and listed in Settings.
 - Saved words and sentences live in `BepInEx/plugins/DiscoStudy/words.json` (explicit Save
   only; the game's text stays local and is never committed). Export:
   `python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>`.

@@ -14,6 +14,29 @@ Tools:
   structured generation. The plugin runs one process per LLM request.
 - `wordnet/build_wordnet.py` — builds the compact offline WordNet dictionary
   (`wordnet-en.tsv`) from a local WordNet 3.1 dict directory.
+- `packs/build_pack.py` — builds a free offline language pack from a
+  Wiktionary/Kaikki JSONL dump (CC BY-SA 4.0) for any learned→target pair:
+  senses/glosses in the learned language, target-language translations,
+  synonyms and inflected-form exceptions. Output is compact UTF-8 TSV (or
+  `.tsv.gz` when the output ends in `.gz`) with a metadata header; the plugin
+  loads packs from `BepInEx/plugins/DiscoStudy/data/language-packs/` at
+  startup. No native SQLite dependency. Tests: `tools/packs/test_build_pack.py`.
+
+  ```sh
+  # English Wiktionary -> Russian explanations (Kaikki JSONL input)
+  python3 tools/packs/build_pack.py kaikki.org-dictionary-English.jsonl \
+      BepInEx/plugins/DiscoStudy/data/language-packs/en-ru.tsv --target-code ru
+
+  # German Wiktionary -> Russian, gzipped
+  python3 tools/packs/build_pack.py kaikki.org-dictionary-German.jsonl.gz \
+      BepInEx/plugins/DiscoStudy/data/language-packs/de-ru.tsv.gz \
+      --learn-code de --target-code ru
+  ```
+
+  Options: `--learn-code`/`--learn-language`, `--target-code`/`--target-language`,
+  `--name`, `--max-senses`, `--max-gloss-chars`, `--max-translations`,
+  `--max-synonyms`. Run its tests with
+  `python3 -m unittest discover -s tools/packs -p "test_*.py"`.
 - `anki/export_anki.py` — turns the plugin's saved words and sentence cards
   (`words.json`: `words` and `sentences` lists) into an Anki deck:
   `disco-study.apkg` (cloze note types "DiscoStudy Sentence Cloze" for words and
@@ -52,9 +75,8 @@ Tools:
 
 Planned tools:
 
-- `pack_builder/` — turns public Wiktionary/Kaikki extracts into a compact
-  SQLite dictionary pack for one target language (EN → XX).
-- `easy_english/` — generates a plain-English rewrite pack from the user's own
-  game text dump (output stays on the user's machine).
+- `easy_english/` — retired as English-only; any future simplified rewrite pack
+  must be per-user and in the learner's own language (never English-only).
 
-Nothing generated from the game is committed; see the repository `.gitignore`.
+Nothing generated from the game or from dictionary dumps is committed; see the
+repository `.gitignore`.

@@ -25,6 +25,10 @@ data/extracted/
 data/cache/
 packs/*.sqlite
 packs/*.db
+packs/*.tsv
+packs/*.tsv.gz
+packs/*.jsonl
+packs/*.jsonl.gz
 *.apkg
 
 # Python

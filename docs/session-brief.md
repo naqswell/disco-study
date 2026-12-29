@@ -43,7 +43,10 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
-  `e44f589` Alibaba Token Plan endpoint preset + endpoint-specific model presets,
+  Language packs + free dictionaries/translation (`tools/packs/build_pack.py`, `LanguagePack`/
+  `LanguagePackLibrary`, keyless free web dictionary + free translator, 359 Core + 23 Python
+  tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
+  Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
   `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,
   paragraph/replies caches, Apple helper paragraph/replies schemas), `f9a6777` in-game settings
@@ -59,12 +62,15 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **340 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
-  + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
+- Tests: **359 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+  + **23 Python tests** (`20` Anki exporter + `3` language-pack builder:
+  `python3 -m unittest discover -s tools/anki -p "test_*.py"` and
+  `python3 -m unittest discover -s tools/packs -p "test_*.py"`, both in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
 - Deployed to `<game>/BepInEx/plugins/DiscoStudy/` (DiscoStudy.Plugin.dll + DiscoStudy.Core.dll +
-  DiscoStudyAppleAI + data/wordnet-en.tsv). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
+  DiscoStudyAppleAI + data/wordnet-en.tsv; free language packs go in `data/language-packs/`,
+  currently empty after removing the synthetic live-test pack). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
   `DiscoStudyAppleAI` is built by `scripts/build-apple-ai.sh` (swiftc, arm64, min macOS 26.0);
   `install-macos.sh` copies a prebuilt helper or builds it.
 - Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — **Provider openai, BaseUrl
@@ -74,8 +80,15 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true, TranslateOnlyReplies false,
   `[Anki] ConnectUrl` empty. (`setup/plugin.cfg.before-user-alibaba` holds the pre-key defaults
   backup.)
-- **Game is closed** (wrapped up; repo published). Live-verified this session on the latest DLLs:
-  default config panel + on-device word card rung 2 (Apple Intelligence real call) + reply-option
+- **Game is closed** (wrapped up; repo published). Latest live-verified (language packs + free
+  dictionary/translation, with LLM off): synthetic `en-ru.tsv` pack built by
+  `tools/packs/build_pack.py` from a synthetic Kaikki JSONL (3 words + 3 inflected forms) showed
+  `DICTIONARY · WIKTIONARY ENGLISH → RUSSIAN` with `again` gloss + gold `→ снова, ещё раз`,
+  free `Translate to Russian` returned `Расскажи мне о деле еще раз.` with no API key; WordNet
+  fallback showed `DICTIONARY · WORDNET` for `think`; `anything` (WordNet miss) asynchronously
+  showed `DICTIONARY · FREE WEB DICTIONARY` pronoun/adverb Russian translations; Settings showed
+  `FREE DICTIONARIES & TRANSLATION` listing WordNet + the pack + free web fallback. Earlier
+  live-verified: default config panel + on-device word card rung 2 (Apple Intelligence real call) + reply-option
   sentence card (GIST/BREAKDOWN/etc + `Translate to Russian` button works); with
   `TranslateOnlyReplies=true` the reply-option sentence card still has the Translate button while
   an NPC sentence card (`KIM KITSURAGI — "What do you want to know?"`) has none; with
@@ -655,8 +668,53 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   clicking reply number 1 (`29:74` sentence card) or reply dash (`29:166` Replies card) brought
   each new card into view; wheel down resumed following. Game closed afterwards, config left on
   Alibaba Token Plan + qwen3.8-flash with the user's key.
-- Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 340 Core + 20 Python. Deployed Release DLLs are the latest build.
+- **Language packs + free dictionaries/translation (roadmap #4 done, 2026-12-29)**:
+  - `tools/packs/build_pack.py` (+ `tools/packs/test_build_pack.py`, 3 tests) turns
+    Wiktionary/Kaikki JSONL dumps into compact UTF-8 TSV / `.tsv.gz` packs (no SQLite/native
+    lib): metadata header (`#discostudy-language-pack`, format v1, learn/target codes+names,
+    name/source/license/attribution) + rows `lemma<TAB>pos<TAB>gloss<TAB>translations<TAB>synonyms`
+    (`|`-separated); supports entry/sense-level translations (filtered to target), glosses
+    capped (`--max-senses`, `--max-gloss-chars`), synonyms, and inflected `forms`
+    as `form<TAB>x<TAB>base` exception rows; options for language codes/names/limits; gzip
+    when output ends in `.gz`.
+  - Core: `LanguageCodes` (shared name→code), `PartsOfSpeech`, `LanguagePack` +
+    `LanguagePackLibrary` (load `data/language-packs/*.tsv[.gz]`, per-file errors, pair
+    matching by name/code, English morphology + pack exceptions, `Find`/`DescribePair`);
+    `WordNetSense.Translations`; `StudyFormat.SenseLine`/`SavedGloss` include translations
+    (Anki back gets them); `WordNetStatus.Loading` + `StudyCard.DictionaryName` +
+    `WithDictionary` + `StudyMsg.DictionaryUpdated`; `StudyDependencies.LanguagePacks` +
+    `FreeDictionary`.
+  - `FreeWebTranslator` now also implements `IDictionaryLookup`: keyless free web dictionary
+    via the same `client=dict-chrome-ex` endpoint with `dt=bd` (`ParseDictionary` → POS +
+    target words); free translation (`dt=t`) already existed and now is explicitly the
+    no-LLM fallback on word/sentence/paragraph cards.
+  - `StudyStore.ExecuteWordTapped` lookup order: installed pair pack → WordNet (English) →
+    async keyless free web dictionary (`WordNetStatus.Loading`, updated in place via
+    `RequestDictionaryAsync`, cancellation clears Loading; skipped for English capitalised
+    names and same-language pairs) — no LLM call on tap. UI DICTIONARY section shows source
+    label (`DICTIONARY · WIKTIONARY …` / `· WORDNET` / `· FREE WEB DICTIONARY`), gloss +
+    gold `→ translations`, loading/empty messages, and no longer hides the section for
+    non-English (missing pack message tells where packs go). AI-off copy now says free
+    dictionary/translation still work.
+  - `Plugin.cs` loads `pluginDir/data/language-packs` at startup and logs each pack + bad
+    files; passes packs + translator (as `IDictionaryLookup`) to `StudyDependencies`.
+    Settings overlay gained `FREE DICTIONARIES & TRANSLATION` (status summary) and
+    `SettingsController.DictionarySummary()`.
+  - Core tests added (`LanguagePackTests`, `FreeWebDictionaryTests`, `LanguagePackStoreTests`:
+    parsing/gzip/errors/morphology/translations, free web parser + HTTP request, pack beats
+    LLM with 0 calls, English pack miss → WordNet, non-English pack hit/miss, free web async
+    Loading→Found, empty→NotFound, name skip, same-language skip) → **359 Core tests**;
+    Python **23 tests** (20 Anki + 3 packs). Both test commands in CI.
+  - Live-verified in game with LLM disabled (config temporarily `Provider=openai`, empty
+    `ApiKey`, synthetic `en-ru.tsv` pack built by the tool): pack dictionary + translations
+    for `again`, free web translation for the line (`Расскажи мне о деле еще раз.`), WordNet
+    fallback for `think`, async free web dictionary for `anything`, Settings summary. Game
+    closed, config restored from `setup/plugin.cfg.before-langpack-test` (Alibaba Token Plan +
+    qwen3.8-flash + user key intact), synthetic pack removed from the game folder.
+  - Docs updated: roadmap (#4 done), decisions #10 (TSV/gzip + free fallbacks), architecture,
+    README, tools/README, .gitignore, CI, this brief.
+- Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests
+  after session: 359 Core + 23 Python. Deployed Release DLLs are the latest build.
 
 ## Still open / next work
 
@@ -682,6 +740,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
    English-only** (decision 2026-12-29: the project is language-agnostic — any future `Q`
    rewrite pack must be a per-user simplified rewrite in the user's `Study.LearnLanguage`, never
    English-only; on-demand simple-`<LearnLanguage>` cards already cover simplified reading).
+   Language packs + free dictionaries/translation are done (roadmap #4, 2026-12-29, see Done).
    Remaining language-agnostic items: TTS (low value), controller, CJK/RTL fonts. Paragraph and
    replies-group lookup cards are done (`0e723a8`; mouse triggers are the speaker em dash and
    reply dash, no P/R keyboard keys). (2-minute recap / triage / tray / caps are **dropped** by
@@ -696,4 +755,5 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 7. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
    after each increment. Re-review with a subagent after big increments.
    Live-test setup used this session: `setup/mock_ankiconnect.py` (fake AnkiConnect on port 8799,
-   logs to `setup/ankiconnect_mock.log`), cfg backup `setup/plugin.cfg.bak.20261229`.
+   logs to `setup/ankiconnect_mock.log`), cfg backup `setup/plugin.cfg.bak.20261229`;
+   language-pack live test used `setup/langpack_sample.jsonl` + `setup/plugin.cfg.before-langpack-test`.

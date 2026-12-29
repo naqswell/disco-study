@@ -687,7 +687,12 @@ namespace DiscoStudy.Plugin
                 settings.SetLearnLanguage(v);
                 OnSettingsApplied();
             });
-            SettingsValueLine("The language of the game dialogue. WordNet dictionary senses apply only when learning English.", SoftTextColor);
+            SettingsValueLine("The language of the game dialogue. Free dictionaries work without an LLM: WordNet for English + Wiktionary packs (data/language-packs).", SoftTextColor);
+
+            // Free dictionaries + free translation (no LLM or API key needed).
+            SettingsSectionHeader("FREE DICTIONARIES & TRANSLATION");
+            SettingsValueLine(settings.DictionarySummary(), SoftTextColor);
+            SettingsValueLine("Card Translate buttons use the free keyless web translator even when the AI is off.", SoftTextColor);
 
             // Learner level.
             SettingsSectionHeader("LEARNER LEVEL");

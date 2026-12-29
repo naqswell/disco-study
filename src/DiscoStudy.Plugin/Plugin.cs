@@ -165,6 +165,26 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("WordNet data not found at " + wordNetPath + " (build it with tools/wordnet/build_wordnet.py)");
             }
 
+            // Free offline language packs (Wiktionary/Kaikki TSV or .tsv.gz) live beside WordNet.
+            var packsPath = Path.Combine(pluginDir, "data", "language-packs");
+            var languagePacks = LanguagePackLibrary.LoadDirectory(packsPath);
+            if (languagePacks.PackCount > 0)
+            {
+                foreach (var pack in languagePacks.Packs)
+                {
+                    Logger.LogInfo($"Language pack loaded: {pack.Info.Name} ({pack.Info.LearnLanguage} → {pack.Info.TargetLanguage}, {pack.LemmaCount} lemmas, {pack.SenseCount} entries)");
+                }
+            }
+            else
+            {
+                Logger.LogInfo("No language packs in " + packsPath + " (English still uses WordNet; any pair can use the free web dictionary/translator)");
+            }
+
+            foreach (var packError in languagePacks.Errors)
+            {
+                Logger.LogWarning("Could not load language pack: " + packError);
+            }
+
             var requestedProvider = ParseProvider(provider.Value, out var providerWarning);
             if (providerWarning.Length > 0)
             {
@@ -301,7 +321,9 @@ namespace DiscoStudy.Plugin
                 translateOnlyReplies.Value,
                 null,
                 paragraphCache,
-                repliesGroupCache);
+                repliesGroupCache,
+                languagePacks,
+                translator);
             var settingsController = new SettingsController(
                 Config,
                 dependencies,

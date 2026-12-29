@@ -2295,7 +2295,7 @@ namespace DiscoStudy.Plugin
             {
                 var hint = status == LlmStatus.NotInitialised
                     ? "AI client is not initialised."
-                    : "AI explanation is off — add Llm.ApiKey in the plugin config.";
+                    : "AI explanation is off — free translation below still works. Add Llm.ApiKey for AI explanations.";
                 y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
                 if (translationAllowed)
                 {
@@ -2560,7 +2560,7 @@ namespace DiscoStudy.Plugin
             {
                 var hint = status == LlmStatus.NotInitialised
                     ? "AI client is not initialised."
-                    : "AI explanation is off — add Llm.ApiKey in the plugin config.";
+                    : "AI explanation is off — free translation below still works. Add Llm.ApiKey for AI explanations.";
                 y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
                 if (translationAllowed)
                 {
@@ -3031,7 +3031,7 @@ namespace DiscoStudy.Plugin
                         {
                             var hint = llm.Status == LlmStatus.NotInitialised
                                 ? "AI client is not initialised."
-                                : "AI explanation is off — add Llm.ApiKey in the plugin config.";
+                                : "AI explanation is off — free dictionary + translation still work. Add Llm.ApiKey for the AI ladder.";
                             y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
                             if (card.TranslationStatus != LlmStatus.Loading)
                             {
@@ -3087,20 +3087,31 @@ namespace DiscoStudy.Plugin
 
             y += 6f;
 
-            // DICTIONARY + SYNONYMS: skipped for dragged phrases, skipped names, and when
-            // learning a language other than English (WordNet is an English dictionary).
+            // DICTIONARY + SYNONYMS: free dictionaries (Wiktionary pack, WordNet, or the keyless
+            // web dictionary fallback). Skipped only for dragged phrases and skipped names.
             var synonyms = new List<string>();
-            if (isPhrase || card.NameSkip || card.WordNetStatus == WordNetStatus.NotAvailableForLanguage)
+            if (isPhrase || card.NameSkip)
             {
                 // nothing to show here
             }
             else
             {
-                CardSectionLabel("DICTIONARY", 0f, y, SectionLabelColor);
+                var dictLabel = "DICTIONARY" + (card.DictionaryName.Length > 0 ? " · " + card.DictionaryName.ToUpperInvariant() : string.Empty);
+                if (MeasureWidth(dictLabel, 13, FontStyle.Bold) > ContentWidth)
+                {
+                    dictLabel = Ellipsize(dictLabel, 13, ContentWidth, FontStyle.Bold);
+                }
+
+                CardSectionLabel(dictLabel, 0f, y, SectionLabelColor);
                 y += 22f;
-                if (card.WordNetStatus == WordNetStatus.Found && card.Senses.Count > 0)
+                if (card.WordNetStatus == WordNetStatus.Loading)
+                {
+                    y += CardBlock("Looking up the free dictionary…", 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 4f;
+                }
+                else if (card.WordNetStatus == WordNetStatus.Found && card.Senses.Count > 0)
                 {
                     var shown = 0;
+                    var textWidth = ContentWidth - 78f;
                     foreach (var sense in card.Senses)
                     {
                         if (shown >= StudyFormat.MaxSensesShown)
@@ -3108,15 +3119,41 @@ namespace DiscoStudy.Plugin
                             break;
                         }
 
-                        var glossLines = WrapLines(StudyFormat.ClipWords(sense.Gloss, StudyFormat.MaxGlossChars), 17, ContentWidth - 78f);
+                        var hasGloss = !string.IsNullOrWhiteSpace(sense.Gloss);
+                        var translationsText = StudyFormat.TranslationsText(sense.Translations, StudyFormat.MaxTranslationsShown);
+                        var bodyText = hasGloss
+                            ? StudyFormat.ClipWords(sense.Gloss, StudyFormat.MaxGlossChars)
+                            : translationsText;
+                        if (bodyText.Length == 0 && translationsText.Length == 0)
+                        {
+                            continue;
+                        }
+
+                        var glossLines = WrapLines(bodyText, 17, textWidth);
                         var glossHeight = glossLines.Count * 24f;
                         CardPill(sense.PartOfSpeech, 13, PosColor(sense.PartOfSpeech), Color.white, 0f, y, 24f, 9f);
                         var gloss = CreateText(_cardContent!, "Gloss", 17, BodyTextColor, FontStyle.Normal, TextAnchor.UpperLeft);
                         gloss.horizontalOverflow = HorizontalWrapMode.Overflow;
                         gloss.text = string.Join("\n", glossLines);
-                        TopLeft(gloss.rectTransform, 78f, y, ContentWidth - 78f, glossHeight + 2f);
+                        TopLeft(gloss.rectTransform, 78f, y, textWidth, glossHeight + 2f);
                         _cardObjects.Add(gloss.gameObject);
-                        y += Mathf.Max(26f, glossHeight) + 8f;
+                        var blockHeight = glossHeight;
+
+                        // Language packs and the free web dictionary add target-language words:
+                        // show them under the gloss in gold (the gloss-row body alone when empty).
+                        if (hasGloss && translationsText.Length > 0)
+                        {
+                            var translationLines = WrapLines("→ " + translationsText, 16, textWidth);
+                            var translationHeight = translationLines.Count * 22f;
+                            var translation = CreateText(_cardContent!, "GlossTranslations", 16, GoldColor, FontStyle.Bold, TextAnchor.UpperLeft);
+                            translation.horizontalOverflow = HorizontalWrapMode.Overflow;
+                            translation.text = string.Join("\n", translationLines);
+                            TopLeft(translation.rectTransform, 78f, y + glossHeight + 2f, textWidth, translationHeight + 2f);
+                            _cardObjects.Add(translation.gameObject);
+                            blockHeight += translationHeight + 2f;
+                        }
+
+                        y += Mathf.Max(26f, blockHeight) + 8f;
 
                         foreach (var synonym in sense.Synonyms)
                         {
@@ -3146,7 +3183,9 @@ namespace DiscoStudy.Plugin
                         ? StudyFormat.WordNetUnavailableMessage
                         : card.WordNetStatus == WordNetStatus.NotAvailableForLanguage
                             ? StudyFormat.WordNetLanguageMessage
-                            : "No dictionary entry for \"" + card.Word + "\".";
+                            : card.DictionaryName.Length > 0
+                                ? "No entry in " + card.DictionaryName + " for \"" + card.Word + "\"."
+                                : "No dictionary entry for \"" + card.Word + "\".";
                     y += CardBlock(none, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 4f;
                 }
             }

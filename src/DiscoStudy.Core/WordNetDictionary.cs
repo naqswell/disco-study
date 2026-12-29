@@ -4,22 +4,34 @@ using System.IO;
 
 namespace DiscoStudy.Core
 {
-    /// <summary>One WordNet sense of a word: part of speech, gloss and synonyms.</summary>
+    /// <summary>
+    /// One dictionary sense of a word: part of speech, gloss, synonyms and optional translations
+    /// into the target language (language packs and the free web dictionary fill Translations;
+    /// WordNet leaves it empty).
+    /// </summary>
     public sealed class WordNetSense
     {
-        public WordNetSense(string partOfSpeech, string gloss, IReadOnlyList<string> synonyms)
+        public WordNetSense(
+            string partOfSpeech,
+            string gloss,
+            IReadOnlyList<string> synonyms,
+            IReadOnlyList<string>? translations = null)
         {
-            PartOfSpeech = partOfSpeech;
-            Gloss = gloss;
-            Synonyms = synonyms;
+            PartOfSpeech = partOfSpeech ?? string.Empty;
+            Gloss = gloss ?? string.Empty;
+            Synonyms = synonyms ?? Array.Empty<string>();
+            Translations = translations ?? Array.Empty<string>();
         }
 
-        /// <summary>"noun", "verb", "adjective" or "adverb".</summary>
+        /// <summary>"noun", "verb", "adjective" or "adverb" (other part-of-speech names are kept).</summary>
         public string PartOfSpeech { get; }
 
         public string Gloss { get; }
 
         public IReadOnlyList<string> Synonyms { get; }
+
+        /// <summary>Translations of the word into the target language (empty for WordNet).</summary>
+        public IReadOnlyList<string> Translations { get; }
     }
 
     /// <summary>

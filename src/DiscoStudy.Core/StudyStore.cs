@@ -45,7 +45,9 @@ namespace DiscoStudy.Core
             bool translateOnlyReplies = false,
             AnkiConnectClient? ankiConnect = null,
             ParagraphCache? paragraphCache = null,
-            RepliesGroupCache? repliesGroupCache = null)
+            RepliesGroupCache? repliesGroupCache = null,
+            LanguagePackLibrary? languagePacks = null,
+            IDictionaryLookup? freeDictionary = null)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
@@ -60,11 +62,19 @@ namespace DiscoStudy.Core
             AnkiConnect = ankiConnect;
             ParagraphCache = paragraphCache;
             RepliesGroupCache = repliesGroupCache;
+            LanguagePacks = languagePacks;
+            FreeDictionary = freeDictionary;
         }
 
         public LlmSettings Settings { get; }
 
         public WordNetDictionary? Dictionary { get; }
+
+        /// <summary>Installed offline Wiktionary/Kaikki language packs (null = none; WordNet still works for English).</summary>
+        public LanguagePackLibrary? LanguagePacks { get; }
+
+        /// <summary>Keyless online bilingual dictionary fallback (e.g. <see cref="FreeWebTranslator"/>) when local dictionaries miss.</summary>
+        public IDictionaryLookup? FreeDictionary { get; }
 
         public ExplanationCache? Cache { get; }
 
@@ -460,6 +470,29 @@ namespace DiscoStudy.Core
             public int LookupId { get; }
 
             public LlmCard Llm { get; }
+        }
+
+        /// <summary>The asynchronous free dictionary lookup finished (or failed): update the word card's dictionary part.</summary>
+        public sealed class DictionaryUpdated : StudyMsg
+        {
+            public DictionaryUpdated(int lookupId, WordNetStatus status, IReadOnlyList<WordNetSense>? senses, string lemma, string dictionaryName)
+            {
+                LookupId = lookupId;
+                Status = status;
+                Senses = senses ?? Array.Empty<WordNetSense>();
+                Lemma = lemma ?? string.Empty;
+                DictionaryName = dictionaryName ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public WordNetStatus Status { get; }
+
+            public IReadOnlyList<WordNetSense> Senses { get; }
+
+            public string Lemma { get; }
+
+            public string DictionaryName { get; }
         }
 
         public sealed class SentenceUpdated : StudyMsg
@@ -1126,33 +1159,66 @@ namespace DiscoStudy.Core
             var lookupId = context.State.LookupId + 1;
             context.Publish(new StudyLabel($"Word clicked: \"{word}\" in {line.Key} ({line.Speaker}: \"{StudyFormat.Clip(line.Text, 60)}\")"));
 
-            // 1. Offline WordNet senses: rung 1 is the only thing shown after a tap. WordNet is
-            //    an English dictionary; when learning another language it is skipped and the AI
-            //    supplies the word meaning instead.
+            // 1. Offline dictionaries on tap (no LLM call): an installed Wiktionary/Kaikki
+            //    language pack for this (learned, target) pair first, then WordNet for English.
+            //    Packs work offline for any language pair; WordNet is the English fallback.
             var settings = _dependencies.Settings;
             var normalized = WordForms.Normalize(word);
             IReadOnlyList<WordNetSense> senses = Array.Empty<WordNetSense>();
             var lemma = normalized;
-            var wordNetStatus = settings.LearnsEnglish ? WordNetStatus.Unavailable : WordNetStatus.NotAvailableForLanguage;
-            var dictionary = _dependencies.Dictionary;
-            if (!settings.LearnsEnglish)
+            var wordNetStatus = WordNetStatus.Unavailable;
+            var dictionaryName = string.Empty;
+            var packs = _dependencies.LanguagePacks;
+            var pairPacks = packs != null ? packs.PacksFor(settings.LearnLanguage, settings.TargetLanguage) : Array.Empty<LanguagePack>();
+            var packMatch = packs?.Find(settings.LearnLanguage, settings.TargetLanguage, word);
+            if (packMatch != null)
+            {
+                senses = packMatch.Senses;
+                lemma = packMatch.Lemma;
+                wordNetStatus = WordNetStatus.Found;
+                dictionaryName = packMatch.Source;
+                context.Publish(new StudyLabel($"Language pack \"{dictionaryName}\": {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\""));
+            }
+            else if (settings.LearnsEnglish)
+            {
+                var dictionary = _dependencies.Dictionary;
+                if (dictionary != null)
+                {
+                    senses = dictionary.Find(word);
+                    foreach (var candidate in dictionary.ExpandCandidates(word))
+                    {
+                        if (dictionary.Lookup(candidate).Count > 0)
+                        {
+                            lemma = candidate;
+                            break;
+                        }
+                    }
+
+                    wordNetStatus = senses.Count > 0 ? WordNetStatus.Found : WordNetStatus.NotFound;
+                    dictionaryName = "WordNet";
+                    context.Publish(new StudyLabel($"WordNet: {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\""));
+                }
+                else if (pairPacks.Count > 0)
+                {
+                    wordNetStatus = WordNetStatus.NotFound;
+                    dictionaryName = packs!.DescribePair(settings.LearnLanguage, settings.TargetLanguage);
+                    context.Publish(new StudyLabel($"Language pack miss: \"{normalized}\" not in {dictionaryName}"));
+                }
+                else
+                {
+                    wordNetStatus = WordNetStatus.Unavailable;
+                }
+            }
+            else if (pairPacks.Count > 0)
+            {
+                // A pack is installed for this pair, just not this word.
+                wordNetStatus = WordNetStatus.NotFound;
+                dictionaryName = packs!.DescribePair(settings.LearnLanguage, settings.TargetLanguage);
+                context.Publish(new StudyLabel($"Language pack miss: \"{normalized}\" not in {dictionaryName}"));
+            }
+            else
             {
                 wordNetStatus = WordNetStatus.NotAvailableForLanguage;
-            }
-            else if (dictionary != null)
-            {
-                senses = dictionary.Find(word);
-                foreach (var candidate in dictionary.ExpandCandidates(word))
-                {
-                    if (dictionary.Lookup(candidate).Count > 0)
-                    {
-                        lemma = candidate;
-                        break;
-                    }
-                }
-
-                wordNetStatus = senses.Count > 0 ? WordNetStatus.Found : WordNetStatus.NotFound;
-                context.Publish(new StudyLabel($"WordNet: {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\""));
             }
 
             // 2. No LLM call on tap. A cached answer (target/learned language, model, level, prompt
@@ -1179,7 +1245,7 @@ namespace DiscoStudy.Core
                 llm = LlmCard.NotFetched();
             }
 
-            // A capitalised single word with no WordNet entry is a name or a made-up word:
+            // A capitalised single word with no dictionary entry is a name or a made-up word:
             // "Name or made-up word — skip", and never an AI call. This heuristic applies only
             // when learning English (many other languages capitalise ordinary nouns).
             var nameSkip = settings.LearnsEnglish &&
@@ -1187,13 +1253,35 @@ namespace DiscoStudy.Core
                            senses.Count == 0 &&
                            !IsPhrase(word) &&
                            StartsWithUppercase(word);
+
+            // 3. Free keyless online dictionary fallback: when no local dictionary has the word
+            //    (and it is not a skipped name), ask the free web dictionary asynchronously; the
+            //    card opens immediately with "Looking up the free dictionary…" and updates in place.
+            var freeDictionary = _dependencies.FreeDictionary;
+            var startFreeLookup = senses.Count == 0 &&
+                                  !nameSkip &&
+                                  freeDictionary != null &&
+                                  !LanguageCodes.Same(settings.LearnLanguage, settings.TargetLanguage);
+            if (startFreeLookup)
+            {
+                wordNetStatus = WordNetStatus.Loading;
+                dictionaryName = "Free web dictionary";
+            }
+
             context.Send(new StudyMsg.CardShown(
                 lookupId,
-                new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, llm, alreadySaved, revealDepth: 1, replyOption: intent.ReplyOption, nameSkip: nameSkip),
+                new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, llm, alreadySaved, revealDepth: 1, replyOption: intent.ReplyOption, nameSkip: nameSkip, dictionaryName: dictionaryName),
                 anchorSeq));
             if (nameSkip)
             {
                 context.Publish(new StudyLabel($"Name or made-up word skipped: \"{word}\" in {line.Key} (no AI call)"));
+            }
+
+            if (startFreeLookup)
+            {
+                var request = BeginRequest();
+                context.Publish(new StudyLabel($"Free dictionary: looking up \"{normalized}\" ({settings.LearnLanguage} → {settings.TargetLanguage})"));
+                _ = RequestDictionaryAsync(freeDictionary!, word, normalized, settings.LearnLanguage, settings.TargetLanguage, lookupId, request, context);
             }
         }
 
@@ -2329,6 +2417,72 @@ namespace DiscoStudy.Core
                 }
 
                 context.Send(new StudyMsg.LlmUpdated(lookupId, updatedLlm));
+                return true;
+            });
+        }
+
+        private async Task RequestDictionaryAsync(
+            IDictionaryLookup lookup,
+            string word,
+            string normalized,
+            string sourceLanguage,
+            string targetLanguage,
+            int lookupId,
+            CancellationTokenSource request,
+            IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var cancellationToken = request.Token;
+            IReadOnlyList<WordNetSense> senses;
+            try
+            {
+                senses = await lookup.LookupAsync(word, sourceLanguage, targetLanguage, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                FinishRequest(request);
+                context.Publish(new StudyLabel($"Free dictionary request cancelled: \"{word}\""));
+                // If the same word card is still open (e.g. an AI reveal superseded this lookup),
+                // clear Loading so the dictionary box does not stay stuck on "Looking up…".
+                context.Synchronized(state =>
+                {
+                    var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
+                    if (card != null && card.WordNetStatus == WordNetStatus.Loading)
+                    {
+                        context.Send(new StudyMsg.DictionaryUpdated(lookupId, WordNetStatus.NotFound, Array.Empty<WordNetSense>(), normalized, string.Empty));
+                    }
+
+                    return true;
+                });
+                return;
+            }
+            catch (Exception e)
+            {
+                FinishRequest(request);
+                context.Publish(new StudyLabel("Free dictionary failed: " + e.Message));
+                context.Send(new StudyMsg.DictionaryUpdated(lookupId, WordNetStatus.NotFound, Array.Empty<WordNetSense>(), normalized, string.Empty));
+                return;
+            }
+
+            FinishRequest(request);
+            var status = senses.Count > 0 ? WordNetStatus.Found : WordNetStatus.NotFound;
+            var sourceName = senses.Count > 0 ? "Free web dictionary" : string.Empty;
+            context.Synchronized(state =>
+            {
+                var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
+                if (card != null)
+                {
+                    var updated = card.WithDictionary(status, senses, normalized, sourceName);
+                    context.Publish(new StudyLabel(senses.Count > 0
+                        ? $"Free dictionary: {senses.Count} sense(s) for \"{normalized}\" ({targetLanguage})"
+                        : $"Free dictionary: no entry for \"{normalized}\" ({sourceLanguage} → {targetLanguage})"));
+                    if (card.Saved)
+                    {
+                        UpdateSavedCard(updated, context);
+                    }
+                }
+
+                context.Send(new StudyMsg.DictionaryUpdated(lookupId, status, senses, normalized, sourceName));
                 return true;
             });
         }

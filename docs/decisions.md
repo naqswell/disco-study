@@ -59,9 +59,16 @@ Agreed decisions for the project (from planning rounds).
    of the simpler explanation/rephrase; `Study.TargetLanguage` is the explanation/
    translation language. Both are parameters of every prompt and cache key;
    WordNet / English name-skip apply only when learning English.
-10. **Installable language packs** — `pack-builder` turns Wiktionary/Kaikki
-    extracts (CC BY-SA 4.0) into compact SQLite packs; languages without a pack
-    use the LLM fallback.
+10. **Installable language packs + free fallbacks** — `tools/packs/build_pack.py`
+    turns Wiktionary/Kaikki extracts (CC BY-SA 4.0) into compact TSV / `.tsv.gz`
+    packs (not SQLite: the IL2CPP plugin stays free of native libraries) with
+    senses, target-language translations, synonyms and inflected-form exceptions;
+    the plugin loads `data/language-packs/` at startup. Lookup order for a word is
+    matching pack → WordNet (English) → keyless free web dictionary (online) → LLM
+    for richer explanations. Cards' `Translate to <language>` always falls back to
+    the keyless free web translator, so dictionaries and translation work with no
+    LLM/API key; languages without a pack are covered by the free web dictionary
+    and translator.
 11. **Public repo hygiene** — code MIT, packs CC BY-SA 4.0 with attribution,
     docs CC BY 4.0. Never commit game text, extracted dialogue, generated Easy
     English packs, LLM caches, saves, interop assemblies, game assets.

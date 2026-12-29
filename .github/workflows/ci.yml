@@ -26,5 +26,7 @@ jobs:
           python-version: "3.12"
       - name: Compile check
         run: python -m compileall tools
-      - name: Unit tests
+      - name: Anki exporter tests
         run: python -m unittest discover -s tools/anki -p "test_*.py" -v
+      - name: Language pack builder tests
+        run: python -m unittest discover -s tools/packs -p "test_*.py" -v

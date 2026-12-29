@@ -199,6 +199,21 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
+                case StudyMsg.DictionaryUpdated updated:
+                    return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Word
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithDictionary(updated.Status, updated.Senses, updated.Lemma, updated.DictionaryName),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
                 case StudyMsg.SentenceUpdated updated:
                     return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Sentence
                         ? state.With(

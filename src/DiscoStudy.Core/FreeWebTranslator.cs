@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Text;
 using System.Text.Json;
@@ -13,15 +14,27 @@ namespace DiscoStudy.Core
         Task<string> TranslateAsync(string text, string sourceLanguage, string targetLanguage, CancellationToken cancellationToken = default);
     }
 
+    /// <summary>Keyless bilingual dictionary lookup (part of speech + target-language translations).</summary>
+    public interface IDictionaryLookup
+    {
+        /// <summary>
+        /// Looks up <paramref name="word"/> in a free dictionary for the language pair. Returns an
+        /// empty list when the dictionary has no entry; network/service failures throw.
+        /// </summary>
+        Task<IReadOnlyList<WordNetSense>> LookupAsync(string word, string sourceLanguage, string targetLanguage, CancellationToken cancellationToken = default);
+    }
+
     /// <summary>
-    /// Keyless web translator used when the LLM is not configured (or for a quick translation of a
-    /// line/sentence). Uses the public Google Translate web endpoint with the dictionary
-    /// extension client id (client=dict-chrome-ex; the older client=gtx is rate-limited with 429
-    /// from .NET's HttpClient) and parses its nested JSON: [[["translated","source",...],...],...].
-    /// No API key, free, rate-limited by the service; a failure is reported as an exception so the
-    /// card can show it.
+    /// Keyless web translator and free dictionary used when the LLM is not configured (or for a
+    /// quick translation of a line/sentence). Uses the public Google Translate web endpoint with
+    /// the dictionary extension client id (client=dict-chrome-ex; the older client=gtx is
+    /// rate-limited with 429 from .NET's HttpClient) and parses its nested JSON translation
+    /// response: [[["translated","source",...],...],...]. With dt=bd the same endpoint returns
+    /// part-of-speech groups with target-language equivalents, which serve as a free bilingual
+    /// dictionary. No API key, free, rate-limited by the service; a failure is reported as an
+    /// exception so the card can show it.
     /// </summary>
-    public sealed class FreeWebTranslator : ITranslator, IDisposable
+    public sealed class FreeWebTranslator : ITranslator, IDictionaryLookup, IDisposable
     {
         private readonly HttpClient _http;
         private readonly bool _ownsHttp;
@@ -42,69 +55,7 @@ namespace DiscoStudy.Core
             }
         }
 
-        public static string LanguageCode(string? language)
-        {
-            var name = (language ?? string.Empty).Trim().ToLowerInvariant();
-            switch (name)
-            {
-                case "russian":
-                case "ru":
-                    return "ru";
-                case "english":
-                case "en":
-                    return "en";
-                case "turkish":
-                case "tr":
-                    return "tr";
-                case "polish":
-                case "pl":
-                    return "pl";
-                case "spanish":
-                case "es":
-                    return "es";
-                case "german":
-                case "de":
-                    return "de";
-                case "french":
-                case "fr":
-                    return "fr";
-                case "italian":
-                case "it":
-                    return "it";
-                case "portuguese":
-                case "pt":
-                    return "pt";
-                case "ukrainian":
-                case "uk":
-                    return "uk";
-                case "chinese":
-                case "zh":
-                    return "zh-CN";
-                case "japanese":
-                case "ja":
-                    return "ja";
-                case "korean":
-                case "ko":
-                    return "ko";
-                case "arabic":
-                case "ar":
-                    return "ar";
-                case "dutch":
-                case "nl":
-                    return "nl";
-                case "czech":
-                case "cs":
-                    return "cs";
-                case "swedish":
-                case "sv":
-                    return "sv";
-                case "greek":
-                case "el":
-                    return "el";
-                default:
-                    return name.Length >= 2 ? name.Substring(0, 2) : "en";
-            }
-        }
+        public static string LanguageCode(string? language) => LanguageCodes.Code(language);
 
         public async Task<string> TranslateAsync(string text, string sourceLanguage, string targetLanguage, CancellationToken cancellationToken = default)
         {
@@ -155,6 +106,130 @@ namespace DiscoStudy.Core
             }
 
             return result;
+        }
+
+        /// <summary>
+        /// Free bilingual dictionary lookup: asks the same keyless web endpoint for dictionary
+        /// entries (dt=bd). Returns one sense per part of speech with the target-language words in
+        /// <see cref="WordNetSense.Translations"/> (and an empty Gloss). An empty list means the
+        /// service has no dictionary entry for the word.
+        /// </summary>
+        public async Task<IReadOnlyList<WordNetSense>> LookupAsync(string word, string sourceLanguage, string targetLanguage, CancellationToken cancellationToken = default)
+        {
+            var normalized = WordForms.Normalize(word);
+            if (normalized.Length == 0)
+            {
+                return Array.Empty<WordNetSense>();
+            }
+
+            var source = LanguageCode(sourceLanguage);
+            var target = LanguageCode(targetLanguage);
+            if (string.Equals(source, target, StringComparison.OrdinalIgnoreCase))
+            {
+                return Array.Empty<WordNetSense>();
+            }
+
+            var url = _endpoint + "?client=dict-chrome-ex&sl=" + Uri.EscapeDataString(source) + "&tl=" + Uri.EscapeDataString(target) +
+                      "&dt=t&dt=bd&q=" + Uri.EscapeDataString(normalized);
+
+            string body;
+            try
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                using var response = await _http.SendAsync(request, cancellationToken).ConfigureAwait(false);
+                if (!response.IsSuccessStatusCode)
+                {
+                    throw new LlmException($"Dictionary returned HTTP {(int)response.StatusCode}.");
+                }
+
+                body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                throw;
+            }
+            catch (TaskCanceledException e)
+            {
+                throw new LlmException("Dictionary request timed out.", e);
+            }
+            catch (HttpRequestException e)
+            {
+                throw new LlmException("Dictionary request failed: " + e.Message, e);
+            }
+
+            return ParseDictionary(body);
+        }
+
+        /// <summary>
+        /// Extracts dictionary senses from the web endpoint's JSON response:
+        /// [[translation segments], [[pos, [words...], ...], ...], "en", ...].
+        /// </summary>
+        public static IReadOnlyList<WordNetSense> ParseDictionary(string responseBody)
+        {
+            try
+            {
+                using var document = JsonDocument.Parse(responseBody);
+                var root = document.RootElement;
+                if (root.ValueKind != JsonValueKind.Array || root.GetArrayLength() < 2)
+                {
+                    return Array.Empty<WordNetSense>();
+                }
+
+                var groups = root[1];
+                if (groups.ValueKind != JsonValueKind.Array)
+                {
+                    return Array.Empty<WordNetSense>();
+                }
+
+                var result = new List<WordNetSense>();
+                foreach (var group in groups.EnumerateArray())
+                {
+                    if (group.ValueKind != JsonValueKind.Array || group.GetArrayLength() < 2)
+                    {
+                        continue;
+                    }
+
+                    var pos = group[0].ValueKind == JsonValueKind.String
+                        ? PartsOfSpeech.Normalize(group[0].GetString())
+                        : "word";
+                    var wordsElement = group[1];
+                    if (wordsElement.ValueKind != JsonValueKind.Array)
+                    {
+                        continue;
+                    }
+
+                    var words = new List<string>();
+                    foreach (var item in wordsElement.EnumerateArray())
+                    {
+                        if (item.ValueKind != JsonValueKind.String)
+                        {
+                            continue;
+                        }
+
+                        var value = (item.GetString() ?? string.Empty).Trim();
+                        if (value.Length > 0 && !words.Contains(value))
+                        {
+                            words.Add(value);
+                        }
+
+                        if (words.Count >= 8)
+                        {
+                            break;
+                        }
+                    }
+
+                    if (words.Count > 0)
+                    {
+                        result.Add(new WordNetSense(pos, string.Empty, Array.Empty<string>(), words));
+                    }
+                }
+
+                return result;
+            }
+            catch (JsonException)
+            {
+                return Array.Empty<WordNetSense>();
+            }
         }
 
         /// <summary>Extracts the translated text from the nested-array JSON response.</summary>

@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using BepInEx.Configuration;
 using DiscoStudy.Core;
 
@@ -89,6 +90,34 @@ namespace DiscoStudy.Plugin
         public string AppleUnavailableReason => _appleReason;
 
         public string AnkiConnectUrl => (_ankiConnectUrl.Value ?? string.Empty).Trim();
+
+        /// <summary>What free dictionaries/translation are available right now (shown in Settings).</summary>
+        public string DictionarySummary()
+        {
+            var parts = new List<string>();
+            if (_dependencies.Dictionary != null)
+            {
+                parts.Add("WordNet (English)");
+            }
+
+            var packs = _dependencies.LanguagePacks;
+            if (packs != null && packs.PackCount > 0)
+            {
+                foreach (var pack in packs.Packs)
+                {
+                    parts.Add(pack.Info.Name);
+                }
+            }
+
+            parts.Add("free web dictionary + translator (online fallback)");
+            var summary = string.Join(" · ", parts);
+            if (packs != null && packs.Errors.Count > 0)
+            {
+                summary += " · " + packs.Errors.Count + " pack error(s), see log";
+            }
+
+            return summary;
+        }
 
         /// <summary>One-line status shown under the Settings title: what the AI will actually use right now.</summary>
         public string StatusText()
