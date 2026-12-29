@@ -597,10 +597,14 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
    by design so the game never sees hotkeys); clipboard Paste uses `GUIUtility.systemCopyBuffer`;
    the dialog's scroll/21:9/4:3 layouts are computed but were only live-verified at native
    2940x1912 where all content fit; UI text is English; no "Test connection" button.
-4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, TTS (low
-   value), controller, CJK/RTL fonts. Paragraph and replies-group lookup cards are done
-   (`0e723a8`; mouse triggers are the speaker em dash and reply dash, no P/R keyboard keys).
-   (2-minute recap / triage / tray / caps are **dropped** by the product direction above.)
+4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator is **retired as
+   English-only** (decision 2026-12-29: the project is language-agnostic — any future `Q`
+   rewrite pack must be a per-user simplified rewrite in the user's `Study.LearnLanguage`, never
+   English-only; on-demand simple-`<LearnLanguage>` cards already cover simplified reading).
+   Remaining language-agnostic items: TTS (low value), controller, CJK/RTL fonts. Paragraph and
+   replies-group lookup cards are done (`0e723a8`; mouse triggers are the speaker em dash and
+   reply dash, no P/R keyboard keys). (2-minute recap / triage / tray / caps are **dropped** by
+   the product direction above.)
 5. **Translation scope**: done via `Study.TranslateOnlyReplies` (default false) with a
    `Translate only replies` toggle chip in the in-game settings overlay; user asked for it to be
    a UI toggle (kept default false; user can flip it in Settings).

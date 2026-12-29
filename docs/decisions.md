@@ -43,8 +43,10 @@ Agreed decisions for the project (from planning rounds).
    push is only logged, never blocking or undoing the local save, and the note
    id is kept on the row (`words.json` `ankiNoteId`) so later reveals update
    the existing note with `updateNoteFields`.
-6. **"Easy English" pack** — parallel project; rewrite pack loaded as a
-   substitute language, toggled with the game's Q key.
+6. **Easy-language rewrite pack (`Q`)** — the old "Easy English" pack idea is retired as
+   English-only. The project is language-agnostic (`Study.LearnLanguage`); a substitute-language
+   rewrite pack is optional future work and would have to rewrite in the language the user is
+   learning (per-user, from their own game install), toggled with the game's Q key.
 7. **One repo, three build targets** — shared C# plugin source compiled per
    platform + Python toolbox on the dev machine; macOS installer bundles the
    patched loader; Windows installer is a plain plugins copy.
@@ -63,8 +65,8 @@ Agreed decisions for the project (from planning rounds).
 11. **Public repo hygiene** — code MIT, packs CC BY-SA 4.0 with attribution,
     docs CC BY 4.0. Never commit game text, extracted dialogue, generated Easy
     English packs, LLM caches, saves, interop assemblies, game assets.
-12. **Easy English is a per-user generator** — repo ships generator, prompts and
-    a synthetic sample only.
+12. **Any future rewrite pack is a per-user, language-agnostic generator** — repo ships
+    generator, prompts and a synthetic sample only; never English-only, never committed packs.
 13. **Core/Plugin split for CI** — `DiscoStudy.Core` has no game references and
     is tested in GitHub Actions; `DiscoStudy.Plugin` is compiled locally per
     platform; `tools/` has its own CI job; releases ship zips per platform.

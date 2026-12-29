@@ -13,6 +13,10 @@
    `tools/anki/export_anki.py` builds a portable `.apkg` (+ CSV) with `DiscoStudy Sentence
    Cloze` word notes and `DiscoStudy Sentence` sentence notes. AnkiConnect is an optional future
    setting.
-6. **Easy English generator** — per-user rewrite pack built from the user's own
-   game install.
+6. **[dropped as English-only] Easy-language rewrite pack** — the old "Easy English"
+   `Q` generator assumed Russian learners of English; the project is now language-agnostic
+   (`Study.LearnLanguage`). If a `Q` rewrite pack is ever built it must generate a simplified
+   rewrite in whatever language the user is learning (per-user, from their own game install),
+   never English-only. The on-demand simple-`<LearnLanguage>` word/sentence/paragraph
+   explanations already cover simplified reading without a separate pack.
 7. **First public release** — install scripts and zips for Windows and macOS.

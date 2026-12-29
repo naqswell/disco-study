@@ -49,8 +49,11 @@ word definitions, simpler rephrasing in the language you are learning, and trans
   self-contained deck file you can send or import whenever you want — no Anki
   server needed. How you study the cards is up to you (Anki deck options,
   scheduling, etc.).
-- **Easy English pack** — optional local generator that rewrites dialogue into
-  simpler English; toggle it in game with the built-in `Q` language switch.
+- **Language-agnostic by design** — the language being learned (`Study.LearnLanguage`) and
+  the explanation language (`Study.TargetLanguage`) are settings; word, sentence and paragraph
+  cards already explain in simple `<LearnLanguage>`. The old English-only "Easy English"
+  rewrite pack is retired; any future `Q` rewrite pack would be generated per-user in the
+  language the user is learning, not English-only.
 
 ## How it is built
 
@@ -58,7 +61,7 @@ word definitions, simpler rephrasing in the language you are learning, and trans
 |---|---|
 | `src/DiscoStudy.Core` | Plain .NET library — tokenizer, lookup, packs, prompts, cache, Anki export. No game references, tested in CI. |
 | `src/DiscoStudy.Plugin` | BepInEx 6 (IL2CPP) plugin — Harmony hooks, in-game UI. Built locally per platform against interop assemblies generated from the user's own game. |
-| `tools/` | Python toolbox — dictionary pack builder, Easy English pack generator, Anki helpers. |
+| `tools/` | Python toolbox — WordNet builder, Anki helpers, optional future pack tools. |
 | `scripts/` | Install scripts for Windows and macOS. |
 
 The same C# plugin source is compiled twice: Windows x64 against stock
@@ -136,8 +139,8 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   Changes apply immediately and are saved to the plugin config file. Only
   `Hotkey`, `Docked` and the probe switch remain config-file settings.
 
-`tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
-generator come in later steps.
+`tools/wordnet/build_wordnet.py` is the first toolbox item; optional future tools (language
+packs, a language-agnostic simplified rewrite pack) are not built yet.
 
 ### Saved cards → Anki
 
