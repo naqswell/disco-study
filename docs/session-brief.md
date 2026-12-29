@@ -49,7 +49,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   `12f5eff` remove `CloseAfterSave` + always keep panel open with green `✓ Saved` banner,
   `f6d63c8` Settings dialog above the HUD dockbar with live dockbar buttons, `2de0d14` +
   `780b889` dockbar strip matching the original background/border (bare icons, no slot frames)
-  + top-aligned short transcript (371 Core + 28 Python tests; details in Done below), `78c0738`
+  + top-aligned short transcript, `e170f8f` full-screen settings fade + camera scroll guard
+  (371 Core + 28 Python tests; details in Done below), `78c0738`
   new-card auto-scroll + card hold, `e44f589`
   Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
