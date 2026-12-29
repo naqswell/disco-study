@@ -45,8 +45,9 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
   `d9d8a12` language packs + free dictionaries/translation, `36f8d96` full-review fixes
   (`docs/reviews/code-review-4.md`: separate dictionary request slot, save-while-loading gloss,
-  Failed state + free-dictionary cache, name-skip, Unicode/pack-builder edges, round-trip fixture;
-  371 Core + 28 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
+  Failed state + free-dictionary cache, name-skip, Unicode/pack-builder edges, round-trip fixture),
+  `12f5eff` remove `CloseAfterSave` + always keep panel open with green `✓ Saved` banner
+  (371 Core + 28 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
   Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
   `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,
@@ -741,7 +742,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
     `anything` → free web dictionary 2 senses + `Translate to Russian` both completed, Settings
     summary shows `WordNet (English) · Wiktionary English → Russian · free web dictionary +
     translator (online fallback)`; game closed, config restored (Alibaba key intact), test pack removed.
-- **Save always keeps the panel open + clearer success indicator (2026-12-29)**: removed the
+- **Save always keeps the panel open + clearer success indicator (2026-12-29, `12f5eff`)**: removed the
   `CloseAfterSave` option entirely (BepInEx config binding, `SettingsController` field/property/
   setter, `StudyDependencies.CloseAfterSave`, Settings overlay `Close after save` chip, Core
   auto-close branches for word and sentence saves; old config key is ignored if present).
