@@ -47,8 +47,9 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   (`docs/reviews/code-review-4.md`: separate dictionary request slot, save-while-loading gloss,
   Failed state + free-dictionary cache, name-skip, Unicode/pack-builder edges, round-trip fixture),
   `12f5eff` remove `CloseAfterSave` + always keep panel open with green `✓ Saved` banner,
-  `f6d63c8` Settings dialog above the HUD dockbar with live dockbar buttons
-  (371 Core + 28 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
+  `f6d63c8` Settings dialog above the HUD dockbar with live dockbar buttons, `2de0d14` dockbar
+  slot borders + top-aligned short transcript (371 Core + 28 Python tests; details in Done
+  below), `78c0738` new-card auto-scroll + card hold, `e44f589`
   Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
   `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,
@@ -768,7 +769,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   closes it and toggles the study panel. Live-verified: opened Settings from the sliders HUD
   button (panel bottom above the dockbar, sliders/book visible and bright), clicked sliders again
   → `Settings closed (HUD button)`, and Save chip/banner live-checked on `again`.
-- **Dockbar slot borders + top-aligned short transcript (2026-12-29)**: `CreateHudSlotBorder`
+- **Dockbar slot borders + top-aligned short transcript (2026-12-29, `2de0d14`)**: `CreateHudSlotBorder`
   adds a four-strip 1.5-unit frame around the study book and settings slots (inset 10x8; warm
   grey 0.36, hover 0.82, active gold 0.58) matching bordered dockbar items; `RefreshHudVisuals`
   colors both frames with icon state. `RebuildTranscript` now top-aligns short transcripts
