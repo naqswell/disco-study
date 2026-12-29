@@ -179,6 +179,32 @@ namespace DiscoStudy.Core.Tests
         }
     }
 
+    public class StudyLayoutTests
+    {
+        [Fact]
+        public void Replies_bottom_is_the_normal_gap_on_tall_and_medium_panels()
+        {
+            Assert.Equal(46f, StudyLayout.EffectiveRepliesBottom(1000f, 90f));
+            Assert.Equal(46f, StudyLayout.EffectiveRepliesBottom(300f, 90f));
+            Assert.Equal(46f, StudyLayout.EffectiveRepliesBottom(150f, 90f)); // 150-90-12 = 48
+        }
+
+        [Fact]
+        public void Replies_bottom_shrinks_on_short_panels_so_long_reply_lists_fit()
+        {
+            Assert.Equal(28f, StudyLayout.EffectiveRepliesBottom(130f, 90f)); // 130-90-12
+            Assert.Equal(38f, StudyLayout.EffectiveRepliesBottom(250f, 200f)); // 250-200-12
+        }
+
+        [Fact]
+        public void Replies_bottom_never_goes_below_the_minimum_gap()
+        {
+            Assert.Equal(12f, StudyLayout.EffectiveRepliesBottom(110f, 90f)); // 110-90-12 = 8
+            Assert.Equal(12f, StudyLayout.EffectiveRepliesBottom(120f, 400f));
+            Assert.Equal(46f, StudyLayout.EffectiveRepliesBottom(1000f, -50f)); // negative height is treated as 0
+        }
+    }
+
     public class LiveSettingsTests
     {
         private static readonly DialogueLine Npc = new DialogueLine("Kim Kitsuragi", "What do you want to know?", 29, 393);

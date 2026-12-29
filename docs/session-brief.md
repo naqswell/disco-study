@@ -55,7 +55,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **311 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **314 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -517,8 +517,11 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   Translate produced Turkish text; changing TargetLanguage while a card was open rebuilt the
   card (Russian pill + TRANSLATION · RUSSIAN). Plugin probe tweak (always probe Apple helper
   on macOS) was compile-checked/deployed after the live run. 311 Core + 20 Python tests.
+- **Layout math extraction**: `StudyLayout.EffectiveRepliesBottom` in Core (pure formula moved
+  out of the plugin view) with 3 tests in `StudyCoreTests`/`SettingsCoreTests.cs`; plugin
+  `EffectiveRepliesBottom` delegates to it. 314 Core tests total.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 311 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  session: 314 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
 
 ## Still open / next work

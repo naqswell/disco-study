@@ -48,7 +48,6 @@ namespace DiscoStudy.Plugin
 
         // Replies block (bottom-anchored above the card block, height measured from the options).
         private const float RepliesBottom = 352f;
-        private const float RepliesBottomNoCard = 46f;
         private const float HudBottomOffset = 292f;
         private const float RepliesGap = 2f;
         private const int ReplyFontSize = 22;
@@ -3100,7 +3099,7 @@ namespace DiscoStudy.Plugin
         /// </summary>
         private float EffectiveRepliesBottom(float panelHeight)
         {
-            return Mathf.Min(RepliesBottomNoCard, Mathf.Max(12f, panelHeight - _repliesHeight - 12f));
+            return StudyLayout.EffectiveRepliesBottom(panelHeight, _repliesHeight);
         }
 
         private void ApplyBottomLayout()
