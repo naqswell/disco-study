@@ -43,9 +43,10 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
-  `d9d8a12` language packs + free dictionaries/translation (`tools/packs/build_pack.py`,
-  `LanguagePack`/`LanguagePackLibrary`, keyless free web dictionary + free translator, 359 Core
-  + 23 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
+  `d9d8a12` language packs + free dictionaries/translation, `36f8d96` full-review fixes
+  (`docs/reviews/code-review-4.md`: separate dictionary request slot, save-while-loading gloss,
+  Failed state + free-dictionary cache, name-skip, Unicode/pack-builder edges, round-trip fixture;
+  371 Core + 28 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
   Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
   `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,

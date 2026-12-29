@@ -1,8 +1,8 @@
 # Code review 4 — language packs + free dictionaries/translation
 
 Date: 2026-12-29. Reviewed `d9d8a12` / HEAD `7fd74a6` with two read-only reviewers (Core/Plugin
-and Python tools/docs/CI), then fixed the confirmed findings in the working tree. The game was live
-re-checked after the fixes (offline LLM, synthetic `en-ru.tsv` pack, free web dictionary +
+and Python tools/docs/CI), then fixed the confirmed findings; fixes landed in `36f8d96`. The game
+was live re-checked after the fixes (offline LLM, synthetic `en-ru.tsv` pack, free web dictionary +
 translation); see `docs/session-brief.md` for the current state.
 
 ## Summary
