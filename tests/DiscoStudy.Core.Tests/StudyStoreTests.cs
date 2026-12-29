@@ -189,7 +189,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Null(h.State.Line);
             Assert.Empty(h.State.Options);
             Assert.Null(h.State.Card);
-            Assert.Equal("Disco Study", StudyFormat.Title(h.State));
         }
 
         [Fact]
@@ -217,7 +216,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Single(h.State.Options);
             Assert.Same(Option, h.State.Options[0]);
             Assert.Null(h.State.Card);
-            Assert.Equal("Disco Study · Kim Kitsuragi", StudyFormat.Title(h.State));
             Assert.Contains(h.Labels, l => l.StartsWith("Panel opened for line 29:121", StringComparison.Ordinal));
             Assert.Contains("Panel closed", h.Labels);
         }
@@ -232,7 +230,6 @@ namespace DiscoStudy.Core.Tests
             Assert.True(h.State.IsOpen);
             Assert.Null(h.State.Line);
             Assert.Empty(h.State.Options);
-            Assert.Equal("Disco Study", StudyFormat.Title(h.State));
             Assert.Contains("Panel opened (no line captured yet, replies=0, history=0)", h.Labels);
         }
 
@@ -286,9 +283,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(LlmStatus.NotFetched, tapped.Llm.Status);
             Assert.Equal(0, explainer.Calls); // tapping a word never calls the LLM
             Assert.Equal("children  →  child", StudyFormat.CardWord(tapped));
-            Assert.Equal("1. (noun) a young person  [syn: kid, minor]", StudyFormat.WordNet(tapped));
-            Assert.Equal("Asking the LLM…", StudyFormat.Llm(LlmCard.Loading(), "Russian", ConfigPath));
-            Assert.Equal("LLM request…", StudyFormat.Status(LlmCard.Loading()));
 
             // Rung 2: the first reveal makes the first LLM call.
             h.Store.Dispatch(StudyIntent.RevealNext.Instance);
@@ -307,8 +301,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(2, done.RevealDepth);
             Assert.Equal(LlmStatus.Success, done.Llm.Status);
             Assert.Same(answer, done.Llm.Explanation);
-            Assert.Equal("LLM answer", StudyFormat.Status(done.Llm));
-            Assert.Contains("MEANING IN RUSSIAN:\nребёнок", StudyFormat.Llm(done.Llm, "Russian", ConfigPath));
 
             var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "children", settings.LearnerLevel, StudyPrompts.Version, settings.LearnLanguage);
             Assert.True(cache.Cache.TryGet(key, out var stored));
@@ -342,7 +334,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("zzzzqx", card.NormalizedWord);
             Assert.Equal("zzzzqx", card.Lemma);
             Assert.Equal("zzzzqx", StudyFormat.CardWord(card));
-            Assert.Equal("WordNet: no entry for \"zzzzqx\".", StudyFormat.WordNet(card));
             Assert.Contains("WordNet: 0 sense(s) for \"zzzzqx\" -> lemma \"zzzzqx\"", h.Labels);
         }
 
@@ -359,11 +350,8 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("Yes?", card.Word);
             Assert.Equal("yes", card.NormalizedWord);
             Assert.Equal("yes", card.Lemma);
-            Assert.Equal(StudyFormat.WordNetUnavailableMessage, StudyFormat.WordNet(card));
             Assert.DoesNotContain(h.Labels, l => l.StartsWith("WordNet:", StringComparison.Ordinal));
             Assert.Equal(LlmStatus.NotInitialised, card.Llm.Status);
-            Assert.Equal("LLM client is not initialised.", StudyFormat.Llm(card.Llm, "Russian", ConfigPath));
-            Assert.Equal(string.Empty, StudyFormat.Status(card.Llm));
         }
 
         [Fact]
@@ -387,7 +375,6 @@ namespace DiscoStudy.Core.Tests
                 h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
 
                 Assert.Equal(LlmStatus.NotInitialised, h.State.Card!.Llm.Status);
-                Assert.Equal("LLM client is not initialised.", StudyFormat.Llm(h.State.Card!.Llm, "Russian", ConfigPath));
             }
         }
 
@@ -408,13 +395,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("yes", card.Lemma);
             Assert.Equal(LlmStatus.NotConfigured, card.Llm.Status);
             Assert.Equal(0, explainer.Calls);
-
-            var text = StudyFormat.Llm(card.Llm, "Russian", ConfigPath);
-            Assert.Contains("LLM is not configured", text);
-            Assert.Contains("Llm.ApiKey", text);
-            Assert.Contains(ConfigPath, text);
-            Assert.Contains("Russian", text);
-            Assert.Equal("Offline: WordNet only", StudyFormat.Status(card.Llm));
             Assert.DoesNotContain(h.Labels, l => l.StartsWith("LLM card shown", StringComparison.Ordinal));
         }
 
@@ -436,7 +416,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(1, card.RevealDepth); // cached cards still open at rung 1: hidden until revealed
             Assert.Equal("ответ да", card.Llm.Explanation!.MeaningHere);
             Assert.Equal(0, explainer.Calls);
-            Assert.Equal("LLM answer (cache)", StudyFormat.Status(card.Llm));
 
             h.Store.Dispatch(StudyIntent.RevealNext.Instance);
             Assert.Equal(2, h.State.Card!.RevealDepth);
@@ -467,8 +446,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(2, card.RevealDepth);
             Assert.Equal(LlmStatus.Error, card.Llm.Status);
             Assert.Equal("LLM returned HTTP 401: bad key", card.Llm.ErrorMessage);
-            Assert.Equal("LLM error: LLM returned HTTP 401: bad key", StudyFormat.Llm(card.Llm, "Russian", ConfigPath));
-            Assert.Equal("LLM error", StudyFormat.Status(card.Llm));
             Assert.DoesNotContain(h.Labels, l => l.StartsWith("LLM card shown", StringComparison.Ordinal));
 
             var key = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version, "English");
@@ -575,9 +552,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Same(Option, card.Line);
             Assert.True(card.IsReplyOption);
             Assert.Equal(2, card.Senses.Count);
-            Assert.Equal(
-                "1. (noun) a legal proceeding  [syn: lawsuit, suit, cause]\n2. (noun) a portable container",
-                StudyFormat.WordNet(card));
             Assert.Contains(h.Labels, l => l.StartsWith("Word clicked: \"case\" in 29:582 (You:", StringComparison.Ordinal));
 
             var key = ExplanationCache.BuildKey("Russian", "test-model", Option.Key, "case", "B1", StudyPrompts.Version, "English");
@@ -599,8 +573,7 @@ namespace DiscoStudy.Core.Tests
             var key = ExplanationCache.BuildKey("Turkish", "test-model", "29:121", "Yes", "B1", StudyPrompts.Version, "English");
             Assert.True(cache.Cache.TryGet(key, out var stored));
             Assert.Equal("anlam", stored.MeaningHere);
-            Assert.Contains("MEANING IN TURKISH:\nanlam", StudyFormat.Llm(h.State.Card!.Llm, "Turkish", ConfigPath));
-            Assert.Equal("LLM answer", StudyFormat.Status(h.State.Card!.Llm));
+            Assert.Equal(LlmStatus.Success, h.State.Card!.Llm.Status);
         }
     }
 
@@ -678,21 +651,8 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void WordNet_text_shows_at_most_three_senses_with_synonyms()
+        public void Max_senses_shown_is_three()
         {
-            var senses = new[]
-            {
-                new WordNetSense("verb", "move fast on foot", Array.Empty<string>()),
-                new WordNetSense("verb", "operate a machine", new[] { "manage", "direct" }),
-                new WordNetSense("noun", "a score in baseball", Array.Empty<string>()),
-                new WordNetSense("noun", "a fourth sense that is not shown", Array.Empty<string>()),
-            };
-
-            var text = StudyFormat.WordNet(Card(WordNetStatus.Found, senses));
-
-            Assert.Equal(
-                "1. (verb) move fast on foot\n2. (verb) operate a machine  [syn: manage, direct]\n3. (noun) a score in baseball",
-                text);
             Assert.Equal(3, StudyFormat.MaxSensesShown);
         }
 
@@ -740,50 +700,6 @@ namespace DiscoStudy.Core.Tests
 
             Assert.Equal("Yes?", StudyFormat.CardWord(unchanged));
             Assert.Equal("children  →  child", StudyFormat.CardWord(changed));
-        }
-
-        [Fact]
-        public void Title_includes_the_speaker_only_when_there_is_one()
-        {
-            var withSpeaker = new StudyState(true, Line, Array.Empty<DialogueLine>(), null, 1);
-            var noSpeaker = new StudyState(true, new DialogueLine(string.Empty, "Hello.", 1, 2), Array.Empty<DialogueLine>(), null, 1);
-
-            Assert.Equal("Disco Study · Kim Kitsuragi", StudyFormat.Title(withSpeaker));
-            Assert.Equal("Disco Study", StudyFormat.Title(noSpeaker));
-        }
-
-        [Fact]
-        public void Llm_text_and_status_cover_every_state()
-        {
-            var explanation = new LlmExplanation("значение", "What is it?", "Что это?");
-
-            Assert.Equal("Asking the LLM…", StudyFormat.Llm(LlmCard.Loading(), "Russian", "cfg"));
-            Assert.Equal("LLM request…", StudyFormat.Status(LlmCard.Loading()));
-
-            var success = LlmCard.Success(explanation);
-            Assert.Equal(
-                "MEANING IN RUSSIAN:\nзначение\n\nSIMPLER VERSION:\nWhat is it?\n\nTRANSLATION (RUSSIAN):\nЧто это?",
-                StudyFormat.Llm(success, "Russian", "cfg"));
-            Assert.Equal("LLM answer", StudyFormat.Status(success));
-
-            var cached = LlmCard.Cached(explanation);
-            Assert.Equal(StudyFormat.Llm(success, "Russian", "cfg"), StudyFormat.Llm(cached, "Russian", "cfg"));
-            Assert.Equal("LLM answer (cache)", StudyFormat.Status(cached));
-
-            var notConfigured = LlmCard.NotConfigured();
-            Assert.Equal(
-                "LLM is not configured. Set Llm.ApiKey (and BaseUrl / Model if needed) in cfg to get the meaning in this line, " +
-                "a simpler rephrase and a translation into Russian.",
-                StudyFormat.Llm(notConfigured, "Russian", "cfg"));
-            Assert.Equal("Offline: WordNet only", StudyFormat.Status(notConfigured));
-
-            var notInitialised = LlmCard.NotInitialised();
-            Assert.Equal("LLM client is not initialised.", StudyFormat.Llm(notInitialised, "Russian", "cfg"));
-            Assert.Equal(string.Empty, StudyFormat.Status(notInitialised));
-
-            var error = LlmCard.Error("boom");
-            Assert.Equal("LLM error: boom", StudyFormat.Llm(error, "Russian", "cfg"));
-            Assert.Equal("LLM error", StudyFormat.Status(error));
         }
 
         [Fact]

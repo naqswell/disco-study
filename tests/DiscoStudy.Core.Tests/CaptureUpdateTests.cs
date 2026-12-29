@@ -112,7 +112,7 @@ namespace DiscoStudy.Core.Tests
             var card = store.State.Card;
             var lookupBefore = store.State.LookupId;
             Assert.NotNull(card);
-            Assert.False(store.State.CardFromEarlierLine);
+            Assert.True(StudyReducer.SameLine(store.State.Line, card!.Line));
 
             store.Dispatch(new StudyIntent.CaptureChanged(LineB, Array.Empty<DialogueLine>()));
 
@@ -120,7 +120,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(lookupBefore, store.State.LookupId);
             Assert.Equal("29:393", store.State.Line!.Key);
             Assert.Empty(store.State.Options);
-            Assert.True(store.State.CardFromEarlierLine);
+            Assert.False(StudyReducer.SameLine(store.State.Line, store.State.Card!.Line));
         }
 
         [Fact]
@@ -160,7 +160,7 @@ namespace DiscoStudy.Core.Tests
 
             Assert.Equal(LlmStatus.Success, store.State.Card!.Llm.Status);
             Assert.Equal("29:393", store.State.Line!.Key);
-            Assert.True(store.State.CardFromEarlierLine);
+            Assert.False(StudyReducer.SameLine(store.State.Line, store.State.Card.Line));
             Assert.Equal("29:121", store.State.Card.Line.Key);
         }
     }

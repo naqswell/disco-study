@@ -85,38 +85,6 @@ namespace DiscoStudy.Core
             return sentences;
         }
 
-        public static int CountWords(string? text)
-        {
-            var count = 0;
-            foreach (var _ in DialogueTokenizer.Words(text))
-            {
-                count++;
-            }
-
-            return count;
-        }
-
-        /// <summary>
-        /// A dragged range counts as a sentence when it is long (7+ words) or ends like a sentence.
-        /// Shorter ranges are phrase cards.
-        /// </summary>
-        public static bool IsSentenceLike(string? text)
-        {
-            if (string.IsNullOrWhiteSpace(text))
-            {
-                return false;
-            }
-
-            if (CountWords(text) >= 7)
-            {
-                return true;
-            }
-
-            var trimmed = text!.Trim();
-            var last = trimmed.Length > 0 ? trimmed[trimmed.Length - 1] : ' ';
-            return last == '?' || last == '!' || last == '.' || last == '"' || last == '\u201d';
-        }
-
         /// <summary>Titles and address forms that never end a sentence.</summary>
         private static readonly HashSet<string> StrongAbbreviations = new HashSet<string>(StringComparer.OrdinalIgnoreCase)
         {

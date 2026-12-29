@@ -258,9 +258,10 @@ game shows dialogue line
     holds the view (`CardHeld`); clicking the same word again, Backspace or hiding closes it.
     Hiding (`H`, Backspace with no card, HUD button, clickable hint) keeps the transcript;
     scene teardown resets it. The built entry views are kept across wheel steps that leave the
-    layout and the visible window unchanged (only the content offset moves); a layout/window change
-    still rebuilds the window. Not yet implemented from the doc: object pooling, draggable
-    scrollbar, hover-hold, `LATEST` tag.
+    layout and the visible window unchanged (only the content offset moves); when the window does
+    change, entry labels and fill/underline/anchor images are recycled from pools (deactivated
+    instead of destroyed, re-acquired with reset properties) rather than recreated. Not yet
+    implemented from the doc: draggable scrollbar, hover-hold, `LATEST` tag.
 - HUD entry point: `StudyHudButton` mimics the game's own bottom-right HUD strip. A procedural
   strip piece (`BuildHudStripSprite`, 165x135: near-black translucent fill sampled from the game
   strip, slightly rising ragged top edge, lighter top/bottom rims, faint noise and scratches)

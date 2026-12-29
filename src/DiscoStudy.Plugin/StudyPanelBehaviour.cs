@@ -145,6 +145,10 @@ namespace DiscoStudy.Plugin
         private readonly List<GameObject> _chipObjects = new List<GameObject>();
         private readonly List<Chip> _tChips = new List<Chip>();         // transcript chips
         private readonly List<GameObject> _tObjects = new List<GameObject>();
+        // Pooled transcript entry objects (Text labels and Image fills/underlines): cleared from the
+        // content pane on every rebuild and re-acquired instead of destroying/recreating them.
+        private readonly List<Text> _pooledTexts = new List<Text>();
+        private readonly List<Image> _pooledImages = new List<Image>();
         private readonly ConcurrentQueue<Action> _pending = new ConcurrentQueue<Action>();
         private readonly Dictionary<string, float> _tokenWidths = new Dictionary<string, float>();
 
@@ -345,6 +349,11 @@ namespace DiscoStudy.Plugin
             _scrollTrackRect = null;
             _scrollThumbRect = null;
             _scrollTrackGo = null;
+            _pooledTexts.Clear();
+            _pooledImages.Clear();
+            _tObjects.Clear();
+            _tChips.Clear();
+            _transcriptSentenceButtons.Clear();
             DestroySprite(ref _roundedSprite);
             if (_canvas != null)
             {
@@ -714,6 +723,11 @@ namespace DiscoStudy.Plugin
             }
 
             _tokenWidths.Clear();
+            _pooledTexts.Clear();
+            _pooledImages.Clear();
+            _tObjects.Clear();
+            _tChips.Clear();
+            _transcriptSentenceButtons.Clear();
             _builtTranscript = null;
             _builtFirst = -1;
             _builtLast = -1;
@@ -3153,13 +3167,88 @@ namespace DiscoStudy.Plugin
             return (lines * lineHeight) + EntryGap;
         }
 
+        /// <summary>Recycles a transcript entry label instead of creating a new GameObject.</summary>
+        private Text AcquireEntryText(string name, int size, Color color, FontStyle style)
+        {
+            Text text;
+            if (_pooledTexts.Count > 0)
+            {
+                text = _pooledTexts[_pooledTexts.Count - 1];
+                _pooledTexts.RemoveAt(_pooledTexts.Count - 1);
+                text.gameObject.name = name;
+                if (!text.gameObject.activeSelf)
+                {
+                    text.gameObject.SetActive(true);
+                }
+            }
+            else
+            {
+                text = CreateText(_contentRect!, name, size, color, style, TextAnchor.UpperLeft);
+            }
+
+            text.font = _font;
+            text.fontSize = size;
+            text.color = color;
+            text.fontStyle = style;
+            text.alignment = TextAnchor.UpperLeft;
+            text.raycastTarget = false;
+            text.supportRichText = false;
+            text.horizontalOverflow = HorizontalWrapMode.Overflow;
+            text.verticalOverflow = VerticalWrapMode.Overflow;
+            text.text = string.Empty;
+            return text;
+        }
+
+        /// <summary>Recycles a transcript entry image (word fill, underline or card anchor bar).</summary>
+        private Image AcquireEntryImage(string name, Color color, bool rounded)
+        {
+            Image image;
+            if (_pooledImages.Count > 0)
+            {
+                image = _pooledImages[_pooledImages.Count - 1];
+                _pooledImages.RemoveAt(_pooledImages.Count - 1);
+                image.gameObject.name = name;
+                if (!image.gameObject.activeSelf)
+                {
+                    image.gameObject.SetActive(true);
+                }
+            }
+            else
+            {
+                var go = new GameObject(name);
+                image = go.AddComponent<Image>();
+                image.rectTransform.SetParent(_contentRect!, false);
+            }
+
+            image.sprite = rounded ? RoundedSprite() : null;
+            image.type = rounded ? Image.Type.Sliced : Image.Type.Simple;
+            image.color = color;
+            image.raycastTarget = false;
+            image.enabled = true;
+            return image;
+        }
+
         private void ClearTranscriptObjects()
         {
             foreach (var go in _tObjects)
             {
-                if (go != null)
+                if (go == null)
                 {
-                    UnityEngine.Object.Destroy(go);
+                    continue;
+                }
+
+                go.SetActive(false);
+                var text = go.GetComponent<Text>();
+                if (text != null)
+                {
+                    _pooledTexts.Add(text);
+                    continue;
+                }
+
+                var image = go.GetComponent<Image>();
+                if (image != null)
+                {
+                    _pooledImages.Add(image);
                 }
             }
 
@@ -3373,14 +3462,10 @@ namespace DiscoStudy.Plugin
                 if (cardOn && i == anchorIndex)
                 {
                     // Gold marker on the left edge of the entry the open card belongs to.
-                    var barGo = new GameObject("AnchorBar");
-                    var barImage = barGo.AddComponent<Image>();
-                    barImage.color = GoldColor;
-                    barImage.raycastTarget = false;
-                    var barRect = barImage.rectTransform;
-                    barRect.SetParent(_contentRect, false);
-                    TopLeft(barRect, -12f, tops[i] + 2f, 3f, Mathf.Max(10f, heights[i] - 4f));
-                    _tObjects.Add(barGo);
+                    var barImage = AcquireEntryImage("AnchorBar", GoldColor, rounded: false);
+                    TopLeft(barImage.rectTransform, -12f, tops[i] + 2f, 3f, Mathf.Max(10f, heights[i] - 4f));
+                    barImage.rectTransform.SetAsLastSibling();
+                    _tObjects.Add(barImage.gameObject);
                 }
             }
 
@@ -3437,7 +3522,7 @@ namespace DiscoStudy.Plugin
 
             // Speaker prefix, bold caps, inline like "KIM KITSURAGI — ".
             var prefixStyle = _serifFont ? FontStyle.Normal : FontStyle.Bold;
-            var prefix = CreateText(_contentRect!, "Speaker", size, color, prefixStyle, TextAnchor.UpperLeft);
+            var prefix = AcquireEntryText("Speaker", size, color, prefixStyle);
             prefix.horizontalOverflow = HorizontalWrapMode.Overflow;
             prefix.text = EntryPrefix(entry);
             var prefixWidth = MeasureWidth(prefix.text, size, prefixStyle);
@@ -3480,14 +3565,22 @@ namespace DiscoStudy.Plugin
                     y += lineHeight;
                 }
 
-                var label = CreateText(_contentRect!, "Tok", size, color, FontStyle.Normal, TextAnchor.UpperLeft);
+                var label = AcquireEntryText("Tok", size, color, FontStyle.Normal);
                 label.horizontalOverflow = HorizontalWrapMode.Overflow;
                 label.text = token.Text;
                 if (token.Kind == TokenKind.Word)
                 {
-                    var bg = CreateChipBg(_contentRect!, _tObjects, x, y, width, lineHeight);
+                    var bg = AcquireEntryImage("TokBg", HoverFillColor, rounded: true);
+                    TopLeft(bg.rectTransform, x - 2f, y + 2f, width + 6f, lineHeight - 4f);
+                    bg.rectTransform.SetAsFirstSibling();
+                    bg.enabled = false;
+                    _tObjects.Add(bg.gameObject);
+
                     TopLeft(label.rectTransform, x, y, width + 8f, lineHeight);
-                    var underline = CreateChipUnderline(_contentRect!, _tObjects, x, y, width, lineHeight);
+                    var underline = AcquireEntryImage("TokUnderline", GoldColor, rounded: false);
+                    TopLeft(underline.rectTransform, x, y + lineHeight - 2f, width + 2f, 2f);
+                    underline.enabled = false;
+                    _tObjects.Add(underline.gameObject);
                     _tChips.Add(new Chip
                     {
                         Rect = label.rectTransform,
@@ -3955,25 +4048,6 @@ namespace DiscoStudy.Plugin
                 _transcriptDirty = true;
                 RebuildTranscript(state);
             }
-        }
-
-        private static bool IsCardFromEarlierLine(StudyState state)
-        {
-            if (state.Card == null || StudyReducer.SameLine(state.Line, state.Card.Line))
-            {
-                return false;
-            }
-
-            var transcript = state.Transcript;
-            for (var i = 0; i < transcript.Count; i++)
-            {
-                if (StudyReducer.SameLine(transcript[i].Line, state.Card.Line))
-                {
-                    return true;
-                }
-            }
-
-            return false;
         }
 
         // ------------------------------------------------------------------ HUD entry point

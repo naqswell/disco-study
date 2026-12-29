@@ -373,9 +373,6 @@ namespace DiscoStudy.Core
         /// <summary>Seq of the transcript entry the open card was opened from (when known).</summary>
         public int? CardAnchorSeq { get; }
 
-        /// <summary>True when the card's line is not the newest spoken line.</summary>
-        public bool CardFromEarlierLine => Card != null && !StudyReducer.SameLine(Line, Card.Line);
-
         /// <summary>Short footer message, e.g. "Too short — tap a word" when a sentence card was refused.</summary>
         public string Notice { get; }
 

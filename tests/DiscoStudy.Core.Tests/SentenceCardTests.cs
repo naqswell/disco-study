@@ -38,15 +38,6 @@ namespace DiscoStudy.Core.Tests
             Assert.Empty(SentenceSplitter.Split("   "));
             Assert.Empty(SentenceSplitter.Split(null));
         }
-
-        [Fact]
-        public void Long_or_terminated_ranges_count_as_sentences()
-        {
-            Assert.True(SentenceSplitter.IsSentenceLike("\"I think you should know that I can't remember anything.\""));
-            Assert.True(SentenceSplitter.IsSentenceLike("Look out!"));
-            Assert.False(SentenceSplitter.IsSentenceLike("well-known fact"));
-            Assert.False(SentenceSplitter.IsSentenceLike("pick it up"));
-        }
     }
 
     public class SentenceExplanationTests
@@ -360,7 +351,7 @@ namespace DiscoStudy.Core.Tests
 
             Assert.NotNull(store.State.Card);
             Assert.Equal(StudyCardScope.Sentence, store.State.Card!.Scope);
-            Assert.True(store.State.CardFromEarlierLine);
+            Assert.False(StudyReducer.SameLine(store.State.Line, store.State.Card.Line));
         }
     }
 }
