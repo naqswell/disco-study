@@ -441,5 +441,76 @@ namespace DiscoStudy.Core.Tests
 
             Assert.True(explainer.LastToken.IsCancellationRequested);
         }
+
+        private sealed class RetryExplainer : IExplainer
+        {
+            public int Calls { get; private set; }
+
+            public TaskCompletionSource<bool> RetryStarted { get; } = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+
+            public async Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
+            {
+                Calls++;
+                if (Calls == 1)
+                {
+                    throw new Exception("first try failed");
+                }
+
+                RetryStarted.TrySetResult(true);
+                await Task.Delay(Timeout.Infinite, cancellationToken).ConfigureAwait(false);
+                return new LlmExplanation("m", "r", "t");
+            }
+
+            public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
+                => Task.FromResult(new SentenceExplanation("g", Array.Empty<SentenceChunk>(), "t", "g", "n", "tr"));
+        }
+
+        [Fact]
+        public async Task Retrying_a_failed_explanation_cancels_an_in_flight_translation_without_leaving_it_loading()
+        {
+            var explainer = new RetryExplainer();
+            var translator = new CancellableTranslator();
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, translator));
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.WordTapped(Line, "want"));
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 2 fails -> LlmStatus.Error
+
+            var deadline = DateTime.UtcNow.AddSeconds(5);
+            while (store.State.Card!.Llm.Status != LlmStatus.Error && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(5);
+            }
+
+            Assert.Equal(LlmStatus.Error, store.State.Card!.Llm.Status);
+            store.Dispatch(StudyIntent.TranslateTapped.Instance);
+            await translator.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Equal(LlmStatus.Loading, store.State.Card!.TranslationStatus);
+
+            // "Try again" (RevealNext on the error card) starts a new AI request, cancelling the
+            // keyless translation that was still running on the same card.
+            store.Dispatch(StudyIntent.RevealNext.Instance);
+            await explainer.RetryStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.True(translator.LastToken.IsCancellationRequested);
+
+            deadline = DateTime.UtcNow.AddSeconds(5);
+            while (store.State.Card!.TranslationStatus == LlmStatus.Loading && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(5);
+            }
+
+            Assert.Equal(LlmStatus.Error, store.State.Card!.TranslationStatus);
+            Assert.Equal("Cancelled.", store.State.Card.TranslationError);
+            Assert.Equal(LlmStatus.Loading, store.State.Card.Llm.Status); // the retry itself is still running
+
+            // The translation control is usable again: a fresh translate tap starts a new request.
+            store.Dispatch(StudyIntent.TranslateTapped.Instance);
+            deadline = DateTime.UtcNow.AddSeconds(5);
+            while (store.State.Card!.TranslationStatus != LlmStatus.Loading && DateTime.UtcNow < deadline)
+            {
+                await Task.Delay(5);
+            }
+
+            Assert.Equal(LlmStatus.Loading, store.State.Card!.TranslationStatus);
+        }
     }
 }

@@ -74,6 +74,10 @@ namespace DiscoStudy.Core
         private readonly string _url;
         private readonly HttpClient _http;
         private readonly bool _ownsHttp;
+        private readonly SemaphoreSlim _readyGate = new SemaphoreSlim(1, 1);
+        private readonly object _readyState = new object();
+        private readonly HashSet<string> _modelsEnsured = new HashSet<string>(StringComparer.Ordinal);
+        private bool _deckEnsured;
 
         public AnkiConnectClient(string url, HttpClient? httpClient = null, int timeoutSeconds = 8)
         {
@@ -174,52 +178,114 @@ namespace DiscoStudy.Core
             }
         }
 
-        /// <summary>Ensures the deck and the note type exist before adding a note (both calls are idempotent).</summary>
+        /// <summary>
+        /// Ensures the deck and the note type exist before adding a note. Serialised so two rapid
+        /// saves cannot both create the same model; successful checks are remembered for the
+        /// lifetime of the client, so later notes only need the addNote call.
+        /// </summary>
         private async Task EnsureReadyAsync(string modelName, CancellationToken cancellationToken)
         {
-            await InvokeAsync(
-                new { action = "createDeck", version = 6, @params = new { deck = DeckName } },
-                cancellationToken).ConfigureAwait(false);
-
-            var names = await InvokeAsync(
-                new { action = "modelNames", version = 6, @params = new { } },
-                cancellationToken).ConfigureAwait(false);
-            var exists = false;
-            if (names.ValueKind == JsonValueKind.Array)
-            {
-                foreach (var item in names.EnumerateArray())
-                {
-                    if (item.ValueKind == JsonValueKind.String && string.Equals(item.GetString(), modelName, StringComparison.Ordinal))
-                    {
-                        exists = true;
-                        break;
-                    }
-                }
-            }
-
-            if (exists)
+            if (IsReady(modelName))
             {
                 return;
             }
 
-            await InvokeAsync(
-                new
+            await _readyGate.WaitAsync(cancellationToken).ConfigureAwait(false);
+            try
+            {
+                if (IsReady(modelName))
                 {
-                    action = "createModel",
-                    version = 6,
-                    @params = new
+                    return;
+                }
+
+                bool deckEnsured;
+                lock (_readyState)
+                {
+                    deckEnsured = _deckEnsured;
+                }
+
+                if (!deckEnsured)
+                {
+                    await InvokeAsync(
+                        new { action = "createDeck", version = 6, @params = new { deck = DeckName } },
+                        cancellationToken).ConfigureAwait(false);
+                    lock (_readyState)
                     {
-                        modelName,
-                        inOrderFields = new[] { TextField, BackField },
-                        css = StyleCss,
-                        isCloze = true,
-                        cardTemplates = new[]
+                        _deckEnsured = true;
+                    }
+                }
+
+                bool modelEnsured;
+                lock (_readyState)
+                {
+                    modelEnsured = _modelsEnsured.Contains(modelName);
+                }
+
+                if (!modelEnsured)
+                {
+                    var names = await InvokeAsync(
+                        new { action = "modelNames", version = 6, @params = new { } },
+                        cancellationToken).ConfigureAwait(false);
+                    var exists = false;
+                    if (names.ValueKind == JsonValueKind.Array)
+                    {
+                        foreach (var item in names.EnumerateArray())
                         {
-                            new { Name = "Cloze", Front = CardFront, Back = CardBack },
-                        },
-                    },
-                },
-                cancellationToken).ConfigureAwait(false);
+                            if (item.ValueKind == JsonValueKind.String && string.Equals(item.GetString(), modelName, StringComparison.Ordinal))
+                            {
+                                exists = true;
+                                break;
+                            }
+                        }
+                    }
+
+                    if (!exists)
+                    {
+                        try
+                        {
+                            await InvokeAsync(
+                                new
+                                {
+                                    action = "createModel",
+                                    version = 6,
+                                    @params = new
+                                    {
+                                        modelName,
+                                        inOrderFields = new[] { TextField, BackField },
+                                        css = StyleCss,
+                                        isCloze = true,
+                                        cardTemplates = new[]
+                                        {
+                                            new { Name = "Cloze", Front = CardFront, Back = CardBack },
+                                        },
+                                    },
+                                },
+                                cancellationToken).ConfigureAwait(false);
+                        }
+                        catch (AnkiConnectException e) when (e.Message.IndexOf("already exists", StringComparison.OrdinalIgnoreCase) >= 0)
+                        {
+                            // Another AnkiConnect client created it between modelNames and createModel.
+                        }
+                    }
+
+                    lock (_readyState)
+                    {
+                        _modelsEnsured.Add(modelName);
+                    }
+                }
+            }
+            finally
+            {
+                _readyGate.Release();
+            }
+        }
+
+        private bool IsReady(string modelName)
+        {
+            lock (_readyState)
+            {
+                return _deckEnsured && _modelsEnsured.Contains(modelName);
+            }
         }
 
         private async Task<JsonElement> InvokeAsync(object request, CancellationToken cancellationToken)
@@ -285,6 +351,8 @@ namespace DiscoStudy.Core
             {
                 _http.Dispose();
             }
+
+            _readyGate.Dispose();
         }
 
         private static string Clip(string? value, int max)

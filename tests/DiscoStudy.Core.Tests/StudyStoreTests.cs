@@ -476,7 +476,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public async Task Stale_llm_result_after_a_newer_tap_is_ignored()
+        public async Task Stale_llm_result_after_a_newer_tap_is_cancelled_ignored_and_not_cached()
         {
             var explainer = new FakeExplainer { Pending = new TaskCompletionSource<LlmExplanation>() };
             using var cache = new TempCache();
@@ -497,9 +497,12 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(2, explainer.Calls);
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
 
+            // The first request was cancelled by the newer tap: even a late answer that ignores
+            // the token is rejected (not shown and not cached).
             first.SetResult(new LlmExplanation("старое", "old", "old"));
+            await WaitUntilAsync(() => h.Labels.Any(l => l.StartsWith("LLM request cancelled", StringComparison.Ordinal)));
             var staleKey = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version, "English");
-            await WaitUntilAsync(() => cache.Cache.TryGet(staleKey, out _));
+            Assert.False(cache.Cache.TryGet(staleKey, out _));
             Assert.Equal("case", h.State.Card!.Word);
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
             Assert.DoesNotContain(h.Labels, l => l.Contains("старое"));

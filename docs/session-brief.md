@@ -52,7 +52,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **293 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **299 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -427,16 +427,29 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   executable; runs export_anki.py, reveals the `.apkg` in Finder, waits for Return) and
   `tools/anki/Export Disco Study Deck.bat` (Windows; untested on Windows). Pass optional args
   through; macOS launcher tested with a temp `DISCO_WORDS` (success exit 0 + missing file exit 1).
+- **Subagent review follow-ups** (addressed after a read-only review of the diff): AnkiConnect
+  push for a card saved while the AI answer is loading is now deferred until the answer fills the
+  row (success path pushes the updated row; failure path pushes what was saved; pushes are
+  deduplicated per row for the session and unmarked on failure so a later attempt can retry).
+  `TranslateAsync` cancellation now resets a still-open card's `TranslationStatus` to `Error`
+  ("Cancelled.") instead of leaving it stuck on Loading when an AI retry supersedes the
+  translation. `AnkiConnectClient` serialises readiness, caches the ensured deck/model per client
+  (subsequent notes only call addNote), and treats a concurrent "already exists" createModel error
+  as ready. Request CTSs are disposed by the owning task in `FinishRequest`; `cache.Set` is guarded
+  by `ThrowIfCancellationRequested` after the await, so a cancelled lookup is never cached (the
+  old stale-result test now asserts cancelled + not cached). 6 new Core tests. Rebuilt, redeployed
+  and live-re-verified the AnkiConnect push against the mock server after the fixes.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 293 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  session: 299 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
 
 ## Still open / next work
 
 1. **AnkiConnect follow-ups (optional)**: real Anki desktop app + AnkiConnect add-on not
-   live-tested (mock HTTP server was); no re-push when a saved-while-loading row gets its AI
-   answers later (words.json and a fresh .apkg have them); a duplicate save currently retries the
-   push each time (fine for retrying after Anki was closed).
+   live-tested (mock HTTP server was); later reveals after the initial push update `words.json`
+   (and a fresh .apkg) but are not re-pushed to an existing Anki note (no updateNoteFields);
+   duplicate saves only retry the push across restarts/sessions (within one session the row is
+   pushed once).
 2. **Export convenience follow-up (optional)**: double-click launchers exist; no in-game export
    action/button (would need chrome text on the panel or a new mouse control; skipped).
 3. **Remaining code-review / cleanup (low)**: transcript object pooling (fast path avoids

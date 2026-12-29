@@ -19,17 +19,31 @@ namespace DiscoStudy.Core.Tests
         private sealed class AnkiHandler : HttpMessageHandler
         {
             private readonly Func<JsonElement, HttpResponseMessage> _respond;
+            private readonly int _delayMs;
 
-            public AnkiHandler(Func<JsonElement, HttpResponseMessage> respond) => _respond = respond;
+            public AnkiHandler(Func<JsonElement, HttpResponseMessage> respond, int delayMs = 0)
+            {
+                _respond = respond;
+                _delayMs = delayMs;
+            }
 
             public List<JsonElement> Requests { get; } = new List<JsonElement>();
 
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
+                if (_delayMs > 0)
+                {
+                    await Task.Delay(_delayMs, cancellationToken).ConfigureAwait(false);
+                }
+
                 var body = request.Content != null ? await request.Content.ReadAsStringAsync().ConfigureAwait(false) : string.Empty;
                 using var document = JsonDocument.Parse(body);
                 var root = document.RootElement.Clone();
-                Requests.Add(root);
+                lock (Requests)
+                {
+                    Requests.Add(root);
+                }
+
                 return _respond(root);
             }
         }
@@ -149,6 +163,88 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
+        public async Task A_second_note_on_the_same_client_reuses_the_ensured_deck_and_model()
+        {
+            var handler = new AnkiHandler(request =>
+            {
+                switch (request.GetProperty("action").GetString())
+                {
+                    case "createDeck": return Ok("1");
+                    case "modelNames": return Ok("[\"Basic\"]");
+                    case "createModel": return Ok("{\"id\":1}");
+                    case "addNote": return Ok("42");
+                    default: return Error("unexpected action");
+                }
+            });
+            using var client = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+
+            await client.AddWordAsync(Word());
+            Assert.Equal(4, handler.Requests.Count);
+
+            var result = await client.AddWordAsync(Word());
+
+            Assert.Equal(AnkiConnectOutcome.Added, result.Outcome);
+            Assert.Equal("addNote", handler.Requests[4].GetProperty("action").GetString());
+            Assert.Equal(5, handler.Requests.Count);
+        }
+
+        [Fact]
+        public async Task Model_already_exists_from_a_concurrent_client_is_treated_as_ready()
+        {
+            var handler = new AnkiHandler(request =>
+            {
+                switch (request.GetProperty("action").GetString())
+                {
+                    case "createDeck": return Ok("1");
+                    case "modelNames": return Ok("[\"Basic\"]");
+                    case "createModel": return Error("model name already exists");
+                    case "addNote": return Ok("77");
+                    default: return Error("unexpected action");
+                }
+            });
+            using var client = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+
+            var result = await client.AddWordAsync(Word());
+
+            Assert.Equal(AnkiConnectOutcome.Added, result.Outcome);
+            Assert.Equal(77L, result.NoteId);
+            Assert.Contains("addNote", handler.Requests.Select(r => r.GetProperty("action").GetString()));
+        }
+
+        [Fact]
+        public async Task Rapid_concurrent_saves_create_the_model_only_once()
+        {
+            var createModelCalls = 0;
+            var handler = new AnkiHandler(request =>
+            {
+                switch (request.GetProperty("action").GetString())
+                {
+                    case "createDeck": return Ok("1");
+                    case "modelNames": return Ok("[\"Basic\"]");
+                    case "createModel":
+                        System.Threading.Interlocked.Increment(ref createModelCalls);
+                        return Ok("{\"id\":1}");
+                    case "addNote": return Ok("99");
+                    default: return Error("unexpected action");
+                }
+            }, delayMs: 15);
+            using var client = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+
+            var results = await Task.WhenAll(
+                client.AddWordAsync(Word()),
+                client.AddWordAsync(Word()),
+                client.AddWordAsync(Word()),
+                client.AddWordAsync(Word()));
+
+            Assert.All(results, r => Assert.Equal(AnkiConnectOutcome.Added, r.Outcome));
+            Assert.Equal(1, createModelCalls);
+            var actions = handler.Requests.Select(r => r.GetProperty("action").GetString()).ToList();
+            Assert.Equal(1, actions.Count(a => a == "createModel"));
+            Assert.Equal(1, actions.Count(a => a == "createDeck"));
+            Assert.Equal(4, actions.Count(a => a == "addNote"));
+        }
+
+        [Fact]
         public async Task A_duplicate_note_is_reported_as_already_in_anki_not_as_a_failure()
         {
             var handler = new AnkiHandler(request =>
@@ -207,11 +303,19 @@ namespace DiscoStudy.Core.Tests
 
         private sealed class FakeExplainer : IExplainer
         {
+            public TaskCompletionSource<LlmExplanation>? Pending { get; set; }
+
+            public TaskCompletionSource<SentenceExplanation>? SentencePending { get; set; }
+
             public Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
-                => Task.FromResult(new LlmExplanation("нищета", "This place is very poor.", "Здесь царит нищета."));
+                => Pending != null
+                    ? Pending.Task
+                    : Task.FromResult(new LlmExplanation("нищета", "This place is very poor.", "Здесь царит нищета."));
 
             public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
-                => Task.FromResult(new SentenceExplanation("g", new[] { new SentenceChunk("squalor here", "this place is very poor") }, "t", "g", "n", "tr"));
+                => SentencePending != null
+                    ? SentencePending.Task
+                    : Task.FromResult(new SentenceExplanation("g", new[] { new SentenceChunk("squalor here", "this place is very poor") }, "t", "g", "n", "tr"));
         }
 
         private sealed class Workspace : IDisposable
@@ -249,6 +353,8 @@ namespace DiscoStudy.Core.Tests
 
             public ConcurrentQueue<string> Actions { get; } = new ConcurrentQueue<string>();
 
+            public ConcurrentQueue<JsonElement> Requests { get; } = new ConcurrentQueue<JsonElement>();
+
             protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 var body = request.Content != null ? await request.Content.ReadAsStringAsync().ConfigureAwait(false) : string.Empty;
@@ -256,6 +362,7 @@ namespace DiscoStudy.Core.Tests
                 var root = document.RootElement.Clone();
                 var action = root.GetProperty("action").GetString() ?? string.Empty;
                 Actions.Enqueue(action);
+                Requests.Enqueue(root);
                 return _respond(root);
             }
         }
@@ -350,6 +457,75 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(1, workspace.Words.SentenceCount);
             await WaitForLabelAsync(labels, "AnkiConnect: added sentence");
             Assert.Contains("addNote", handler.Actions);
+        }
+
+        [Fact]
+        public async Task A_word_saved_while_the_ai_answer_loads_is_pushed_when_the_answer_fills_the_row()
+        {
+            using var workspace = new Workspace();
+            var handler = new StubHandler(Successful);
+            using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+            var explainer = new FakeExplainer { Pending = new TaskCompletionSource<LlmExplanation>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, null, workspace.Words, true, false, anki));
+            var labels = new ConcurrentQueue<string>();
+            store.ObserveLabels(label => labels.Enqueue(label.Message));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
+            store.Dispatch(StudyIntent.RevealNext.Instance); // rung 2 starts the LLM call (Loading)
+            store.Dispatch(StudyIntent.SaveCard.Instance);
+
+            // Saved while loading: the panel stays open and the row exists, but nothing is pushed yet.
+            Assert.True(store.State.IsOpen);
+            Assert.Equal(1, workspace.Words.Count);
+            await Task.Delay(100);
+            Assert.DoesNotContain("addNote", handler.Actions);
+
+            explainer.Pending.SetResult(new LlmExplanation("нищета", "This place is very poor.", "Здесь царит нищета."));
+            await WaitForLabelAsync(labels, "AnkiConnect: added");
+
+            var add = handler.Requests.Last(r => r.GetProperty("action").GetString() == "addNote");
+            var back = add.GetProperty("params").GetProperty("note").GetProperty("fields").GetProperty("Back Extra").GetString();
+            Assert.Contains("This place is very poor.", back);
+            Assert.DoesNotContain("No meaning was saved", back);
+            Assert.Equal("This place is very poor.", workspace.Words.Words.Single().Rephrase);
+        }
+
+        [Fact]
+        public async Task A_sentence_saved_while_the_ai_answer_loads_is_pushed_with_the_filled_in_note()
+        {
+            using var workspace = new Workspace();
+            var handler = new StubHandler(Successful);
+            using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
+            var explainer = new FakeExplainer { SentencePending = new TaskCompletionSource<SentenceExplanation>(TaskCreationOptions.RunContinuationsAsynchronously) };
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, null, workspace.Words, true, false, anki));
+            var labels = new ConcurrentQueue<string>();
+            store.ObserveLabels(label => labels.Enqueue(label.Message));
+
+            store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
+            store.Dispatch(new StudyIntent.SentenceRequested(Line));
+            Assert.Equal(LlmStatus.Loading, store.State.Card!.SentenceStatus);
+            store.Dispatch(StudyIntent.SaveCard.Instance);
+
+            Assert.True(store.State.IsOpen);
+            Assert.Equal(1, workspace.Words.SentenceCount);
+            await Task.Delay(100);
+            Assert.DoesNotContain("addNote", handler.Actions);
+
+            explainer.SentencePending.SetResult(new SentenceExplanation(
+                "g",
+                new[] { new SentenceChunk("squalor here", "this place is very poor") },
+                "tone",
+                "grammar",
+                "notice",
+                "tr"));
+            await WaitForLabelAsync(labels, "AnkiConnect: added sentence");
+
+            var add = handler.Requests.Last(r => r.GetProperty("action").GetString() == "addNote");
+            var fields = add.GetProperty("params").GetProperty("note").GetProperty("fields");
+            Assert.Contains("{{c1::squalor here}}", fields.GetProperty("Text").GetString());
+            Assert.Contains("this place is very poor", fields.GetProperty("Back Extra").GetString());
+            Assert.Contains("Gist", fields.GetProperty("Back Extra").GetString());
         }
 
         [Fact]

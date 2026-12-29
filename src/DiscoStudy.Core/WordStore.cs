@@ -749,6 +749,24 @@ namespace DiscoStudy.Core
             }
         }
 
+        /// <summary>The saved word row for this line key + word (normalised), or null when none.</summary>
+        public SavedWord? Find(string entryKey, string word)
+        {
+            lock (_gate)
+            {
+                return FindLocked(entryKey ?? string.Empty, word ?? string.Empty);
+            }
+        }
+
+        /// <summary>The saved sentence row for this line key + sentence (normalised), or null when none.</summary>
+        public SavedSentence? FindSentence(string entryKey, string sentence)
+        {
+            lock (_gate)
+            {
+                return FindSentenceLocked(entryKey ?? string.Empty, sentence ?? string.Empty);
+            }
+        }
+
         private SavedWord? FindLocked(string entryKey, string word)
         {
             var key = NormalizeWord(word);

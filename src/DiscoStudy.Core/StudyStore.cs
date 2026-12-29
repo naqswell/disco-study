@@ -512,6 +512,8 @@ namespace DiscoStudy.Core
         // abandoned lookup stops its HTTP request / helper process and never caches its answer.
         private readonly object _requestGate = new object();
         private CancellationTokenSource? _requestCts;
+        private readonly object _ankiGate = new object();
+        private readonly HashSet<string> _ankiPushed = new HashSet<string>(StringComparer.Ordinal);
 
         /// <param name="dependencies">Dictionary, settings, cache and explainer.</param>
         /// <param name="post">
@@ -549,13 +551,13 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>Starts a new cancellable request, cancelling any earlier one first.</summary>
-        private CancellationToken BeginRequest()
+        private CancellationTokenSource BeginRequest()
         {
             lock (_requestGate)
             {
                 CancelActiveRequestLocked();
                 _requestCts = new CancellationTokenSource();
-                return _requestCts.Token;
+                return _requestCts;
             }
         }
 
@@ -579,6 +581,8 @@ namespace DiscoStudy.Core
 
             try
             {
+                // Disposal is left to the owning request task (FinishRequest), which still reads
+                // the token while it unwinds; cancelling here is enough to stop it.
                 cts.Cancel();
             }
             catch (ObjectDisposedException)
@@ -587,15 +591,78 @@ namespace DiscoStudy.Core
             }
         }
 
-        /// <summary>Releases the request slot when this (still current) request has finished.</summary>
-        private void FinishRequest(CancellationToken token)
+        /// <summary>Releases the request slot and disposes the CTS when this request has finished.</summary>
+        private void FinishRequest(CancellationTokenSource request)
         {
             lock (_requestGate)
             {
-                if (_requestCts != null && _requestCts.Token == token)
+                if (ReferenceEquals(_requestCts, request))
                 {
                     _requestCts = null;
                 }
+            }
+
+            request.Dispose();
+        }
+
+        private void PushWordToAnkiOnce(AnkiConnectClient anki, SavedWord word, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var key = "word\n" + (word.EntryKey ?? string.Empty) + "\n" + WordStore.NormalizeWord(word.Word);
+            lock (_ankiGate)
+            {
+                if (!_ankiPushed.Add(key))
+                {
+                    return; // already sent (or being sent) for this row
+                }
+            }
+
+            _ = PushWordToAnkiAsync(anki, word, key, context);
+        }
+
+        private void PushSentenceToAnkiOnce(AnkiConnectClient anki, SavedSentence sentence, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var key = "sentence\n" + (sentence.EntryKey ?? string.Empty) + "\n" + WordStore.NormalizeWord(sentence.Sentence);
+            lock (_ankiGate)
+            {
+                if (!_ankiPushed.Add(key))
+                {
+                    return;
+                }
+            }
+
+            _ = PushSentenceToAnkiAsync(anki, sentence, key, context);
+        }
+
+        /// <summary>Pushes the saved row (with any answers filled in so far) if AnkiConnect is on and it was not sent yet.</summary>
+        private void PushSavedWordFromStore(string entryKey, string word, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var anki = _dependencies.AnkiConnect;
+            var words = _dependencies.SavedWords;
+            if (anki == null || words == null)
+            {
+                return;
+            }
+
+            var row = words.Find(entryKey, word);
+            if (row != null)
+            {
+                PushWordToAnkiOnce(anki, row, context);
+            }
+        }
+
+        private void PushSavedSentenceFromStore(string entryKey, string sentence, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var anki = _dependencies.AnkiConnect;
+            var words = _dependencies.SavedWords;
+            if (anki == null || words == null)
+            {
+                return;
+            }
+
+            var row = words.FindSentence(entryKey, sentence);
+            if (row != null)
+            {
+                PushSentenceToAnkiOnce(anki, row, context);
             }
         }
 
@@ -985,10 +1052,10 @@ namespace DiscoStudy.Core
                 }
 
                 var key = WordExplanationKey(settings, card.Line, card.Word);
-                var token = BeginRequest();
+                var request = BeginRequest();
                 SendRevealed(context, lookupId, card.WithReveal(2).WithLlm(LlmCard.Loading()));
                 context.Publish(new StudyLabel($"Rung 2: asking the LLM for \"{card.Word}\" in {card.Line.Key}"));
-                _ = RequestExplanationAsync(explainer, cache, key, card.Line, card.Word, card.IsReplyOption, lookupId, token, context);
+                _ = RequestExplanationAsync(explainer, cache, key, card.Line, card.Word, card.IsReplyOption, lookupId, request, context);
                 return;
             }
 
@@ -1009,10 +1076,10 @@ namespace DiscoStudy.Core
                     }
 
                     var retryKey = WordExplanationKey(settings, card.Line, card.Word);
-                    var retryToken = BeginRequest();
+                    var retryRequest = BeginRequest();
                     SendRevealed(context, lookupId, card.WithLlm(LlmCard.Loading()));
                     context.Publish(new StudyLabel($"Rung 2: retrying the LLM for \"{card.Word}\" in {card.Line.Key}"));
-                    _ = RequestExplanationAsync(retryExplainer, _dependencies.Cache, retryKey, card.Line, card.Word, card.IsReplyOption, lookupId, retryToken, context);
+                    _ = RequestExplanationAsync(retryExplainer, _dependencies.Cache, retryKey, card.Line, card.Word, card.IsReplyOption, lookupId, retryRequest, context);
                     return;
                 }
 
@@ -1057,7 +1124,7 @@ namespace DiscoStudy.Core
 
                 var lookupId = state.LookupId;
                 var key = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
-                var retryToken = BeginRequest();
+                var retryRequest = BeginRequest();
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Loading, null, string.Empty));
                 context.Publish(new StudyLabel($"Sentence card: retrying the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
                 _ = RequestSentenceAsync(
@@ -1069,7 +1136,7 @@ namespace DiscoStudy.Core
                     card.SentenceContext,
                     card.IsReplyOption,
                     lookupId,
-                    retryToken,
+                    retryRequest,
                     context);
                 return;
             }
@@ -1140,10 +1207,12 @@ namespace DiscoStudy.Core
             var waitingForAi = result.Added && card.Llm.Status == LlmStatus.Loading;
             var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
-            if (_dependencies.AnkiConnect != null && result.Word != null)
+            if (_dependencies.AnkiConnect != null && result.Word != null && !waitingForAi)
             {
                 // Fire-and-forget: a slow or closed Anki app never blocks saving the row locally.
-                _ = PushWordToAnkiAsync(_dependencies.AnkiConnect, result.Word, context);
+                // A save made while the AI answer is still loading is pushed once the answer
+                // lands and fills the row (so the Anki note is not left with a gloss-only back).
+                PushWordToAnkiOnce(_dependencies.AnkiConnect, result.Word, context);
             }
 
             switch (result.Outcome)
@@ -1198,9 +1267,9 @@ namespace DiscoStudy.Core
             var waitingForAi = result.Added && card.SentenceStatus == LlmStatus.Loading;
             var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
-            if (_dependencies.AnkiConnect != null && result.Sentence != null)
+            if (_dependencies.AnkiConnect != null && result.Sentence != null && !waitingForAi)
             {
-                _ = PushSentenceToAnkiAsync(_dependencies.AnkiConnect, result.Sentence, context);
+                PushSentenceToAnkiOnce(_dependencies.AnkiConnect, result.Sentence, context);
             }
 
             switch (result.Outcome)
@@ -1222,7 +1291,7 @@ namespace DiscoStudy.Core
             }
         }
 
-        private async Task PushWordToAnkiAsync(AnkiConnectClient anki, SavedWord word, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        private async Task PushWordToAnkiAsync(AnkiConnectClient anki, SavedWord word, string key, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             try
             {
@@ -1233,11 +1302,16 @@ namespace DiscoStudy.Core
             }
             catch (Exception e)
             {
+                lock (_ankiGate)
+                {
+                    _ankiPushed.Remove(key); // allow a later save/reveal to retry the push
+                }
+
                 context.Publish(new StudyLabel("AnkiConnect push failed (the card is still saved locally): " + e.Message));
             }
         }
 
-        private async Task PushSentenceToAnkiAsync(AnkiConnectClient anki, SavedSentence sentence, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        private async Task PushSentenceToAnkiAsync(AnkiConnectClient anki, SavedSentence sentence, string key, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             try
             {
@@ -1248,6 +1322,11 @@ namespace DiscoStudy.Core
             }
             catch (Exception e)
             {
+                lock (_ankiGate)
+                {
+                    _ankiPushed.Remove(key);
+                }
+
                 context.Publish(new StudyLabel("AnkiConnect push failed (the card is still saved locally): " + e.Message));
             }
         }
@@ -1350,7 +1429,7 @@ namespace DiscoStudy.Core
                     : null);
             var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.ContainsSentence(line.Key, sentence);
             CancelActiveRequest(); // a new card supersedes the previous lookup in flight
-            var token = startRequest ? BeginRequest() : default;
+            var request = startRequest ? BeginRequest() : null;
             context.Send(new StudyMsg.CardShown(
                 lookupId,
                 StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 2, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
@@ -1368,7 +1447,7 @@ namespace DiscoStudy.Core
                     previousSentence,
                     intent.ReplyOption,
                     lookupId,
-                    token,
+                    request!,
                     context);
             }
         }
@@ -1401,10 +1480,10 @@ namespace DiscoStudy.Core
 
             var language = _dependencies.Settings.TargetLanguage;
             var sourceLanguage = _dependencies.Settings.LearnLanguage;
-            var token = BeginRequest();
+            var request = BeginRequest();
             context.Publish(new StudyLabel($"Translating {card.Scope.ToString().ToLowerInvariant()} text into {language}…"));
             context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Loading, string.Empty, string.Empty));
-            _ = TranslateAsync(translator, text, sourceLanguage, language, lookupId, token, context);
+            _ = TranslateAsync(translator, text, sourceLanguage, language, lookupId, request, context);
         }
 
         private static string TrimQuotes(string text)
@@ -1424,9 +1503,10 @@ namespace DiscoStudy.Core
             string sourceLanguage,
             string targetLanguage,
             int lookupId,
-            CancellationToken cancellationToken,
+            CancellationTokenSource request,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            var cancellationToken = request.Token;
             string translated;
             try
             {
@@ -1434,19 +1514,30 @@ namespace DiscoStudy.Core
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                FinishRequest(cancellationToken);
-                context.Publish(new StudyLabel("Translation cancelled (card closed or replaced)"));
+                FinishRequest(request);
+                context.Publish(new StudyLabel("Translation cancelled (card closed, replaced or superseded)"));
+                // If the card is still open (e.g. an AI retry superseded this translation), clear
+                // the Loading state so the card does not stay stuck on "Translating…".
+                context.Synchronized(state =>
+                {
+                    if (CurrentOpenCard(state, lookupId) != null)
+                    {
+                        context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, "Cancelled."));
+                    }
+
+                    return true;
+                });
                 return;
             }
             catch (Exception e)
             {
-                FinishRequest(cancellationToken);
+                FinishRequest(request);
                 context.Publish(new StudyLabel("Translation failed: " + e.Message));
                 context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, e.Message));
                 return;
             }
 
-            FinishRequest(cancellationToken);
+            FinishRequest(request);
 
             // Guard + side effects + Send are one atomic step under the store lock: a close/new
             // tap can never slip between "still current" and the label / saved-row update.
@@ -1506,13 +1597,15 @@ namespace DiscoStudy.Core
             string contextText,
             bool replyOption,
             int lookupId,
-            CancellationToken cancellationToken,
+            CancellationTokenSource request,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            var cancellationToken = request.Token;
             SentenceExplanation answer;
             try
             {
                 answer = await explainer.ExplainSentenceAsync(line.Speaker, sentence, contextText, replyOption, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested(); // a cancel race must not cache the answer
                 if (cache != null)
                 {
                     cache.Set(key, answer);
@@ -1520,19 +1613,31 @@ namespace DiscoStudy.Core
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                FinishRequest(cancellationToken);
+                FinishRequest(request);
                 context.Publish(new StudyLabel($"Sentence request cancelled: \"{StudyFormat.Clip(sentence, 60)}\""));
                 return;
             }
             catch (Exception e)
             {
-                FinishRequest(cancellationToken);
+                FinishRequest(request);
                 context.Publish(new StudyLabel("Sentence card failed: " + e.Message));
+                // A sentence saved while loading is pushed to AnkiConnect now, with what was saved
+                // (there is no AI explanation to wait for after an error).
+                context.Synchronized(state =>
+                {
+                    var card = CurrentOpenCard(state, lookupId, StudyCardScope.Sentence);
+                    if (card != null && card.Saved)
+                    {
+                        PushSavedSentenceFromStore(card.Line.Key, card.Sentence, context);
+                    }
+
+                    return true;
+                });
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Error, null, e.Message));
                 return;
             }
 
-            FinishRequest(cancellationToken);
+            FinishRequest(request);
 
             context.Synchronized(state =>
             {
@@ -1545,6 +1650,7 @@ namespace DiscoStudy.Core
                     if (card.Saved)
                     {
                         UpdateSavedCard(card.WithSentence(LlmStatus.Success, answer, string.Empty), context);
+                        PushSavedSentenceFromStore(card.Line.Key, card.Sentence, context);
                     }
                 }
 
@@ -1561,13 +1667,15 @@ namespace DiscoStudy.Core
             string word,
             bool replyOption,
             int lookupId,
-            CancellationToken cancellationToken,
+            CancellationTokenSource request,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            var cancellationToken = request.Token;
             LlmExplanation answer;
             try
             {
                 answer = await explainer.ExplainAsync(line.Speaker, line.Text, word, replyOption, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested(); // a cancel race must not cache the answer
 
                 // Cache even if the panel moved on, so the next tap on this word is instant.
                 // (A cancelled request never gets here, so an abandoned call is not cached.)
@@ -1575,18 +1683,28 @@ namespace DiscoStudy.Core
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                FinishRequest(cancellationToken);
+                FinishRequest(request);
                 context.Publish(new StudyLabel($"LLM request cancelled: \"{word}\" in {line.Key}"));
                 return;
             }
             catch (Exception e)
             {
-                FinishRequest(cancellationToken);
+                FinishRequest(request);
+                context.Synchronized(state =>
+                {
+                    var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
+                    if (card != null && card.Saved)
+                    {
+                        PushSavedWordFromStore(card.Line.Key, card.Word, context);
+                    }
+
+                    return true;
+                });
                 context.Send(new StudyMsg.LlmUpdated(lookupId, LlmCard.Error(e.Message)));
                 return;
             }
 
-            FinishRequest(cancellationToken);
+            FinishRequest(request);
 
             var updatedLlm = LlmCard.Success(answer);
             context.Synchronized(state =>
@@ -1600,6 +1718,7 @@ namespace DiscoStudy.Core
                     if (card.Saved)
                     {
                         UpdateSavedRow(card.WithLlm(updatedLlm), context);
+                        PushSavedWordFromStore(card.Line.Key, card.Word, context);
                     }
                 }
 
