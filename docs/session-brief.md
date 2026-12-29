@@ -43,7 +43,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
-  `c0b1285` AnkiConnect later-reveal updates + persisted note ids, `f2f642e` review fixes,
+  `defa0a6` transcript entry pooling + dead helper removal, `c0b1285` AnkiConnect later-reveal
+  updates + persisted note ids, `f2f642e` review fixes,
   `7242517` double-click Anki export launchers, `29660a1` optional AnkiConnect push on save
   (`[Anki] ConnectUrl`, off by default), `7c764e5` `Study.TranslateOnlyReplies`, `c445f22`
   remaining code-review fixes (per-lookup cancellation, atomic cache replace, option keys, JSON
@@ -53,7 +54,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **304 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **301 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -193,11 +194,12 @@ destination entry id, later duplicates get unique negative synthetic id; used by
 export_anki.py's fields/template/CSS, addNote, duplicate → AlreadyInAnki, updateNoteFields for
 later reveals),
 `DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs`
-(MaxSensesShown 3, ClipWords word-boundary clip; still contains old unshown helpers Status,
-Title, Llm, WordNet — tests use them), `Mvi/Store.cs`.
-`StudyPanelBehaviour.cs` (~4300 lines, legacy Unity UI built at runtime; transcript entry views
-reused when layout + visible window unchanged, static procedural sprites cached, canvas/sprites
-destroyed on OnDestroy/Plugin.Unload), `Plugin.cs` (config keys incl TranslateOnlyReplies +
+(MaxSensesShown 3, SavedGloss, CardWord, Clip/ClipWords word-boundary clip; dead tests-only
+helpers Title/Status/Llm/WordNet removed in `defa0a6`), `Mvi/Store.cs`.
+`StudyPanelBehaviour.cs` (~4400 lines, legacy Unity UI built at runtime; transcript entry views
+reused when layout + visible window unchanged, entry Text/Image objects recycled from pools on
+window rebuilds, static procedural sprites cached, canvas/sprites destroyed on
+OnDestroy/Plugin.Unload), `Plugin.cs` (config keys incl TranslateOnlyReplies +
 `[Anki] ConnectUrl`; disposes clients on Unload), `DialogueCapture.cs` (options via
 ReplyOptionIdentity), `SubtitleProbe.cs` (ProbeEnabled only gates logging; capture always runs).
 `DialogueCapture` hooks proven: `LogRenderer.DelayedAdd(FinalEntry)` +
@@ -458,8 +460,27 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   (#1234567890, `ankiNoteId` written to words.json) → rung 3 meaning → `updateNoteFields` id
   1234567890 → rung 4 translation → another `updateNoteFields`; log showed
   `AnkiConnect: updated "again" (29:582) in Anki` after each reveal.
+- **Transcript pooling + dead-helper cleanup (`defa0a6`)**: `StudyPanelBehaviour` now pools the
+  transcript entry GameObjects: `ClearTranscriptObjects` deactivates them and pushes `Text`
+  labels and `Image` objects (word hover fill, gold underline, card anchor bar) into
+  `_pooledTexts` / `_pooledImages`; `AcquireEntryText` / `AcquireEntryImage` reuse them with all
+  properties reset (parent stays `_contentRect`, sibling order restored: bg `SetAsFirstSibling`,
+  anchor bar last). Pools are cleared in `Build()` (maintains init / UI-lost rebuild) and
+  `OnDestroy`; the fast path (layout + visible window unchanged) still just moves the content
+  offset. Removed dead tests-only helpers: `StudyFormat.Title/Status/Llm/WordNet` (+
+  `MaxSynonymsShown`), `SentenceSplitter.CountWords/IsSentenceLike`, `StudyState.
+  CardFromEarlierLine`, plugin `IsCardFromEarlierLine`; tests now assert the underlying state
+  (`StudyReducer.SameLine`, `LlmStatus`, `WordNetStatus`) instead of dead formatted strings.
+  301 Core tests (4 dead-helper tests removed, 1 constant test kept/added), 20 Python.
+  Live-verified: advanced the in-game dialogue 3 turns to 7 transcript entries, opened the
+  sentence card on the long last line (Apple Intelligence refused that crime sentence — card
+  showed the normal error state + Try again/Translate), scrolled up 8 wheel notches (7 entries +
+  card overflowed the viewport), scrolled back down 4 notches (visible window change rebuilt
+  entries from the pool with correct text/layering), clicked the word `hanged` in the rebuilt
+  scrolled view (hit-testing aligned; word card `hanged → hang` opened inline). No errors in
+  the log; game closed, cfg restored, test caches/words.json cleaned.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 304 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  session: 301 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
 
 ## Still open / next work
@@ -472,13 +493,11 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
    automatically until the next save/reveal/duplicate save.
 2. **Export convenience follow-up (optional)**: double-click launchers exist; no in-game export
    action/button (would need chrome text on the panel or a new mouse control; skipped).
-3. **Remaining code-review / cleanup (low)**: transcript object pooling (fast path avoids
-   rebuilds when layout + visible window are unchanged, but a window change still destroys and
-   recreates visible entries); dead tests-only helpers (`StudyFormat.Title/Status/Llm/WordNet`,
-   `SentenceSplitter.IsSentenceLike/CountWords`, `StudyState.CardFromEarlierLine`, plugin
-   `IsCardFromEarlierLine`) kept intentionally; plugin view code still has no unit tests; live
-   fast-path scroll not exercised with a transcript taller than the viewport (only compiled +
-   screenshots of normal rendering).
+3. **Remaining code-review / cleanup (low)**: transcript pooling and dead tests-only helpers are
+   done (`defa0a6`) and the scroll fast-path/window rebuild were live-verified on a 7-entry
+   scrollable transcript; still open: plugin view code has no unit tests (pure layout math like
+   `EffectiveRepliesBottom`/scroll clamping could be extracted into Core for tests); no other
+   known code-review defects remain.
 4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
    / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
    triage / tray / caps are **dropped** by the product direction above.)
