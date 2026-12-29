@@ -1,8 +1,8 @@
-# Session brief — Disco Study (state at 2026-12-28, wrapped up after simple-English sentence cards, on-demand translation and menu auto-hide)
+# Session brief — Disco Study (state at 2026-12-29, language-agnostic learning + final wrap-up)
 
 ## What it is
 
-"Disco Study": an English-learning layer for Disco Elysium: The Final Cut (Steam, macOS arm64 via
+"Disco Study": a language-learning layer for Disco Elysium: The Final Cut (Steam, macOS arm64 via
 patched BepInEx 6 IL2CPP loader; Windows target not yet tested). Runtime panel styled like the
 game's own dialogue log on the left strip + a HUD book button that merges into the game's HUD
 strip + lookup cards. Public-repo intent: code MIT, dictionary packs CC BY-SA, never commit game
@@ -10,9 +10,11 @@ text / extracted dialogue / interop DLLs / caches. Target language configurable 
 Russian-hardcoded). LLM = **Apple Intelligence on-device by default on supported Macs**
 (`Llm.Provider = auto`, macOS 26+, `DiscoStudyAppleAI` helper; live-verified on this M4 Mac), else
 an OpenAI-compatible endpoint with a config key, else offline WordNet + keyless web translation.
-`[Study] TargetLanguage = Russian` on this machine — only the translation and word-card
-`word_meaning` are in the target language; sentence-card explanation (gist/breakdown/notice/
-grammar/tone) is simple English at `LearnerLevel`.
+Languages are two separate settings: **`Study.LearnLanguage`** = language being learned
+(default `English`; the game line and the simpler explanation/rephrase are in it) and
+**`Study.TargetLanguage`** = explanation/translation language (currently `Russian` on this
+machine). Prompt v6 is fully language-agnostic; WordNet and the capitalised-name skip heuristic
+apply only when `LearnLanguage = English`; keyless translation uses `LearnLanguage` as source.
 
 ## Product direction (2026-12-28, user)
 
@@ -40,15 +42,15 @@ grammar/tone) is simple English at `LearnerLevel`.
 ## Current state
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
-  `https://github.com/naqswell/disco-study` (public; `main`), latest feature commit **`8577909`**
-  (followed by the wrap-up brief commit) — prompt v5 simple-English sentence explanation +
-  on-demand translation button + panel auto-hide on game menus / other bottom HUD views. Earlier
-  commits: `191160c` sentence-card redesign
+  `https://github.com/naqswell/disco-study` (public; `main`), latest feature commit =
+  language-agnostic learning (`Study.LearnLanguage` + prompt v6; 251 Core tests) after `8577909`
+  (prompt v5 simple-English sentence explanation + on-demand translation + panel auto-hide).
+  Earlier commits: `191160c` sentence-card redesign
   (speaker/reply entry, no star, full English at once), `f8471ee` Apple Intelligence default,
   `be189e8` sentence-card Anki notes (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes,
   `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only
   simplification.
-- Tests: **246 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **251 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -58,13 +60,15 @@ grammar/tone) is simple English at `LearnerLevel`.
   `install-macos.sh` copies a prebuilt helper or builds it.
 - Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Provider auto (resolves to
   `apple-intelligence` on this M4 Mac), ApiKey empty, BaseUrl https://api.openai.com/v1, Model
-  gpt-4o-mini, Hotkey H, Docked true, TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true.
-- **Game is closed** (wrapped up for the day). Last live-verified before closing: Apple
+  gpt-4o-mini, Hotkey H, Docked true, LearnLanguage English (new key; default), TargetLanguage
+  Russian, LearnerLevel B1, CloseAfterSave true.
+- **Game is closed** (wrapped up; repo published). Last live-verified before closing: Apple
   Intelligence default + on-device word reveal; sentence card opening from reply number/speaker
-  with English explanation; white reply numbers/dashes; scroll step matching original log; panel
-  auto-hides when journal/other bottom HUD view or game menu opens. Final prompt-v5/translate-button
-  build is Core-tested and the latest DLL/helper are deployed, so next session start live-verifies
-  the English sentence card + Translate chip in a fresh dialogue.
+  with simple-English explanation + Translate button; white reply numbers/dashes; scroll step
+  matching original log; panel auto-hides when journal/other bottom HUD view or game menu opens.
+  Language-agnostic prompt v6 / `LearnLanguage` is Core-tested (251 Core + 20 Python) and latest
+  DLL/helper are deployed; next session live-verify a non-English learned language in game
+  (e.g. LearnLanguage=German) if desired.
 - Test saves were not created; `words.json` stays empty in the game folder. The temporary
   `cache/` and `sentence-cache/` in the game folder contain old-version answers (ignored by the
   v5 cache keys; safe to delete before live verification).
@@ -155,8 +159,8 @@ Transcript, Follow, CardHeld, Unseen, CardAnchorSeq), `StudyReducer.cs` (pure; C
 Options instance when unchanged and clears Notice on a new line; CardShown cardHeld = state.Follow
 and CardAnchorSeq = request anchor only; CardRevealed; TranslationUpdated sets final RevealDepth;
 TranslationStreak kept across close/open, reset when an untranslated card is replaced/dismissed),
-`StudyPrompts.cs` (Version "5", NormalizeLevel/LevelGuide/IsSimpleLevel, System/SystemSentence
-with replyOption + context, User/UserSentence), `OpenAiCompatibleClient.cs` (CompleteAsync with
+`StudyPrompts.cs` (Version "6", NormalizeLanguage/NormalizeLevel/LevelGuide/IsSimpleLevel, System/SystemSentence
+with learnLanguage + replyOption + context, User/UserSentence), `OpenAiCompatibleClient.cs` (CompleteAsync with
 max_tokens 400/560; cancellation rethrow), `FreeWebTranslator.cs` (ITranslator, keyless; endpoint
 client=dict-chrome-ex; en shortcut; cancellation), `ExplanationCache.cs` / `SentenceCache.cs`
 (BuildKey incl. level + prompt version; ExplanationCache round-trips `isName`; SentenceCache

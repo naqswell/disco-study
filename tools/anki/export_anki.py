@@ -182,7 +182,7 @@ def build_back(word):
     if primary:
         parts.append('<div class="meaning">' + multiline(primary) + "</div>")
     if rephrase:
-        parts.append('<div class="label">Plain English</div>')
+        parts.append('<div class="label">Simpler version</div>')
         parts.append('<div class="rephrase">' + multiline(rephrase) + "</div>")
     if translation:
         label = "Translation · " + language if language else "Translation"

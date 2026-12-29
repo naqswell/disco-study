@@ -44,6 +44,11 @@ namespace DiscoStudy.Plugin
                 "Docked",
                 true,
                 "Keep the study panel docked on the left side of the screen and update it live as dialogue continues. H still hides/shows it.");
+            var learnLanguage = Config.Bind(
+                "Study",
+                "LearnLanguage",
+                "English",
+                "Language being learned (the language of the game dialogue and words), e.g. English, German, French, Spanish. WordNet dictionary only applies to English.");
             var targetLanguage = Config.Bind(
                 "Study",
                 "TargetLanguage",
@@ -158,6 +163,7 @@ namespace DiscoStudy.Plugin
                 BaseUrl = baseUrl.Value,
                 ApiKey = apiKey.Value,
                 Model = model.Value,
+                LearnLanguage = learnLanguage.Value,
                 TargetLanguage = targetLanguage.Value,
                 LearnerLevel = learnerLevel.Value,
             };
@@ -219,7 +225,7 @@ namespace DiscoStudy.Plugin
                 : KeyCode.H;
             StudyPanelBehaviour.Docked = docked.Value;
 
-            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, docked={StudyPanelBehaviour.Docked}, targetLanguage={settings.TargetLanguage}, " +
+            Logger.LogInfo($"Study settings: hotkey={StudyPanelBehaviour.ToggleKey}, docked={StudyPanelBehaviour.Docked}, learnLanguage={settings.LearnLanguage}, targetLanguage={settings.TargetLanguage}, " +
                            $"llm={DescribeLlm(settings)}");
 
             ClassInjector.RegisterTypeInIl2Cpp<StudyPanelBehaviour>();

@@ -47,7 +47,11 @@ Agreed decisions for the project (from planning rounds).
    MVP.
 9. **Target language is a setting, never hard-coded** — default from the game's
    secondary language, overridable; prompts built from language and script;
-   UI strings externalised.
+   UI strings externalised. *Updated 2026-12-29:* `Study.LearnLanguage` (default
+   English) selects the language being learned — the language of the game line and
+   of the simpler explanation/rephrase; `Study.TargetLanguage` is the explanation/
+   translation language. Both are parameters of every prompt and cache key;
+   WordNet / English name-skip apply only when learning English.
 10. **Installable language packs** — `pack-builder` turns Wiktionary/Kaikki
     extracts (CC BY-SA 4.0) into compact SQLite packs; languages without a pack
     use the LLM fallback.

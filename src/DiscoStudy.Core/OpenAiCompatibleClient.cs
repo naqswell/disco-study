@@ -47,6 +47,9 @@ namespace DiscoStudy.Core
         /// <summary>Language of the explanation and translation; any language name (e.g. "Russian", "Turkish").</summary>
         public string TargetLanguage { get; set; } = "English";
 
+        /// <summary>Language the learner is learning (the language of the game line being read); e.g. "English", "German".</summary>
+        public string LearnLanguage { get; set; } = "English";
+
         public string LearnerLevel { get; set; } = "B1";
 
         public int TimeoutSeconds { get; set; } = 40;
@@ -81,6 +84,12 @@ namespace DiscoStudy.Core
         }
 
         public bool IsConfigured => ResolvedProvider != ResolvedLlmProvider.None;
+
+        /// <summary>True when the language being learned is English (WordNet and the English name-skip heuristic apply).</summary>
+        public bool LearnsEnglish => string.Equals(
+            StudyPrompts.NormalizeLanguage(LearnLanguage),
+            "English",
+            StringComparison.OrdinalIgnoreCase);
 
         /// <summary>Model key used for cache keys/logs: "apple-intelligence" on-device, else the configured HTTP model.</summary>
         public string ActiveModel => ResolvedProvider == ResolvedLlmProvider.AppleIntelligence ? "apple-intelligence" : Model;
@@ -119,8 +128,8 @@ namespace DiscoStudy.Core
         public async Task<LlmExplanation> ExplainAsync(string speaker, string line, string word, bool replyOption = false, CancellationToken cancellationToken = default)
         {
             var content = await CompleteAsync(
-                StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel),
-                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word, replyOption),
+                StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage),
+                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word, replyOption, _settings.LearnLanguage),
                 400,
                 cancellationToken).ConfigureAwait(false);
             var explanation = LlmExplanation.FromModelContent(content);
@@ -135,8 +144,8 @@ namespace DiscoStudy.Core
         public async Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
         {
             var content = await CompleteAsync(
-                StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel),
-                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence, context, replyOption),
+                StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage),
+                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence, context, replyOption, _settings.LearnLanguage),
                 560,
                 cancellationToken).ConfigureAwait(false);
             var explanation = SentenceExplanation.FromModelContent(content, sentence);

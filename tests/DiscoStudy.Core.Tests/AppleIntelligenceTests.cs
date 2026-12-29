@@ -165,10 +165,10 @@ namespace DiscoStudy.Core.Tests
                 Assert.Equal(1, runner.Calls);
                 Assert.Equal(LlmStatus.Success, store.State.Card!.Llm.Status);
                 Assert.Equal("ребёнок", store.State.Card.Llm.Explanation!.MeaningHere);
-                var key = ExplanationCache.BuildKey("Russian", "apple-intelligence", Line.Key, "children", "B1", StudyPrompts.Version);
+                var key = ExplanationCache.BuildKey("Russian", "apple-intelligence", Line.Key, "children", "B1", StudyPrompts.Version, settings.LearnLanguage);
                 Assert.True(cache.TryGet(key, out var cached));
                 Assert.Equal("ребёнок", cached.MeaningHere);
-                var remoteKey = ExplanationCache.BuildKey("Russian", "gpt-4o-mini", Line.Key, "children", "B1", StudyPrompts.Version);
+                var remoteKey = ExplanationCache.BuildKey("Russian", "gpt-4o-mini", Line.Key, "children", "B1", StudyPrompts.Version, settings.LearnLanguage);
                 Assert.False(cache.TryGet(remoteKey, out _));
             }
             finally

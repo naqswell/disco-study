@@ -145,7 +145,7 @@ store       ExecuteIntent -> ExecuteReveal -> RevealWord (executor)
 
 reducer     CardRevealed -> replace the current card when msg.LookupId == state.LookupId && state.Card != null
             LlmUpdated   -> replace card.Llm when msg.LookupId == state.LookupId && card.Scope == Word
-view        Render(state) -> card shows PLAIN ENGLISH and the next reveal chip
+view        Render(state) -> card shows SIMPLER VERSION and the next reveal chip
 ```
 
 Stale lookups are ignored by the reducer (`LookupId` is bumped on open, close, word tap,

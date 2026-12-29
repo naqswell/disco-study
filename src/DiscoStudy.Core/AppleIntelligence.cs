@@ -312,8 +312,8 @@ namespace DiscoStudy.Core
         {
             var content = await _runner.CompleteAsync(
                 "word",
-                StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel),
-                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word, replyOption),
+                StudyPrompts.System(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage),
+                StudyPrompts.User(_settings.TargetLanguage, _settings.LearnerLevel, speaker, line, word, replyOption, _settings.LearnLanguage),
                 400,
                 cancellationToken).ConfigureAwait(false);
             var explanation = LlmExplanation.FromModelContent(content);
@@ -329,8 +329,8 @@ namespace DiscoStudy.Core
         {
             var content = await _runner.CompleteAsync(
                 "sentence",
-                StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel),
-                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence, context, replyOption),
+                StudyPrompts.SystemSentence(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage),
+                StudyPrompts.UserSentence(_settings.TargetLanguage, _settings.LearnerLevel, speaker, sentence, context, replyOption, _settings.LearnLanguage),
                 560,
                 cancellationToken).ConfigureAwait(false);
             var explanation = SentenceExplanation.FromModelContent(content, sentence);

@@ -36,6 +36,9 @@ namespace DiscoStudy.Core
 
         /// <summary>The dictionary was not loaded.</summary>
         Unavailable,
+
+        /// <summary>The English WordNet dictionary does not apply to the language being learned.</summary>
+        NotAvailableForLanguage,
     }
 
     public enum LlmStatus

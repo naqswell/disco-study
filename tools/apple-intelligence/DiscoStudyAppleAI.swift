@@ -46,13 +46,13 @@ private struct WordAnswer {
     @Guide(description: "True only when the word or phrase is a proper name or made-up word with no real meaning to learn.")
     var is_name: Bool
 
-    @Guide(description: "In the requested target language, at most two short sentences: what the word or phrase means in this line first, then its base form.")
+    @Guide(description: "In the requested target/explanation language, at most two short sentences: what the word or phrase means in this line first, then its base form.")
     var word_meaning: String
 
-    @Guide(description: "The whole line in the requested learner-level English, keeping the same meaning and the word or a simple form of it.")
+    @Guide(description: "The whole line in the language being learned at the requested learner level, keeping the same meaning and the word or a simple form of it.")
     var rephrase: String
 
-    @Guide(description: "A natural translation of the whole line into the requested target language.")
+    @Guide(description: "A natural translation of the whole line from the language being learned into the requested target/explanation language.")
     var translation: String
 }
 
@@ -61,28 +61,28 @@ private struct SentenceChunkAnswer {
     @Guide(description: "Verbatim words copied exactly from the sentence; never add words that are not in the sentence.")
     var text: String
 
-    @Guide(description: "What this part means, in simple English at the requested learner level.")
+    @Guide(description: "What this part means, in simple words in the language being learned at the requested learner level.")
     var plain: String
 }
 
 @Generable
 private struct SentenceAnswer {
-    @Guide(description: "One or two English sentences at the requested learner level saying what the speaker means.")
+    @Guide(description: "One or two sentences in the language being learned at the requested learner level saying what the speaker means.")
     var gist: String
 
     @Guide(description: "Two to four verbatim chunks of the sentence and their plain-English meanings.")
     var chunks: [SentenceChunkAnswer]
 
-    @Guide(description: "One grammar point in simple English at the requested learner level; may be empty.")
+    @Guide(description: "One grammar point in simple words in the language being learned at the requested learner level; may be empty.")
     var grammar: String
 
-    @Guide(description: "One line in simple English at the requested learner level: what to notice, naming a reusable everyday phrase if there is one.")
+    @Guide(description: "One line in simple words in the language being learned at the requested learner level: what to notice, naming a reusable everyday phrase if there is one.")
     var notice: String
 
-    @Guide(description: "One line in simple English at the requested learner level describing the tone.")
+    @Guide(description: "One line in simple words in the language being learned at the requested learner level describing the tone.")
     var tone: String
 
-    @Guide(description: "A natural translation of the sentence into the requested target language.")
+    @Guide(description: "A natural translation of the sentence from the language being learned into the requested target/explanation language.")
     var translation: String
 }
 

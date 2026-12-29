@@ -30,7 +30,7 @@ namespace DiscoStudy.Core
         /// <summary>HTML: speaker + the line with one {{c1::…}} cloze (the "Text" field).</summary>
         public string Front { get; }
 
-        /// <summary>HTML: meaning (target language or WordNet gloss), plain-English rephrase, translation.</summary>
+        /// <summary>HTML: meaning (target language or WordNet gloss), simpler rephrase in the learned language, translation.</summary>
         public string Back { get; }
 
         public string Tags { get; }
@@ -186,7 +186,7 @@ namespace DiscoStudy.Core
 
             if (rephrase.Length > 0)
             {
-                builder.Append("<div class=\"label\">Plain English</div>");
+                builder.Append("<div class=\"label\">Simpler version</div>");
                 builder.Append("<div class=\"rephrase\">").Append(Multiline(rephrase)).Append("</div>");
             }
 

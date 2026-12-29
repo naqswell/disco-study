@@ -8,7 +8,7 @@
     <RootNamespace>DiscoStudy.Core</RootNamespace>
     <AssemblyName>DiscoStudy.Core</AssemblyName>
     <Version>0.1.0</Version>
-    <Description>Game-free logic for the Disco Study English-learning layer.</Description>
+    <Description>Game-free logic for the Disco Study language-learning layer.</Description>
   </PropertyGroup>
 
   <ItemGroup>

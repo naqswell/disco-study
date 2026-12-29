@@ -100,15 +100,15 @@ class FrontBackTagsTests(unittest.TestCase):
         back = ex.build_back(word())
         self.assertTrue(back.startswith('<div class="meaning">нищета</div>'))
         self.assertNotIn("extreme poverty", back)
-        self.assertIn('<div class="label">Plain English</div><div class="rephrase">This place is very poor.</div>', back)
+        self.assertIn('<div class="label">Simpler version</div><div class="rephrase">This place is very poor.</div>', back)
         self.assertIn('<div class="label">Translation · Russian</div><div class="translation">Здесь царит нищета.</div>', back)
-        self.assertLess(back.index("нищета"), back.index("Plain English"))
-        self.assertLess(back.index("Plain English"), back.index("Translation · Russian"))
+        self.assertLess(back.index("нищета"), back.index("Simpler version"))
+        self.assertLess(back.index("Simpler version"), back.index("Translation · Russian"))
 
     def test_back_uses_the_gloss_when_no_meaning_was_saved(self):
         back = ex.build_back(word(meaning="", rephrase="", translation=""))
         self.assertEqual('<div class="meaning">(noun) a state of extreme poverty</div>', back)
-        self.assertNotIn("Plain English", back)
+        self.assertNotIn("Simpler version", back)
 
     def test_back_escapes_html_keeps_line_breaks_and_handles_empty(self):
         back = ex.build_back(word(meaning="<b>bold</b>\nsecond line", rephrase="", translation=""))

@@ -16,6 +16,9 @@ namespace DiscoStudy.Core
         public const string WordNetUnavailableMessage =
             "WordNet data is not loaded. Put wordnet-en.tsv into BepInEx/plugins/DiscoStudy/data/.";
 
+        public const string WordNetLanguageMessage =
+            "The WordNet dictionary is available only when learning English.";
+
         public static string Title(StudyState state)
         {
             return state.Line != null && !string.IsNullOrEmpty(state.Line.Speaker)
@@ -35,6 +38,11 @@ namespace DiscoStudy.Core
             if (card.WordNetStatus == WordNetStatus.Unavailable)
             {
                 return WordNetUnavailableMessage;
+            }
+
+            if (card.WordNetStatus == WordNetStatus.NotAvailableForLanguage)
+            {
+                return WordNetLanguageMessage;
             }
 
             if (card.Senses.Count == 0)
@@ -106,13 +114,13 @@ namespace DiscoStudy.Core
                     var explanation = llm.Explanation ?? new LlmExplanation(string.Empty, string.Empty, string.Empty);
                     var language = targetLanguage.ToUpperInvariant();
                     return "MEANING IN " + language + ":\n" + explanation.MeaningHere + "\n\n" +
-                           "PLAIN ENGLISH:\n" + explanation.Rephrase + "\n\n" +
+                           "SIMPLER VERSION:\n" + explanation.Rephrase + "\n\n" +
                            "TRANSLATION (" + language + "):\n" + explanation.Translation;
                 }
 
                 case LlmStatus.NotConfigured:
                     return "LLM is not configured. Set Llm.ApiKey (and BaseUrl / Model if needed) in " + configFilePath +
-                           " to get the meaning in this line, a plain-English rephrase and a translation into " + targetLanguage + ".";
+                           " to get the meaning in this line, a simpler rephrase and a translation into " + targetLanguage + ".";
 
                 case LlmStatus.NotInitialised:
                     return "LLM client is not initialised.";

@@ -20,11 +20,19 @@ namespace DiscoStudy.Core
             Directory.CreateDirectory(_directory);
         }
 
-        public static string BuildKey(string targetLanguage, string model, string entryKey, string word, string learnerLevel = "", string promptVersion = "")
+        public static string BuildKey(
+            string targetLanguage,
+            string model,
+            string entryKey,
+            string word,
+            string learnerLevel = "",
+            string promptVersion = "",
+            string learnLanguage = "")
         {
             var raw = string.Join(
                 "\n",
                 targetLanguage ?? string.Empty,
+                learnLanguage ?? string.Empty,
                 model ?? string.Empty,
                 entryKey ?? string.Empty,
                 (word ?? string.Empty).ToLowerInvariant(),

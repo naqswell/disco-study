@@ -20,9 +20,17 @@ namespace DiscoStudy.Core
             Directory.CreateDirectory(_directory);
         }
 
-        public static string BuildKey(string targetLanguage, string model, string entryKey, int sentenceIndex, string sentence, string learnerLevel = "", string promptVersion = "")
+        public static string BuildKey(
+            string targetLanguage,
+            string model,
+            string entryKey,
+            int sentenceIndex,
+            string sentence,
+            string learnerLevel = "",
+            string promptVersion = "",
+            string learnLanguage = "")
         {
-            return ExplanationCache.BuildKey(targetLanguage, model, entryKey, "sentence:" + sentenceIndex + ":" + sentence, learnerLevel, promptVersion);
+            return ExplanationCache.BuildKey(targetLanguage, model, entryKey, "sentence:" + sentenceIndex + ":" + sentence, learnerLevel, promptVersion, learnLanguage);
         }
 
         public bool TryGet(string key, out SentenceExplanation explanation)

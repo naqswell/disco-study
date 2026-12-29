@@ -310,7 +310,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("LLM answer", StudyFormat.Status(done.Llm));
             Assert.Contains("MEANING IN RUSSIAN:\nребёнок", StudyFormat.Llm(done.Llm, "Russian", ConfigPath));
 
-            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "children", settings.LearnerLevel, StudyPrompts.Version);
+            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "children", settings.LearnerLevel, StudyPrompts.Version, settings.LearnLanguage);
             Assert.True(cache.Cache.TryGet(key, out var stored));
             Assert.Equal("ребёнок", stored.MeaningHere);
 
@@ -425,7 +425,7 @@ namespace DiscoStudy.Core.Tests
             settings.ApiKey = string.Empty;
             var explainer = new FakeExplainer();
             using var cache = new TempCache();
-            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "Yes", settings.LearnerLevel, StudyPrompts.Version);
+            var key = ExplanationCache.BuildKey(settings.TargetLanguage, settings.Model, Line.Key, "Yes", settings.LearnerLevel, StudyPrompts.Version, settings.LearnLanguage);
             cache.Cache.Set(key, new LlmExplanation("ответ да", "Is that right?", "Да?"));
             using var h = new Harness(new StudyDependencies(settings, Dictionary(), cache.Cache, explainer, ConfigPath));
 
@@ -471,7 +471,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("LLM error", StudyFormat.Status(card.Llm));
             Assert.DoesNotContain(h.Labels, l => l.StartsWith("LLM card shown", StringComparison.Ordinal));
 
-            var key = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version);
+            var key = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version, "English");
             Assert.False(cache.Cache.TryGet(key, out _));
         }
 
@@ -498,7 +498,7 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
 
             first.SetResult(new LlmExplanation("старое", "old", "old"));
-            var staleKey = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version);
+            var staleKey = ExplanationCache.BuildKey("Russian", "test-model", Line.Key, "Yes", "B1", StudyPrompts.Version, "English");
             await WaitUntilAsync(() => cache.Cache.TryGet(staleKey, out _));
             Assert.Equal("case", h.State.Card!.Word);
             Assert.Equal(LlmStatus.Loading, h.State.Card!.Llm.Status);
@@ -577,7 +577,7 @@ namespace DiscoStudy.Core.Tests
                 StudyFormat.WordNet(card));
             Assert.Contains(h.Labels, l => l.StartsWith("Word clicked: \"case\" in 29:582 (You:", StringComparison.Ordinal));
 
-            var key = ExplanationCache.BuildKey("Russian", "test-model", Option.Key, "case", "B1", StudyPrompts.Version);
+            var key = ExplanationCache.BuildKey("Russian", "test-model", Option.Key, "case", "B1", StudyPrompts.Version, "English");
             Assert.True(cache.Cache.TryGet(key, out _));
         }
 
@@ -593,7 +593,7 @@ namespace DiscoStudy.Core.Tests
             h.Store.Dispatch(new StudyIntent.WordTapped(Line, "Yes"));
             h.Store.Dispatch(StudyIntent.RevealNext.Instance);
 
-            var key = ExplanationCache.BuildKey("Turkish", "test-model", "29:121", "Yes", "B1", StudyPrompts.Version);
+            var key = ExplanationCache.BuildKey("Turkish", "test-model", "29:121", "Yes", "B1", StudyPrompts.Version, "English");
             Assert.True(cache.Cache.TryGet(key, out var stored));
             Assert.Equal("anlam", stored.MeaningHere);
             Assert.Contains("MEANING IN TURKISH:\nanlam", StudyFormat.Llm(h.State.Card!.Llm, "Turkish", ConfigPath));
@@ -759,7 +759,7 @@ namespace DiscoStudy.Core.Tests
 
             var success = LlmCard.Success(explanation);
             Assert.Equal(
-                "MEANING IN RUSSIAN:\nзначение\n\nPLAIN ENGLISH:\nWhat is it?\n\nTRANSLATION (RUSSIAN):\nЧто это?",
+                "MEANING IN RUSSIAN:\nзначение\n\nSIMPLER VERSION:\nWhat is it?\n\nTRANSLATION (RUSSIAN):\nЧто это?",
                 StudyFormat.Llm(success, "Russian", "cfg"));
             Assert.Equal("LLM answer", StudyFormat.Status(success));
 
@@ -770,7 +770,7 @@ namespace DiscoStudy.Core.Tests
             var notConfigured = LlmCard.NotConfigured();
             Assert.Equal(
                 "LLM is not configured. Set Llm.ApiKey (and BaseUrl / Model if needed) in cfg to get the meaning in this line, " +
-                "a plain-English rephrase and a translation into Russian.",
+                "a simpler rephrase and a translation into Russian.",
                 StudyFormat.Llm(notConfigured, "Russian", "cfg"));
             Assert.Equal("Offline: WordNet only", StudyFormat.Status(notConfigured));
 

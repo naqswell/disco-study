@@ -762,13 +762,20 @@ namespace DiscoStudy.Core
             var lookupId = context.State.LookupId + 1;
             context.Publish(new StudyLabel($"Word clicked: \"{word}\" in {line.Key} ({line.Speaker}: \"{StudyFormat.Clip(line.Text, 60)}\")"));
 
-            // 1. Offline WordNet senses: rung 1 is the only thing shown after a tap.
+            // 1. Offline WordNet senses: rung 1 is the only thing shown after a tap. WordNet is
+            //    an English dictionary; when learning another language it is skipped and the AI
+            //    supplies the word meaning instead.
+            var settings = _dependencies.Settings;
             var normalized = WordForms.Normalize(word);
             IReadOnlyList<WordNetSense> senses = Array.Empty<WordNetSense>();
             var lemma = normalized;
-            var wordNetStatus = WordNetStatus.Unavailable;
+            var wordNetStatus = settings.LearnsEnglish ? WordNetStatus.Unavailable : WordNetStatus.NotAvailableForLanguage;
             var dictionary = _dependencies.Dictionary;
-            if (dictionary != null)
+            if (!settings.LearnsEnglish)
+            {
+                wordNetStatus = WordNetStatus.NotAvailableForLanguage;
+            }
+            else if (dictionary != null)
             {
                 senses = dictionary.Find(word);
                 foreach (var candidate in dictionary.ExpandCandidates(word))
@@ -784,10 +791,9 @@ namespace DiscoStudy.Core
                 context.Publish(new StudyLabel($"WordNet: {senses.Count} sense(s) for \"{normalized}\" -> lemma \"{lemma}\""));
             }
 
-            // 2. No LLM call on tap. A cached answer (language, model, level, prompt version, line,
-            //    word) is attached but hidden: the card opens at rung 1 like any other, and the
-            //    first "Show me more" reveals it without a call.
-            var settings = _dependencies.Settings;
+            // 2. No LLM call on tap. A cached answer (target/learned language, model, level, prompt
+            //    version, line, word) is attached but hidden: the card opens at rung 1 like any
+            //    other, and the first "Show me more" reveals it without a call.
             var cache = _dependencies.Cache;
             var explainer = _dependencies.Explainer;
             var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.Contains(line.Key, word);
@@ -810,8 +816,13 @@ namespace DiscoStudy.Core
             }
 
             // A capitalised single word with no WordNet entry is a name or a made-up word:
-            // "Name or made-up word — skip", and never an AI call.
-            var nameSkip = wordNetStatus == WordNetStatus.NotFound && senses.Count == 0 && !IsPhrase(word) && StartsWithUppercase(word);
+            // "Name or made-up word — skip", and never an AI call. This heuristic applies only
+            // when learning English (many other languages capitalise ordinary nouns).
+            var nameSkip = settings.LearnsEnglish &&
+                           wordNetStatus == WordNetStatus.NotFound &&
+                           senses.Count == 0 &&
+                           !IsPhrase(word) &&
+                           StartsWithUppercase(word);
             context.Send(new StudyMsg.CardShown(
                 lookupId,
                 new StudyCard(line, word, normalized, lemma, wordNetStatus, senses, llm, alreadySaved, revealDepth: 1, replyOption: intent.ReplyOption, nameSkip: nameSkip),
@@ -1237,9 +1248,10 @@ namespace DiscoStudy.Core
             }
 
             var language = _dependencies.Settings.TargetLanguage;
+            var sourceLanguage = _dependencies.Settings.LearnLanguage;
             context.Publish(new StudyLabel($"Translating {card.Scope.ToString().ToLowerInvariant()} text into {language}…"));
             context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Loading, string.Empty, string.Empty));
-            _ = TranslateAsync(translator, text, language, lookupId, context);
+            _ = TranslateAsync(translator, text, sourceLanguage, language, lookupId, context);
         }
 
         private static string TrimQuotes(string text)
@@ -1256,6 +1268,7 @@ namespace DiscoStudy.Core
         private async Task TranslateAsync(
             ITranslator translator,
             string text,
+            string sourceLanguage,
             string targetLanguage,
             int lookupId,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
@@ -1263,7 +1276,7 @@ namespace DiscoStudy.Core
             string translated;
             try
             {
-                translated = await translator.TranslateAsync(text, "English", targetLanguage).ConfigureAwait(false);
+                translated = await translator.TranslateAsync(text, sourceLanguage, targetLanguage).ConfigureAwait(false);
             }
             catch (Exception e)
             {
@@ -1414,7 +1427,8 @@ namespace DiscoStudy.Core
                 line.Key,
                 word,
                 StudyPrompts.NormalizeLevel(settings.LearnerLevel),
-                StudyPrompts.Version);
+                StudyPrompts.Version,
+                settings.LearnLanguage);
         }
 
         private static string SentenceKey(LlmSettings settings, DialogueLine line, int index, string sentence)
@@ -1426,7 +1440,8 @@ namespace DiscoStudy.Core
                 index,
                 sentence,
                 StudyPrompts.NormalizeLevel(settings.LearnerLevel),
-                StudyPrompts.Version);
+                StudyPrompts.Version,
+                settings.LearnLanguage);
         }
 
         private static bool IsPhrase(string word)

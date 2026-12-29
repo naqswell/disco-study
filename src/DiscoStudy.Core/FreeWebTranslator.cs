@@ -115,9 +115,9 @@ namespace DiscoStudy.Core
 
             var source = LanguageCode(sourceLanguage);
             var target = LanguageCode(targetLanguage);
-            if (source == target || target == "en")
+            if (source == target)
             {
-                return text; // English -> English: nothing to do
+                return text; // same language: nothing to do
             }
 
             var url = _endpoint + "?client=dict-chrome-ex&sl=" + Uri.EscapeDataString(source) + "&tl=" + Uri.EscapeDataString(target) +

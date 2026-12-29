@@ -1,19 +1,21 @@
 # Disco Study
 
-An English-learning layer for **Disco Elysium: The Final Cut** on Windows and macOS.
+A language-learning layer for **Disco Elysium: The Final Cut** on Windows and macOS.
 You bring your own copy of the game; the tool adds an in-game study panel with
-word definitions, plain-English rephrasing and translation into your language.
+word definitions, simpler rephrasing in the language you are learning, and translation into your explanation language.
 
 > Status: study-panel working on macOS. The panel is docked on the left and
 > follows the dialogue live (new spoken lines and reply options update in place);
 > `H` hides/shows it. The current line and your own reply options are both
-> tappable. Cards are attempt-first: a tap shows WordNet senses only (no paid
-> call); `Show me more`, `Meaning in <language>` and `Translate to <language>`
-> reveal the AI rephrase → meaning in your language → translation one click at a
-> time (one LLM call: Apple Intelligence by default on supported Macs, or an
-> OpenAI-compatible endpoint with your own key). Each reply option's number
-> chip (`1.`, …) opens that reply's sentence card, which reveals the teacher
-> breakdown step by step; tiny lines like "Yes?" get no card and no call. Words and phrases can be saved
+> tappable. Word cards are attempt-first: a tap shows WordNet senses (English
+> learning only) with no paid call; `Show me more`, `Meaning in <language>` and
+> `Translate to <language>` reveal the simpler rephrase in the learned language →
+> meaning in your explanation language → translation one click at a time (one LLM
+> call: Apple Intelligence by default on supported Macs, or an OpenAI-compatible
+> endpoint with your own key). Sentence cards open in one click from a speaker name
+> or a reply option's number and show the simpler explanation at once; translation
+> appears only when you press `Translate to <language>`; tiny lines like "Yes?" get
+> no card and no call. Words, phrases and sentence cards can be saved
 > explicitly (card `Save` chip or `Ctrl/Cmd+S`) into a local list and exported to
 > an Anki sentence-cloze deck with `tools/anki/export_anki.py`. Windows has not
 > been tested yet.
@@ -23,13 +25,14 @@ word definitions, plain-English rephrasing and translation into your language.
 - **Study panel** — a hotkey pauses the dialogue and shows the current line as
   tappable words, drawn inside the game by the plugin.
 - **Word card** — attempt-first and gated: WordNet definition and synonyms first;
-  then on request a plain-English rephrase, the meaning in your language, and
-  last the translation (each one click; the first reveal is the only AI call).
-  Names and made-up words are skipped with no call.
+  then on request a simpler rephrase in the language being learned, the meaning
+  in your explanation language, and last the translation (each one click; the
+  first reveal is the only AI call). Names and made-up words are skipped with no
+  call (English learning only).
 - **Sentence card** — click a speaker name in the log (e.g. `KIM KITSURAGI`) or a
-  reply option's number (`1.`, …): the explanation opens at once in simple
-  English — gist, verbatim chunk breakdown, what to notice, grammar and tone —
-  with one LLM call (or instantly from cache). A `Translate to <language>` button
+  reply option's number (`1.`, …): the explanation opens at once in simpler
+  `<LearnLanguage>` — gist, verbatim chunk breakdown, what to notice, grammar and
+  tone — with one LLM call (or instantly from cache). A `Translate to <language>` button
   reveals the translation only when you press it. The sentence card also has a
   `Save` chip (or `Ctrl/Cmd+S`) that mines the sentence into the Anki deck with its
   key chunk clozed. Too-short lines and short skill-voice lines are refused with a
@@ -110,7 +113,9 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   `ApiKey` and `Model` in `BepInEx/config/dev.discostudy.plugin.cfg`
   (`Provider = auto` is the default: Apple Intelligence when available, else the
   HTTP endpoint when the key is set; `Provider = apple` forces Apple Intelligence).
-  Set `[Study] TargetLanguage` for your language.
+  Set `[Study] LearnLanguage` for the language you are learning (default `English`;
+  WordNet only applies to English) and `[Study] TargetLanguage` for the language
+  of explanations and translations.
 
 `tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
 generator come in later steps.
@@ -130,10 +135,11 @@ python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
 
 One note per saved word or sentence (every saved row is exported; deduped on
 line + word / line + sentence): word front = speaker + the line with the word
-clozed, back = meaning in your language (or the WordNet gloss), plain-English
-rephrase, translation; sentence front = speaker + the sentence with its first
-chunk clozed (whole sentence when no chunk was revealed), back = gist, chunk
-breakdown, what to notice / grammar / tone, translation. Re-running the export
+clozed, back = meaning in your explanation language (or the WordNet gloss),
+simpler rephrase in the learned language, translation; sentence front = speaker +
+the sentence with its first chunk clozed (whole sentence when no chunk was
+revealed), back = gist, chunk breakdown, what to notice / grammar / tone,
+translation. Re-running the export
 after more saves only adds new notes — existing cards keep their review history.
 Set `[Study] CloseAfterSave = false` in the plugin config to keep the panel open
 after saving.

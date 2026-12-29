@@ -267,7 +267,7 @@ game shows dialogue line
     reveal." A cached answer is attached (`LlmCard.Cached`) but hidden, so cached cards also
     open at rung 1 and reveal without a call.
   - `StudyIntent.RevealNext` (gold chip / `E` / `T` at the translation step) walks the ladder:
-    rung 1 → 2 displays the plain-English rephrase and is the **first LLM call** (prompt v5;
+    rung 1 → 2 displays the simpler rephrase in the learned language and is the **first LLM call** (prompt v6;
     `StudyPrompts.System`/`User` carry the level guide and mark reply-option lines);
     rung 2 → 3 reveals `MEANING IN <LANG>` (word_meaning); rung 3 → 4 reveals `TRANSLATION ·
     <LANG>` (translation). Rungs 3–4 come from the same answer: no further call. Every step
@@ -286,7 +286,7 @@ game shows dialogue line
     dismissed before its translation resets it; translated cards keep it across dismissal, and
     the streak also survives closing/reopening the panel (pause menu, `H`); a second keyless
     translate tap after success does not increment again. At streak ≥ 3 the card shows one line
-    of advice ("Three translations in a row — try guessing from the English version first next
+    of advice ("Three translations in a row — try guessing from the simpler version first next
     time."), never a block — the 4th translation still reveals. `Save` snapshots only what was
     revealed (`SavedWordRequest.FromCard`: rung 2 adds rephrase, rung 3 meaning, rung 4
     translation); a saved row keeps in step with later reveals (`UpdateSavedRow` on
@@ -317,8 +317,8 @@ game shows dialogue line
     remains a shortcut.
   - **Simple English at once, translation on demand:** `ExecuteSentenceRequested` opens the
     card at `RevealDepth = 2` and starts the single LLM call immediately when configured (no
-    cached answer, no `Show meaning`/`What to notice` ladder). The explanation is simple English
-    at the learner level — GIST, BREAKDOWN, WHAT TO NOTICE, GRAMMAR, TONE — and appears as soon
+    cached answer, no `Show meaning`/`What to notice` ladder). The explanation is in simpler
+    `<LearnLanguage>` at the learner level — GIST, BREAKDOWN, WHAT TO NOTICE, GRAMMAR, TONE — and appears as soon
     as the answer lands; translation stays hidden. Cached answers open the same way with no call.
     Pressing the `Translate to <language>` button (`RevealNext`) reveals the already-fetched AI
     translation at `RevealDepth = 3` without a new call (or calls the keyless translator if no AI
@@ -328,13 +328,13 @@ game shows dialogue line
     translation streak/advice. Saved sentences snapshot the full English explanation as soon as
     it is present (depth 2), and add the translation only when the button reveals it (depth 3); a
     save while loading waits for `SentenceUpdated` and fills the English fields.
-  - `SentenceExplanation` (prompt v5) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
+  - `SentenceExplanation` (prompt v6) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
     `text` must match whole words of the sentence (letters/digits/apostrophes are word chars;
     whitespace normalised, case-insensitive) or the chunk is dropped (invented words never
     reach the card); the sentence's own slice (original casing and punctuation) is kept so the
     card always quotes it verbatim; at most 4 chunks; string items are ignored. `SentenceCache`
     stores/reads `chunks: [{text, plain}]` (older prompt keys are not read: `StudyPrompts.Version =
-    "5"`). The client passes the sentence to `FromModelContent(content, sentence)` so
+    "6"`). The client passes the sentence to `FromModelContent(content, sentence)` so
     validation happens at the source.
 - Card layout (inline card, chat-flow): the card is a block INSIDE the transcript content
   (`_cardRoot` is a child of `_contentRect`, and doubles as `_cardContent`): `RebuildTranscript`
@@ -377,20 +377,21 @@ game shows dialogue line
   dragging to another word of the same line highlights the range; releasing opens the word-card
   prompt with the selected phrase as the target (WordNet has no entry, the LLM prompt accepts a
   phrase). Releasing on the same word is a normal click; dragging off the words cancels.
-- Prompts v5 (`StudyPrompts`, `Version = "5"`): the word prompt asks for
+- Prompts v6 (`StudyPrompts`, `Version = "6"`): the word prompt asks for
   `{is_name, word_meaning (<= 2 short sentences / max 25 words, meaning in this line first),
   rephrase, translation}` and the sentence prompt for `{gist, chunks[{text, plain}], grammar,
-  notice, tone, translation}`; the sentence explanation (gist/chunks/grammar/notice/tone) is in
-  simple English at the learner level, and only `translation` is in the target language. Both
-  carry a `LevelGuide` chosen by `LearnerLevel`
+  notice, tone, translation}`; the explanation (word_meaning, rephrase, sentence gist/chunks/
+  grammar/notice/tone) is in the language being learned (`Study.LearnLanguage`, default English)
+  at the learner level, and only `translation` is in the target/explanation language
+  (`Study.TargetLanguage`). Both carry a `LevelGuide` chosen by `LearnerLevel`
   (`IsSimpleLevel`: A2–B1/unknown → top-2,000 words, ≤ 15 words per sentence, no grammar terms;
   B2+ → idiom/nuance allowed, structures may be named) instead of a hard-coded "simple B1".
   `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence); `AppleIntelligenceClient`
   uses the same prompts and limits through Foundation Models structured generation (`@Generable`
   word/sentence schemas in the helper, returned as the same JSON shapes). Both cache keys include
-  the normalized level, `StudyPrompts.Version` and the active model key
-  (`apple-intelligence` for the on-device model, else `Llm.Model`), so Apple and cloud answers
-  never collide. No JSON response-format flag is sent to HTTP endpoints (some OpenAI-compatible
+  the normalized level, `StudyPrompts.Version`, the language being learned and the active
+  model key (`apple-intelligence` for the on-device model, else `Llm.Model`), so Apple, cloud
+  and different-learned-language answers never collide. No JSON response-format flag is sent to HTTP endpoints (some OpenAI-compatible
   servers reject it); parsing stays tolerant of code fences.
 - Translation and grammar intents: `StudyIntent.TranslateTapped` uses `ITranslator`
   (`FreeWebTranslator`: keyless Google Translate web endpoint with `client=dict-chrome-ex`,
@@ -448,7 +449,7 @@ game shows dialogue line
   - **Word notes** (note type `DiscoStudy Sentence Cloze`), deduped on line + word: front =
     speaker + the original line with exactly one `{{c1::…}}` around the first whole-word,
     case-insensitive match (HTML-escaped; appended cloze fallback if the word is not in the
-    line); back = meaning in the target language, else the WordNet gloss, then `Plain English`
+    line); back = meaning in the target language, else the WordNet gloss, then `Simpler version`
     rephrase, then `Translation · <lang>`; tags `disco-study lang::<slug>`.
   - **Sentence notes** (note type `DiscoStudy Sentence`), deduped on line + sentence: front =
     speaker + the sentence with one `{{c1::…}}` around the key chunk (whole sentence if no
@@ -492,8 +493,13 @@ game shows dialogue line
   `ActiveModel`. On older macOS or a missing helper, probing simply fails and `auto` falls back
   without affecting the game.
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
-  (`Provider`, `BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `TargetLanguage`,
-  `LearnerLevel`, `CloseAfterSave`).
+  (`Provider`, `BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `LearnLanguage`,
+  `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`). **`LearnLanguage` is the language being
+  learned** (default English; game dialogue/source and `word_meaning`/rephrase/sentence
+  explanation are in it); **`TargetLanguage` is the explanation/translation language**. WordNet
+  and the capitalised-name skip heuristic apply only when `LearnLanguage` is English; other
+  languages rely on the LLM (the dictionary section is hidden). The keyless translator uses
+  `LearnLanguage` as its source language (including translation into English).
 - Saved words and sentences live in `BepInEx/plugins/DiscoStudy/words.json` (explicit Save
   only; the game's text stays local and is never committed). Export:
   `python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>`.

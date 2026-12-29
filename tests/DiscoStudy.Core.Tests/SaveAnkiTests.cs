@@ -1108,10 +1108,10 @@ namespace DiscoStudy.Core.Tests
 
             Assert.StartsWith("<div class=\"meaning\">нищета</div>", back);
             Assert.DoesNotContain("extreme poverty", back);
-            Assert.Contains("<div class=\"label\">Plain English</div><div class=\"rephrase\">This place is very poor.</div>", back);
+            Assert.Contains("<div class=\"label\">Simpler version</div><div class=\"rephrase\">This place is very poor.</div>", back);
             Assert.Contains("<div class=\"label\">Translation · Russian</div><div class=\"translation\">Здесь царит нищета.</div>", back);
-            Assert.True(back.IndexOf("нищета", StringComparison.Ordinal) < back.IndexOf("Plain English", StringComparison.Ordinal));
-            Assert.True(back.IndexOf("Plain English", StringComparison.Ordinal) < back.IndexOf("Translation · Russian", StringComparison.Ordinal));
+            Assert.True(back.IndexOf("нищета", StringComparison.Ordinal) < back.IndexOf("Simpler version", StringComparison.Ordinal));
+            Assert.True(back.IndexOf("Simpler version", StringComparison.Ordinal) < back.IndexOf("Translation · Russian", StringComparison.Ordinal));
         }
 
         [Fact]
@@ -1120,7 +1120,7 @@ namespace DiscoStudy.Core.Tests
             var back = AnkiExporter.BuildBack(Word(meaning: string.Empty, rephrase: string.Empty, translation: string.Empty));
 
             Assert.Equal("<div class=\"meaning\">(noun) a state of extreme poverty</div>", back);
-            Assert.DoesNotContain("Plain English", back);
+            Assert.DoesNotContain("Simpler version", back);
             Assert.DoesNotContain("Translation", back);
         }
 

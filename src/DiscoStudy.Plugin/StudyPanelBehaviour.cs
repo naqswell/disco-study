@@ -183,7 +183,7 @@ namespace DiscoStudy.Plugin
         private const string EdgeLabelMedium = "D I S C O   S T U D Y   ·   R E A D   ·   L O O K   U P   ·";
         private const string EdgeLabelShort = "D I S C O   S T U D Y";
         private bool _renderedAdvice;
-        private const string TranslationAdviceText = "Three translations in a row — try guessing from the English version first next time.";
+        private const string TranslationAdviceText = "Three translations in a row — try guessing from the simpler version first next time.";
         private static readonly Color ErrorTextColor = new Color(0.86f, 0.45f, 0.40f, 1f);
         private static readonly Color PrimaryChipBg = new Color(0.22f, 0.18f, 0.09f, 1f);
         private static readonly Color PrimaryChipHover = new Color(0.31f, 0.25f, 0.12f, 1f);
@@ -2137,8 +2137,9 @@ namespace DiscoStudy.Plugin
             }
             else
             {
-                // The explanation itself is always simple English and appears at once; only the
-                // translation into the target language waits for the Translate chip.
+                // The explanation itself is always in the language being learned at the
+                // learner level and appears at once; only the translation into the target
+                // language waits for the Translate chip.
                 CardSectionLabel("GIST", 0f, y, SectionLabelColor);
                 y += 22f;
                 y += CardBlock(info!.Gist, 20, BodyTextColor, FontStyle.Bold, 0f, y, ContentWidth, 1.4f) + 8f;
@@ -2205,11 +2206,11 @@ namespace DiscoStudy.Plugin
 
         /// <summary>
         /// Word/phrase card, attempt-first and level-aware: heading, quoted line, AI header row
-        /// (label + language pill + Save chip), attempt line at rung 1, the WordNet senses, and the
-        /// AI ladder revealed one step per click: 2 PLAIN ENGLISH rephrase (first LLM call),
-        /// 3 MEANING IN &lt;LANG&gt;, 4 TRANSLATION (last, counted). Offline shows a short note and the
-        /// keyless Translate chip instead; a capitalised WordNet miss shows "Name or made-up word —
-        /// skip" with no call.
+        /// (label + language pill + Save chip), attempt line at rung 1, the WordNet senses (English
+        /// learning only), and the AI ladder revealed one step per click: 2 simpler version in the
+        /// learned language (first LLM call), 3 MEANING IN &lt;LANG&gt;, 4 TRANSLATION (last, counted).
+        /// Offline shows a short note and the keyless Translate chip instead; a capitalised WordNet
+        /// miss shows "Name or made-up word — skip" with no call (English learning only).
         /// </summary>
         private void RebuildCard(StudyCard card, bool earlier, StudyDependencies dependencies, bool showAdvice)
         {
@@ -2354,7 +2355,7 @@ namespace DiscoStudy.Plugin
                 y += CardBlock("What does it mean here? Make a guess, then reveal.", 15, SoftTextColor, FontStyle.Italic, 0f, y, ContentWidth, 1.4f) + 8f;
             }
 
-            // Revealed AI ladder: PLAIN ENGLISH (rung 2), MEANING IN <LANG> (rung 3), TRANSLATION (rung 4).
+            // Revealed AI ladder: SIMPLER VERSION (rung 2), MEANING IN <LANG> (rung 3), TRANSLATION (rung 4).
             if (depth >= 2)
             {
                 var llm = card.Llm;
@@ -2379,7 +2380,7 @@ namespace DiscoStudy.Plugin
                     {
                         if (explanation.Rephrase.Length > 0)
                         {
-                            CardSectionLabel("PLAIN ENGLISH", 0f, y, SectionLabelColor);
+                            CardSectionLabel("SIMPLER VERSION", 0f, y, SectionLabelColor);
                             y += 22f;
                             y += CardBlock(explanation.Rephrase, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                         }
@@ -2468,9 +2469,10 @@ namespace DiscoStudy.Plugin
 
             y += 6f;
 
-            // DICTIONARY + SYNONYMS: skipped for dragged phrases and for skipped names.
+            // DICTIONARY + SYNONYMS: skipped for dragged phrases, skipped names, and when
+            // learning a language other than English (WordNet is an English dictionary).
             var synonyms = new List<string>();
-            if (isPhrase || card.NameSkip)
+            if (isPhrase || card.NameSkip || card.WordNetStatus == WordNetStatus.NotAvailableForLanguage)
             {
                 // nothing to show here
             }
@@ -2524,7 +2526,9 @@ namespace DiscoStudy.Plugin
                 {
                     var none = card.WordNetStatus == WordNetStatus.Unavailable
                         ? StudyFormat.WordNetUnavailableMessage
-                        : "No dictionary entry for \"" + card.Word + "\".";
+                        : card.WordNetStatus == WordNetStatus.NotAvailableForLanguage
+                            ? StudyFormat.WordNetLanguageMessage
+                            : "No dictionary entry for \"" + card.Word + "\".";
                     y += CardBlock(none, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 4f;
                 }
             }

@@ -191,9 +191,12 @@ namespace DiscoStudy.Core.Tests
 
             public int Calls { get; private set; }
 
+            public Uri? LastUri { get; private set; }
+
             protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
             {
                 Calls++;
+                LastUri = request.RequestUri;
                 return Task.FromResult(_respond(request));
             }
         }
@@ -208,6 +211,23 @@ namespace DiscoStudy.Core.Tests
 
             Assert.Equal("Hello", result);
             Assert.Equal(0, handler.Calls);
+        }
+
+        [Fact]
+        public async Task Non_english_source_to_english_target_calls_the_endpoint()
+        {
+            var handler = new Handler(_ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("[[[\"The dog is tired.\",\"Der Hund ist müde.\",null]],null,\"de\"]", System.Text.Encoding.UTF8, "application/json"),
+            });
+            using var translator = new FreeWebTranslator(new HttpClient(handler));
+
+            var result = await translator.TranslateAsync("Der Hund ist müde.", "German", "English");
+
+            Assert.Equal("The dog is tired.", result);
+            Assert.Equal(1, handler.Calls);
+            Assert.Contains("sl=de", handler.LastUri!.Query);
+            Assert.Contains("tl=en", handler.LastUri.Query);
         }
 
         [Fact]
@@ -251,7 +271,7 @@ namespace DiscoStudy.Core.Tests
             var dir = Path.Combine(Path.GetTempPath(), "discostudy-cachefirst-" + Guid.NewGuid().ToString("N"));
             var settings = new LlmSettings { TargetLanguage = "Russian", Model = "m", LearnerLevel = "B1" };
             var cache = new ExplanationCache(dir + "-c");
-            var key = ExplanationCache.BuildKey("Russian", "m", Line.Key, "Yes", "B1", StudyPrompts.Version);
+            var key = ExplanationCache.BuildKey("Russian", "m", Line.Key, "Yes", "B1", StudyPrompts.Version, "English");
             cache.Set(key, new LlmExplanation("ответ да", "Is that right?", "Да?"));
             var store = new StudyStore(new StudyDependencies(settings, WordNetDictionary.Load(new StringReader("yes\tn\tan affirmative\t\n")), cache, null, "cfg", null));
 
@@ -268,7 +288,7 @@ namespace DiscoStudy.Core.Tests
             var dir = Path.Combine(Path.GetTempPath(), "discostudy-cachefirst-s-" + Guid.NewGuid().ToString("N"));
             var settings = new LlmSettings { TargetLanguage = "Russian", Model = "m", LearnerLevel = "B1" };
             var cache = new SentenceCache(dir + "-s");
-            var key = SentenceCache.BuildKey("Russian", "m", Line.Key, 0, Line.Text, "B1", StudyPrompts.Version);
+            var key = SentenceCache.BuildKey("Russian", "m", Line.Key, 0, Line.Text, "B1", StudyPrompts.Version, "English");
             cache.Set(key, new SentenceExplanation("Is that right?", new[] { new SentenceChunk("Yes?", "a short question") }, "neutral", "short question", "rising tone", "Да?"));
             var store = new StudyStore(new StudyDependencies(settings, null, null, null, "cfg", cache));
 
