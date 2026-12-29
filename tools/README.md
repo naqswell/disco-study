@@ -36,6 +36,11 @@ Tools:
   as a header directive rather than a note. Exit code 0 on success, 1 with a
   message on stderr for missing/invalid input or empty exports.
 
+  Double-click launchers: `anki/Export Disco Study Deck.command` (macOS; also
+  reveals `disco-study.apkg` in Finder) and `anki/Export Disco Study Deck.bat`
+  (Windows). They pass optional arguments straight to `export_anki.py` and keep
+  the terminal window open so the result can be read.
+
   The cloze/back rules mirror `src/DiscoStudy.Core/AnkiExporter.cs`; keep the
   two in sync (Core tests pin the C# side, `tools/anki/test_export_anki.py`
   pins the Python side with the same expected strings, and the `.apkg` was

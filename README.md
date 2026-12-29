@@ -136,6 +136,11 @@ python3 tools/anki/export_anki.py <path/to/words.json> --out <folder>
 # -> disco-study.csv   (plain CSV fallback)
 ```
 
+No terminal needed: double-click `tools/anki/Export Disco Study Deck.command` on
+macOS (reveals the finished `.apkg` in Finder) or `tools/anki/Export Disco
+Study Deck.bat` on Windows. Both run the same exporter with the default
+`words.json` and put the deck beside it.
+
 One note per saved word or sentence (every saved row is exported; deduped on
 line + word / line + sentence): word front = speaker + the line with the word
 clozed, back = meaning in your explanation language (or the WordNet gloss),
