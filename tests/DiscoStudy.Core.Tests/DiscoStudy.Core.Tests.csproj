@@ -18,4 +18,8 @@
     <ProjectReference Include="..\..\src\DiscoStudy.Core\DiscoStudy.Core.csproj" />
   </ItemGroup>
 
+  <ItemGroup>
+    <Content Include="..\fixtures\sample-en-ru.tsv" Link="fixtures\sample-en-ru.tsv" CopyToOutputDirectory="PreserveNewest" />
+  </ItemGroup>
+
 </Project>

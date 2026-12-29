@@ -36,9 +36,13 @@ namespace DiscoStudy.Core
     /// </summary>
     public sealed class FreeWebTranslator : ITranslator, IDictionaryLookup, IDisposable
     {
+        private const int MaxDictionaryCacheEntries = 256;
+
         private readonly HttpClient _http;
         private readonly bool _ownsHttp;
         private readonly string _endpoint;
+        private readonly Dictionary<string, IReadOnlyList<WordNetSense>> _dictionaryCache = new Dictionary<string, IReadOnlyList<WordNetSense>>(StringComparer.Ordinal);
+        private readonly object _dictionaryCacheGate = new object();
 
         public FreeWebTranslator(HttpClient? httpClient = null, string endpoint = "https://translate.googleapis.com/translate_a/single")
         {
@@ -116,8 +120,10 @@ namespace DiscoStudy.Core
         /// </summary>
         public async Task<IReadOnlyList<WordNetSense>> LookupAsync(string word, string sourceLanguage, string targetLanguage, CancellationToken cancellationToken = default)
         {
-            var normalized = WordForms.Normalize(word);
-            if (normalized.Length == 0)
+            // Keep the raw spelling/case for the query (German nouns, Turkish İ, names); the
+            // local pack/WordNet lookup already handled lower-cased matching.
+            var query = (word ?? string.Empty).Trim();
+            if (query.Length == 0 || WordForms.Normalize(query).Length == 0)
             {
                 return Array.Empty<WordNetSense>();
             }
@@ -129,8 +135,17 @@ namespace DiscoStudy.Core
                 return Array.Empty<WordNetSense>();
             }
 
+            var cacheKey = source + "|" + target + "|" + query;
+            lock (_dictionaryCacheGate)
+            {
+                if (_dictionaryCache.TryGetValue(cacheKey, out var cached))
+                {
+                    return cached;
+                }
+            }
+
             var url = _endpoint + "?client=dict-chrome-ex&sl=" + Uri.EscapeDataString(source) + "&tl=" + Uri.EscapeDataString(target) +
-                      "&dt=t&dt=bd&q=" + Uri.EscapeDataString(normalized);
+                      "&dt=t&dt=bd&q=" + Uri.EscapeDataString(query);
 
             string body;
             try
@@ -157,7 +172,20 @@ namespace DiscoStudy.Core
                 throw new LlmException("Dictionary request failed: " + e.Message, e);
             }
 
-            return ParseDictionary(body);
+            var senses = ParseDictionary(body);
+            lock (_dictionaryCacheGate)
+            {
+                if (_dictionaryCache.Count >= MaxDictionaryCacheEntries)
+                {
+                    _dictionaryCache.Clear();
+                }
+
+                // Cache empty results too, so re-tapping a locally-unknown word does not hammer
+                // the rate-limited keyless endpoint.
+                _dictionaryCache[cacheKey] = senses;
+            }
+
+            return senses;
         }
 
         /// <summary>

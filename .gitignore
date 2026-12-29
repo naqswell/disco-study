@@ -29,6 +29,9 @@ packs/*.tsv
 packs/*.tsv.gz
 packs/*.jsonl
 packs/*.jsonl.gz
+tools/packs/*.tsv
+tools/packs/*.tsv.gz
+/words.json
 *.apkg
 
 # Python

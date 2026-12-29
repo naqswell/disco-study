@@ -12,7 +12,7 @@ namespace DiscoStudy.Core
         public const int MaxGlossChars = 110;
 
         public const string WordNetUnavailableMessage =
-            "No free dictionary is available. Add wordnet-en.tsv or a language pack in BepInEx/plugins/DiscoStudy/data/, or use Translate.";
+            "No free dictionary is available. Add wordnet-en.tsv in BepInEx/plugins/DiscoStudy/data/ or a language pack in data/language-packs/, or use Translate.";
 
         public const string WordNetLanguageMessage =
             "No dictionary pack is installed for this language pair. Add a Wiktionary pack in BepInEx/plugins/DiscoStudy/data/language-packs/, or use Translate.";

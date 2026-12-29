@@ -1,0 +1,4 @@
+#discostudy-language-pack	1	learn=en	learnName=English	target=ru	targetName=Russian	name=Fixture English → Russian	source=Kaikki/Wiktextract	license=CC BY-SA 4.0	attribution=Wiktionary contributors
+child	noun	A young person. ; A son or daughter.	ребёнок	kid|youngster
+children	x	child		
+know	verb		знать	be aware

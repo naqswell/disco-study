@@ -42,6 +42,9 @@ namespace DiscoStudy.Core
 
         /// <summary>The keyless online free dictionary lookup is in flight.</summary>
         Loading,
+
+        /// <summary>The keyless online free dictionary request failed (offline / rate-limited / timeout).</summary>
+        Failed,
     }
 
     public enum LlmStatus
@@ -103,7 +106,7 @@ namespace DiscoStudy.Core
     }
 
     /// <summary>
-    /// The lookup card: either a word/phrase lookup (WordNet senses plus the gated AI ladder)
+    /// The lookup card: either a word/phrase lookup (dictionary senses plus the gated AI ladder)
     /// or a sentence card (the teacher-like breakdown of one sentence from the log).
     /// </summary>
     public sealed class StudyCard
@@ -243,8 +246,8 @@ namespace DiscoStudy.Core
         public string SaveNote { get; }
 
         /// <summary>
-        /// How far the reader has revealed the card. Word cards: 1 = WordNet senses only (after a
-        /// tap), 2 = + plain-English rephrase, 3 = + meaning in the target language, 4 = + translation.
+        /// How far the reader has revealed the card. Word cards: 1 = dictionary senses only (after a
+        /// tap), 2 = + simpler rephrase, 3 = + meaning in the target language, 4 = + translation.
         /// Sentence cards: 0 = attempt only, 1 = + gist + chunks, 2 = + what to notice, 3 = + translation.
         /// </summary>
         public int RevealDepth { get; }
@@ -252,7 +255,7 @@ namespace DiscoStudy.Core
         /// <summary>True when the line is one of the player's reply options (not yet chosen).</summary>
         public bool IsReplyOption { get; }
 
-        /// <summary>True for a capitalised single word with no WordNet entry: "Name or made-up word — skip", no AI call.</summary>
+        /// <summary>True for a capitalised single word with no dictionary entry (or no free web entry): "Name or made-up word — skip", no AI call.</summary>
         public bool NameSkip { get; }
 
         /// <summary>The sentence right before this one in the same entry (passed to the LLM as Context, never explained).</summary>
@@ -427,9 +430,9 @@ namespace DiscoStudy.Core
                 string.Empty);
         }
 
-        /// <summary>Updates the dictionary part of a word card (async free-dictionary lookup or pack refresh); everything else is kept.</summary>
-        public StudyCard WithDictionary(WordNetStatus status, IReadOnlyList<WordNetSense> senses, string lemma, string dictionaryName) =>
-            new StudyCard(Scope, Line, Word, NormalizedWord, lemma ?? Lemma, status, senses ?? Array.Empty<WordNetSense>(), Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, dictionaryName ?? string.Empty);
+        /// <summary>Updates the dictionary part of a word card after the async free-dictionary lookup; everything else is kept.</summary>
+        public StudyCard WithDictionary(WordNetStatus status, IReadOnlyList<WordNetSense> senses, string lemma, string dictionaryName, bool nameSkip = false) =>
+            new StudyCard(Scope, Line, Word, NormalizedWord, lemma ?? Lemma, status, senses ?? Array.Empty<WordNetSense>(), Llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, nameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, dictionaryName ?? string.Empty);
 
         public StudyCard WithLlm(LlmCard llm) =>
             new StudyCard(Scope, Line, Word, NormalizedWord, Lemma, WordNetStatus, Senses, llm, Sentence, SentenceIndex, SentenceCount, SentenceInfo, SentenceStatus, ErrorMessage, Translation, TranslationStatus, TranslationError, ActionHint, Saved, SaveNote, RevealDepth, IsReplyOption, NameSkip, SentenceContext, ParagraphInfo, ParagraphStatus, ParagraphSentences, RepliesInfo, RepliesStatus, RepliesLines, DictionaryName);

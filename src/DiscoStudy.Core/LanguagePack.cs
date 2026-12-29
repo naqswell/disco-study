@@ -146,7 +146,7 @@ namespace DiscoStudy.Core
             LanguagePackInfo? info = null;
             var senses = new Dictionary<string, List<WordNetSense>>(StringComparer.Ordinal);
             var exceptions = new Dictionary<string, string[]>(StringComparer.Ordinal);
-            var seen = new HashSet<string>(StringComparer.Ordinal);
+            var seen = new Dictionary<string, int>(StringComparer.Ordinal);
 
             string? line;
             var lineNumber = 0;
@@ -160,7 +160,8 @@ namespace DiscoStudy.Core
 
                 if (line[0] == '#')
                 {
-                    if (info == null && line.StartsWith(HeaderPrefix, StringComparison.Ordinal))
+                    if (info == null &&
+                        (line == HeaderPrefix || line.StartsWith(HeaderPrefix + "\t", StringComparison.Ordinal)))
                     {
                         info = ParseHeader(line, lineNumber);
                     }
@@ -188,17 +189,22 @@ namespace DiscoStudy.Core
                 var rawPos = parts[1].Trim().ToLowerInvariant();
                 if (rawPos == "x")
                 {
-                    // Inflected-form row: form<TAB>x<TAB>base1|base2
-                    var bases = parts.Length > 2 ? SplitValues(parts[2]) : Array.Empty<string>();
+                    // Inflected-form row: form<TAB>x<TAB>base1|base2. Bases are folded the same
+                    // way as lemmas so a base with punctuation (etc. -> etc) still matches.
+                    var rawBases = parts.Length > 2 ? SplitValues(parts[2]) : Array.Empty<string>();
+                    var bases = new List<string>();
+                    foreach (var rawBase in rawBases)
+                    {
+                        var folded = NormalizeLemma(rawBase);
+                        if (folded.Length > 0 && !bases.Contains(folded))
+                        {
+                            bases.Add(folded);
+                        }
+                    }
+
                     if (bases.Count > 0)
                     {
-                        var array = new string[bases.Count];
-                        for (var i = 0; i < bases.Count; i++)
-                        {
-                            array[i] = bases[i];
-                        }
-
-                        exceptions[lemma] = array;
+                        exceptions[lemma] = bases.ToArray();
                     }
 
                     continue;
@@ -213,10 +219,20 @@ namespace DiscoStudy.Core
                     continue;
                 }
 
-                // Pack rows may repeat a lemma across parts of speech or files; collapse identical senses.
+                // Pack rows may repeat a lemma across parts of speech or files; collapse identical
+                // senses, keeping the union of their synonyms.
                 var senseKey = lemma + "\t" + pos + "\t" + gloss + "\t" + string.Join("|", translations);
-                if (!seen.Add(senseKey))
+                if (seen.TryGetValue(senseKey, out var existingIndex) &&
+                    senses.TryGetValue(lemma, out var existingList) &&
+                    existingIndex >= 0 && existingIndex < existingList.Count)
                 {
+                    var existing = existingList[existingIndex];
+                    var merged = MergeValues(existing.Synonyms, synonyms);
+                    if (merged.Count != existing.Synonyms.Count)
+                    {
+                        existingList[existingIndex] = new WordNetSense(existing.PartOfSpeech, existing.Gloss, merged, existing.Translations);
+                    }
+
                     continue;
                 }
 
@@ -226,6 +242,7 @@ namespace DiscoStudy.Core
                     senses[lemma] = list;
                 }
 
+                seen[senseKey] = list.Count;
                 list.Add(new WordNetSense(pos, gloss, synonyms, translations));
             }
 
@@ -245,9 +262,9 @@ namespace DiscoStudy.Core
                 throw new FormatException("Language pack header has no format version (line " + lineNumber + ").");
             }
 
-            if (version > CurrentFormatVersion)
+            if (version < 1 || version > CurrentFormatVersion)
             {
-                throw new FormatException("Language pack format version " + version + " is newer than supported version " + CurrentFormatVersion + ".");
+                throw new FormatException("Language pack format version " + version + " is not supported (expected 1.." + CurrentFormatVersion + ").");
             }
 
             var values = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
@@ -401,6 +418,20 @@ namespace DiscoStudy.Core
 
             return result;
         }
+
+        private static IReadOnlyList<string> MergeValues(IReadOnlyList<string> first, IReadOnlyList<string> second)
+        {
+            var result = new List<string>(first);
+            foreach (var value in second)
+            {
+                if (!result.Contains(value))
+                {
+                    result.Add(value);
+                }
+            }
+
+            return result;
+        }
     }
 
     /// <summary>A pack hit: senses, resolved lemma and the pack's display name.</summary>
@@ -450,8 +481,26 @@ namespace DiscoStudy.Core
             }
 
             var files = new List<string>();
-            files.AddRange(Directory.GetFiles(directory, "*.tsv"));
-            files.AddRange(Directory.GetFiles(directory, "*.tsv.gz"));
+            try
+            {
+                foreach (var file in Directory.GetFiles(directory))
+                {
+                    // Filter case-insensitively so .TSV.GZ from the builder also loads on a
+                    // case-sensitive filesystem.
+                    var name = Path.GetFileName(file).ToLowerInvariant();
+                    if (name.EndsWith(".tsv", StringComparison.Ordinal) ||
+                        name.EndsWith(".tsv.gz", StringComparison.Ordinal))
+                    {
+                        files.Add(file);
+                    }
+                }
+            }
+            catch (Exception e)
+            {
+                errors.Add(directory + ": " + e.Message);
+                return new LanguagePackLibrary(packs, errors);
+            }
+
             files.Sort(StringComparer.Ordinal);
 
             foreach (var file in files)

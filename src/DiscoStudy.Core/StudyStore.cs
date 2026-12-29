@@ -244,7 +244,8 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
-        /// A word chip was tapped: show WordNet senses only (rung 1, no LLM call). The AI ladder is
+        /// A word chip was tapped: show dictionary senses only (rung 1, no LLM call; installed pack,
+        /// WordNet for English, or the async free web dictionary fallback). The AI ladder is
         /// fetched/revealed later by <see cref="RevealNext"/>.
         /// </summary>
         public sealed class WordTapped : StudyIntent
@@ -475,13 +476,14 @@ namespace DiscoStudy.Core
         /// <summary>The asynchronous free dictionary lookup finished (or failed): update the word card's dictionary part.</summary>
         public sealed class DictionaryUpdated : StudyMsg
         {
-            public DictionaryUpdated(int lookupId, WordNetStatus status, IReadOnlyList<WordNetSense>? senses, string lemma, string dictionaryName)
+            public DictionaryUpdated(int lookupId, WordNetStatus status, IReadOnlyList<WordNetSense>? senses, string lemma, string dictionaryName, bool nameSkip = false)
             {
                 LookupId = lookupId;
                 Status = status;
                 Senses = senses ?? Array.Empty<WordNetSense>();
                 Lemma = lemma ?? string.Empty;
                 DictionaryName = dictionaryName ?? string.Empty;
+                NameSkip = nameSkip;
             }
 
             public int LookupId { get; }
@@ -493,6 +495,8 @@ namespace DiscoStudy.Core
             public string Lemma { get; }
 
             public string DictionaryName { get; }
+
+            public bool NameSkip { get; }
         }
 
         public sealed class SentenceUpdated : StudyMsg
@@ -618,8 +622,9 @@ namespace DiscoStudy.Core
     }
 
     /// <summary>
-    /// The study panel store: open/close, line and reply options, word lookup (WordNet + LLM
-    /// with cache) and its labels. All logic lives in Core; the plugin only renders state and
+    /// The study panel store: open/close, line and reply options, word lookup (free dictionaries:
+    /// language pack / WordNet / keyless web dictionary, plus optional LLM with cache) and its
+    /// labels. All logic lives in Core; the plugin only renders state and
     /// dispatches intents.
     /// </summary>
     public sealed class StudyStore : IStore<StudyState, StudyIntent, StudyLabel>
@@ -627,11 +632,15 @@ namespace DiscoStudy.Core
         private readonly StudyDependencies _dependencies;
         private readonly Store<StudyState, StudyIntent, StudyAction, StudyMsg, StudyLabel> _store;
 
-        // One cancellable request at a time (word call, sentence call or keyless translation). A new
-        // card, a retry, a close, a dismissal or Dispose cancels the request in flight so an
-        // abandoned lookup stops its HTTP request / helper process and never caches its answer.
+        // One cancellable LLM/translation request at a time (word/sentence/paragraph/replies call
+        // or keyless translation). A new card, a retry, a close, a dismissal or Dispose cancels
+        // the request in flight so an abandoned lookup stops its HTTP request / helper process and
+        // never caches its answer. The free-dictionary lookup has its own slot so clicking the AI
+        // ladder or Translate never cancels a dictionary request that is still loading; it is only
+        // cancelled when the card is superseded, closed, dismissed or the store is disposed.
         private readonly object _requestGate = new object();
         private CancellationTokenSource? _requestCts;
+        private CancellationTokenSource? _dictionaryCts;
         private readonly object _ankiGate = new object();
         private readonly HashSet<string> _ankiSyncing = new HashSet<string>(StringComparer.Ordinal);
         private readonly HashSet<string> _ankiDirty = new HashSet<string>(StringComparer.Ordinal);
@@ -682,19 +691,41 @@ namespace DiscoStudy.Core
             }
         }
 
-        /// <summary>Cancels the request in flight, if any (superseded card / close / dismiss / dispose).</summary>
+        /// <summary>Starts a new free-dictionary request, replacing any earlier dictionary lookup without touching the LLM/translation slot.</summary>
+        private CancellationTokenSource BeginDictionaryRequest()
+        {
+            lock (_requestGate)
+            {
+                CancelDictionaryRequestLocked();
+                _dictionaryCts = new CancellationTokenSource();
+                return _dictionaryCts;
+            }
+        }
+
+        /// <summary>Cancels LLM/translation and free-dictionary requests in flight (superseded card / close / dismiss / dispose).</summary>
         private void CancelActiveRequest()
         {
             lock (_requestGate)
             {
                 CancelActiveRequestLocked();
+                CancelDictionaryRequestLocked();
             }
         }
 
         private void CancelActiveRequestLocked()
         {
-            var cts = _requestCts;
-            _requestCts = null;
+            CancelAndClear(ref _requestCts);
+        }
+
+        private void CancelDictionaryRequestLocked()
+        {
+            CancelAndClear(ref _dictionaryCts);
+        }
+
+        private static void CancelAndClear(ref CancellationTokenSource? slot)
+        {
+            var cts = slot;
+            slot = null;
             if (cts == null)
             {
                 return;
@@ -720,6 +751,19 @@ namespace DiscoStudy.Core
                 if (ReferenceEquals(_requestCts, request))
                 {
                     _requestCts = null;
+                }
+            }
+
+            request.Dispose();
+        }
+
+        private void FinishDictionaryRequest(CancellationTokenSource request)
+        {
+            lock (_requestGate)
+            {
+                if (ReferenceEquals(_dictionaryCts, request))
+                {
+                    _dictionaryCts = null;
                 }
             }
 
@@ -1045,7 +1089,7 @@ namespace DiscoStudy.Core
             try
             {
                 var request = SavedWordRequest.FromCard(card, _dependencies.Settings.TargetLanguage);
-                if (savedWords.UpdateAnswers(card.Line.Key, card.Word, request.Meaning, request.Rephrase, request.Translation))
+                if (savedWords.UpdateAnswers(card.Line.Key, card.Word, request.Meaning, request.Rephrase, request.Translation, request.Gloss))
                 {
                     context.Publish(new StudyLabel($"Saved word \"{card.Word}\" updated with the revealed answers"));
                 }
@@ -1245,24 +1289,26 @@ namespace DiscoStudy.Core
                 llm = LlmCard.NotFetched();
             }
 
-            // A capitalised single word with no dictionary entry is a name or a made-up word:
-            // "Name or made-up word — skip", and never an AI call. This heuristic applies only
-            // when learning English (many other languages capitalise ordinary nouns).
-            var nameSkip = settings.LearnsEnglish &&
+            // 3. Free keyless online dictionary fallback: when no local dictionary has the word,
+            //    ask the free web dictionary asynchronously; the card opens immediately with
+            //    "Looking up the free dictionary…" and updates in place. Phrases are skipped (the
+            //    dictionary box is hidden for them unless a pack has the phrase), and a capitalised
+            //    English miss is only treated as a name if the free dictionary also has no entry.
+            var freeDictionary = _dependencies.FreeDictionary;
+            var canFreeLookup = senses.Count == 0 &&
+                                !IsPhrase(word) &&
+                                freeDictionary != null &&
+                                !LanguageCodes.Same(settings.LearnLanguage, settings.TargetLanguage);
+            var nameCandidate = canFreeLookup &&
+                                settings.LearnsEnglish &&
+                                StartsWithUppercase(word);
+            var nameSkip = !canFreeLookup &&
+                           settings.LearnsEnglish &&
                            wordNetStatus == WordNetStatus.NotFound &&
                            senses.Count == 0 &&
                            !IsPhrase(word) &&
                            StartsWithUppercase(word);
-
-            // 3. Free keyless online dictionary fallback: when no local dictionary has the word
-            //    (and it is not a skipped name), ask the free web dictionary asynchronously; the
-            //    card opens immediately with "Looking up the free dictionary…" and updates in place.
-            var freeDictionary = _dependencies.FreeDictionary;
-            var startFreeLookup = senses.Count == 0 &&
-                                  !nameSkip &&
-                                  freeDictionary != null &&
-                                  !LanguageCodes.Same(settings.LearnLanguage, settings.TargetLanguage);
-            if (startFreeLookup)
+            if (canFreeLookup)
             {
                 wordNetStatus = WordNetStatus.Loading;
                 dictionaryName = "Free web dictionary";
@@ -1277,11 +1323,11 @@ namespace DiscoStudy.Core
                 context.Publish(new StudyLabel($"Name or made-up word skipped: \"{word}\" in {line.Key} (no AI call)"));
             }
 
-            if (startFreeLookup)
+            if (canFreeLookup)
             {
-                var request = BeginRequest();
+                var request = BeginDictionaryRequest();
                 context.Publish(new StudyLabel($"Free dictionary: looking up \"{normalized}\" ({settings.LearnLanguage} → {settings.TargetLanguage})"));
-                _ = RequestDictionaryAsync(freeDictionary!, word, normalized, settings.LearnLanguage, settings.TargetLanguage, lookupId, request, context);
+                _ = RequestDictionaryAsync(freeDictionary!, word, normalized, settings.LearnLanguage, settings.TargetLanguage, nameCandidate, lookupId, request, context);
             }
         }
 
@@ -1814,14 +1860,19 @@ namespace DiscoStudy.Core
             }
 
             var saved = card.Saved || result.Added || result.Outcome == SaveOutcome.Duplicate;
+            var waitingForDictionary = card.WordNetStatus == WordNetStatus.Loading;
             var waitingForAi = result.Added && card.Llm.Status == LlmStatus.Loading;
-            var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
+            var waitingForAnswer = waitingForDictionary || waitingForAi;
+            var waitingNote = waitingForDictionary
+                ? " The free dictionary answer will be added when it arrives."
+                : " The AI answer will be added when it arrives.";
+            var note = waitingForAnswer ? result.Note + waitingNote : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
-            if (_dependencies.AnkiConnect != null && result.Word != null && !waitingForAi)
+            if (_dependencies.AnkiConnect != null && result.Word != null && !waitingForAnswer)
             {
                 // Fire-and-forget: a slow or closed Anki app never blocks saving the row locally.
-                // A save made while the AI answer is still loading is synced once the answer
-                // lands and fills the row (so the Anki note is not left with a gloss-only back).
+                // A save made while the AI or free-dictionary answer is still loading is synced
+                // once the answer lands and fills the row (so the note is never left without a back).
                 ScheduleAnkiSyncForCard(card, context);
             }
 
@@ -1830,9 +1881,9 @@ namespace DiscoStudy.Core
                 case SaveOutcome.Saved:
                     context.Publish(new StudyLabel(
                         $"Saved word \"{card.Word}\" from {card.Line.Key} to the word list (#{result.TotalCount}): \"{StudyFormat.Clip(card.Line.Text, 60)}\""));
-                    // Keep the panel open while the AI reply is still loading: its arrival fills
-                    // the row's answers (see RequestExplanationAsync), so closing now would strand a gloss-only row.
-                    if (_dependencies.CloseAfterSave && !waitingForAi)
+                    // Keep the panel open while the AI or free-dictionary answer is still loading:
+                    // its arrival fills the row's answers/gloss so closing now would strand a partial row.
+                    if (_dependencies.CloseAfterSave && !waitingForAnswer)
                     {
                         context.Send(StudyMsg.PanelClosed.Instance);
                         context.Publish(new StudyLabel("Panel closed after save"));
@@ -2427,6 +2478,7 @@ namespace DiscoStudy.Core
             string normalized,
             string sourceLanguage,
             string targetLanguage,
+            bool nameCandidate,
             int lookupId,
             CancellationTokenSource request,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
@@ -2440,39 +2492,40 @@ namespace DiscoStudy.Core
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
-                FinishRequest(request);
+                FinishDictionaryRequest(request);
                 context.Publish(new StudyLabel($"Free dictionary request cancelled: \"{word}\""));
-                // If the same word card is still open (e.g. an AI reveal superseded this lookup),
-                // clear Loading so the dictionary box does not stay stuck on "Looking up…".
-                context.Synchronized(state =>
-                {
-                    var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
-                    if (card != null && card.WordNetStatus == WordNetStatus.Loading)
-                    {
-                        context.Send(new StudyMsg.DictionaryUpdated(lookupId, WordNetStatus.NotFound, Array.Empty<WordNetSense>(), normalized, string.Empty));
-                    }
-
-                    return true;
-                });
                 return;
             }
             catch (Exception e)
             {
-                FinishRequest(request);
+                FinishDictionaryRequest(request);
                 context.Publish(new StudyLabel("Free dictionary failed: " + e.Message));
-                context.Send(new StudyMsg.DictionaryUpdated(lookupId, WordNetStatus.NotFound, Array.Empty<WordNetSense>(), normalized, string.Empty));
+                context.Synchronized(state =>
+                {
+                    var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
+                    if (card != null && card.Saved)
+                    {
+                        // The card asked to wait for the dictionary before syncing; release that
+                        // wait now so the saved row (without a gloss) still reaches Anki.
+                        UpdateSavedCard(card, context);
+                    }
+
+                    context.Send(new StudyMsg.DictionaryUpdated(lookupId, WordNetStatus.Failed, Array.Empty<WordNetSense>(), normalized, "Free web dictionary"));
+                    return true;
+                });
                 return;
             }
 
-            FinishRequest(request);
+            FinishDictionaryRequest(request);
             var status = senses.Count > 0 ? WordNetStatus.Found : WordNetStatus.NotFound;
             var sourceName = senses.Count > 0 ? "Free web dictionary" : string.Empty;
+            var nameSkipAfter = senses.Count == 0 && nameCandidate;
             context.Synchronized(state =>
             {
                 var card = CurrentOpenCard(state, lookupId, StudyCardScope.Word);
                 if (card != null)
                 {
-                    var updated = card.WithDictionary(status, senses, normalized, sourceName);
+                    var updated = card.WithDictionary(status, senses, normalized, sourceName, nameSkipAfter);
                     context.Publish(new StudyLabel(senses.Count > 0
                         ? $"Free dictionary: {senses.Count} sense(s) for \"{normalized}\" ({targetLanguage})"
                         : $"Free dictionary: no entry for \"{normalized}\" ({sourceLanguage} → {targetLanguage})"));
@@ -2482,7 +2535,7 @@ namespace DiscoStudy.Core
                     }
                 }
 
-                context.Send(new StudyMsg.DictionaryUpdated(lookupId, status, senses, normalized, sourceName));
+                context.Send(new StudyMsg.DictionaryUpdated(lookupId, status, senses, normalized, sourceName, nameSkipAfter));
                 return true;
             });
         }

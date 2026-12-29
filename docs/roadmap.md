@@ -17,8 +17,8 @@
    `Ctrl(Cmd)+S` on the card, local `words.json` (`words` + `sentences`) with line context and
    the revealed answers (no caps, trays or learning statuses: the mod only mines cards),
    `tools/anki/export_anki.py` builds a portable `.apkg` (+ CSV) with `DiscoStudy Sentence
-   Cloze` word notes and `DiscoStudy Sentence` sentence notes. AnkiConnect is an optional future
-   setting.
+   Cloze` word notes and `DiscoStudy Sentence` sentence notes. AnkiConnect is an optional
+   implemented setting (`[Anki] ConnectUrl`, off by default), documented in the README.
 6. **[dropped as English-only] Easy-language rewrite pack** — the old "Easy English"
    `Q` generator assumed Russian learners of English; the project is now language-agnostic
    (`Study.LearnLanguage`). If a `Q` rewrite pack is ever built it must generate a simplified

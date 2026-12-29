@@ -205,7 +205,7 @@ namespace DiscoStudy.Core
                             state.IsOpen,
                             state.Line,
                             state.Options,
-                            state.Card.WithDictionary(updated.Status, updated.Senses, updated.Lemma, updated.DictionaryName),
+                            state.Card.WithDictionary(updated.Status, updated.Senses, updated.Lemma, updated.DictionaryName, updated.NameSkip),
                             state.LookupId,
                             state.Transcript,
                             state.Follow,

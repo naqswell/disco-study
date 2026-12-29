@@ -534,7 +534,7 @@ namespace DiscoStudy.Core
         /// (or before it was fetched). Only non-empty fields are written; nothing changes when the
         /// row is unknown or already has those answers. Returns true when the row changed.
         /// </summary>
-        public bool UpdateAnswers(string entryKey, string word, string? meaning, string? rephrase, string? translation)
+        public bool UpdateAnswers(string entryKey, string word, string? meaning, string? rephrase, string? translation, string? gloss = null)
         {
             lock (_gate)
             {
@@ -547,9 +547,11 @@ namespace DiscoStudy.Core
                 var newMeaning = meaning ?? string.Empty;
                 var newRephrase = rephrase ?? string.Empty;
                 var newTranslation = translation ?? string.Empty;
+                var newGloss = gloss ?? string.Empty;
                 var oldMeaning = row.Meaning;
                 var oldRephrase = row.Rephrase;
                 var oldTranslation = row.Translation;
+                var oldGloss = row.Gloss;
                 var changed = false;
                 if (newMeaning.Trim().Length > 0 && row.Meaning != newMeaning.Trim())
                 {
@@ -569,6 +571,12 @@ namespace DiscoStudy.Core
                     changed = true;
                 }
 
+                if (newGloss.Trim().Length > 0 && row.Gloss != newGloss.Trim())
+                {
+                    row.Gloss = newGloss.Trim();
+                    changed = true;
+                }
+
                 if (!changed)
                 {
                     return false;
@@ -583,6 +591,7 @@ namespace DiscoStudy.Core
                     row.Meaning = oldMeaning;
                     row.Rephrase = oldRephrase;
                     row.Translation = oldTranslation;
+                    row.Gloss = oldGloss;
                     throw;
                 }
 

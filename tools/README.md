@@ -1,7 +1,7 @@
 # tools
 
 Python toolbox for Disco Study. Everything here runs on a normal machine without
-the game (except the extractor step, which reads the user's own game install).
+the game running and without game files.
 
 Tools:
 
@@ -18,7 +18,7 @@ Tools:
   Wiktionary/Kaikki JSONL dump (CC BY-SA 4.0) for any learned→target pair:
   senses/glosses in the learned language, target-language translations,
   synonyms and inflected-form exceptions. Output is compact UTF-8 TSV (or
-  `.tsv.gz` when the output ends in `.gz`) with a metadata header; the plugin
+  gzip when the output ends in `.gz`/`.GZ`, matching the reader) with a metadata header; the plugin
   loads packs from `BepInEx/plugins/DiscoStudy/data/language-packs/` at
   startup. No native SQLite dependency. Tests: `tools/packs/test_build_pack.py`.
 
@@ -37,6 +37,11 @@ Tools:
   `--name`, `--max-senses`, `--max-gloss-chars`, `--max-translations`,
   `--max-synonyms`. Run its tests with
   `python3 -m unittest discover -s tools/packs -p "test_*.py"`.
+
+  Large full-language Kaikki dumps need a few GB of free RAM while building; the
+  output pack itself is compact (one row per lemma + part of speech, plus
+  inflected-form exception rows). Empty/corrupt inputs exit non-zero rather than
+  writing a header-only pack, and skipped malformed lines are counted on stderr.
 - `anki/export_anki.py` — turns the plugin's saved words and sentence cards
   (`words.json`: `words` and `sentences` lists) into an Anki deck:
   `disco-study.apkg` (cloze note types "DiscoStudy Sentence Cloze" for words and

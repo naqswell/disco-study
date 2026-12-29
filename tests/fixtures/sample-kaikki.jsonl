@@ -1,0 +1,5 @@
+{"word": "Child", "lang_code": "en", "pos": "noun", "forms": [{"form": "children"}], "senses": [{"glosses": ["A young person.", "A son or daughter."], "translations": [{"lang": "Russian", "code": "ru", "word": "ребёнок"}, {"lang": "French", "code": "fr", "word": "enfant"}], "synonyms": [{"word": "kid"}]}]}
+{"word": "child", "lang_code": "en", "pos": "noun", "senses": [{"glosses": ["A young person."], "translations": [{"lang": "Russian", "code": "ru", "word": "ребёнок"}], "synonyms": [{"word": "youngster"}]}]}
+{"word": "know", "lang_code": "en", "pos": "v", "translations": [{"lang": "Russian", "code": "ru", "word": "знать"}], "synonyms": ["be aware"], "senses": []}
+{"word": "İstanbul", "lang_code": "tr", "pos": "noun", "senses": [{"glosses": ["City on the Bosphorus."], "translations": [{"lang": "Russian", "code": "ru", "word": "Стамбул"}]}], "forms": [{"form": "İstanbul'da"}]}
+{"word": "fremd", "lang_code": "de", "pos": "adj", "senses": [{"glosses": ["not native"]}]}

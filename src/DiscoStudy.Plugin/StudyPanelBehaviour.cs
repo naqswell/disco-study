@@ -3088,9 +3088,10 @@ namespace DiscoStudy.Plugin
             y += 6f;
 
             // DICTIONARY + SYNONYMS: free dictionaries (Wiktionary pack, WordNet, or the keyless
-            // web dictionary fallback). Skipped only for dragged phrases and skipped names.
+            // web dictionary fallback). Skipped for skipped names and for dragged phrases without
+            // a pack entry; a pack phrase hit still shows its senses.
             var synonyms = new List<string>();
-            if (isPhrase || card.NameSkip)
+            if (card.NameSkip || (isPhrase && card.Senses.Count == 0))
             {
                 // nothing to show here
             }
@@ -3183,9 +3184,11 @@ namespace DiscoStudy.Plugin
                         ? StudyFormat.WordNetUnavailableMessage
                         : card.WordNetStatus == WordNetStatus.NotAvailableForLanguage
                             ? StudyFormat.WordNetLanguageMessage
-                            : card.DictionaryName.Length > 0
-                                ? "No entry in " + card.DictionaryName + " for \"" + card.Word + "\"."
-                                : "No dictionary entry for \"" + card.Word + "\".";
+                            : card.WordNetStatus == WordNetStatus.Failed
+                                ? "Free dictionary lookup failed — check your connection or use Translate."
+                                : card.DictionaryName.Length > 0
+                                    ? "No entry in " + card.DictionaryName + " for \"" + card.Word + "\"."
+                                    : "No dictionary entry for \"" + card.Word + "\".";
                     y += CardBlock(none, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 4f;
                 }
             }

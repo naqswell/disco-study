@@ -87,10 +87,7 @@ namespace DiscoStudy.Core
         public bool IsConfigured => ResolvedProvider != ResolvedLlmProvider.None;
 
         /// <summary>True when the language being learned is English (WordNet and the English name-skip heuristic apply).</summary>
-        public bool LearnsEnglish => string.Equals(
-            StudyPrompts.NormalizeLanguage(LearnLanguage),
-            "English",
-            StringComparison.OrdinalIgnoreCase);
+        public bool LearnsEnglish => LanguageCodes.Code(StudyPrompts.NormalizeLanguage(LearnLanguage)) == "en";
 
         /// <summary>Model key used for cache keys/logs: "apple-intelligence" on-device, else the configured HTTP model.</summary>
         public string ActiveModel => ResolvedProvider == ResolvedLlmProvider.AppleIntelligence ? "apple-intelligence" : Model;

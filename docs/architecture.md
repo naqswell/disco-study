@@ -33,7 +33,7 @@
 src/DiscoStudy.Core        game-free .NET library (netstandard2.1)
 src/DiscoStudy.Plugin      BepInEx 6 IL2CPP plugin (net6.0), references interop DLLs
 tools/                     Python: WordNet builder, Wiktionary pack builder, anki helpers
-scripts/                   install-macos.sh, install-windows.ps1
+scripts/                   install-macos.sh, build-apple-ai.sh, macos/* (Windows installer not built yet)
 ```
 
 ### Core

@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 
 namespace DiscoStudy.Core
 {
@@ -36,8 +37,14 @@ namespace DiscoStudy.Core
                 return string.Empty;
             }
 
+            // The pack builder applies the same fold: NFC, lowercase, drop the combining dot left
+            // by Turkish İ, and fold Greek final sigma (ς) to σ so case variants match.
             return word.Substring(start, end - start + 1)
+                .Normalize(NormalizationForm.FormC)
                 .ToLowerInvariant()
+                .Replace('\u0130', 'i') // ToLowerInvariant leaves Turkish İ unchanged
+                .Replace("\u0307", string.Empty)
+                .Replace('\u03c2', '\u03c3')
                 .Replace('\u2019', '\'')
                 .Replace('\u2018', '\'');
         }

@@ -62,8 +62,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **359 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
-  + **23 Python tests** (`20` Anki exporter + `3` language-pack builder:
+- Tests: **371 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+  + **28 Python tests** (`20` Anki exporter + `8` language-pack builder:
   `python3 -m unittest discover -s tools/anki -p "test_*.py"` and
   `python3 -m unittest discover -s tools/packs -p "test_*.py"`, both in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
@@ -713,8 +713,36 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
     qwen3.8-flash + user key intact), synthetic pack removed from the game folder.
   - Docs updated: roadmap (#4 done), decisions #10 (TSV/gzip + free fallbacks), architecture,
     README, tools/README, .gitignore, CI, this brief.
-- Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests
-  after session: 359 Core + 23 Python. Deployed Release DLLs are the latest build.
+- **Full review (2026-12-29, `docs/reviews/code-review-4.md`)**: two read-only reviewers covered
+  Core/Plugin and Python tools/docs/CI. Confirmed findings fixed:
+  - **High**: free-dictionary lookup had shared the LLM/translation request slot, so clicking
+    `Show me more`/`Translate` cancelled it and showed "No dictionary entry"; it now has its own
+    `_dictionaryCts` slot cancelled only on supersede/close/dismiss/dispose (test: reveal + translate
+    while loading still lands dictionary senses). Saving while `WordNetStatus.Loading` used to
+    close the panel with an empty gloss; saving now waits for the dictionary, `WordStore.UpdateAnswers`
+    updates the gloss too, and the saved row + Anki get it when the lookup lands (test).
+  - **Medium**: errors/timeouts/429 now show `WordNetStatus.Failed` ("Free dictionary lookup
+    failed…") instead of a miss; `FreeWebTranslator.LookupAsync` has a bounded 256-entry cache
+    (including negative results) and sends the raw spelling/case as `q=`; capitalised English
+    misses now try the free dictionary before "Name or made-up word — skip" (empty result restores
+    NameSkip via `DictionaryUpdated.NameSkip`/`WithDictionary`).
+  - **Low/Nit**: `LanguageCodes` explicit maps + fail-closed unknown/empty, `LearnsEnglish` via the
+    same resolver; free lookup skipped for phrases (pack phrase hits still display); `LanguagePack`
+    merges duplicate-row synonyms, rejects version <1/lookalike headers, folds exception bases,
+    case-insensitive `.tsv[.gz]` enumeration inside try/catch; aligned Unicode fold between builder
+    and `WordForms` (NFC, Turkish `İ`→`i`, Greek final `ς`→`σ`, punctuation trim); pack builder
+    fixes (case-insensitive `.GZ` + magic sniffing, empty code validation, sanitized header,
+    lighter memory ~207 MB for 100k entries, forms only for valid lemmas, top-level translations
+    with `senses: []`, malformed/empty/corrupt input warnings/failure, `main([])` fix); committed
+    synthetic Python→C# round-trip fixture (`tests/fixtures/sample-kaikki.jsonl` +
+    `sample-en-ru.tsv`, C# loads it); `export_anki.py` atomic `.apkg` write/cleanup; docs/comment
+    drift and `.gitignore` (`/words.json`, packs TSV/JSONL).
+  - Tests: **371 Core + 28 Python**. Live re-check after fixes (LLM off, synthetic pack): tapping
+    `anything` → free web dictionary 2 senses + `Translate to Russian` both completed, Settings
+    summary shows `WordNet (English) · Wiktionary English → Russian · free web dictionary +
+    translator (online fallback)`; game closed, config restored (Alibaba key intact), test pack removed.
+- Docs updated (architecture, decisions #5, README, tools/README, this brief, review 4). Total tests
+  after session: 371 Core + 28 Python. Deployed Release DLLs are the latest build.
 
 ## Still open / next work
 

@@ -471,16 +471,21 @@ def build_collection_sqlite(path, notes):
 
 def write_apkg(path, notes):
     temporary = path + ".building"
-    if os.path.exists(temporary):
-        os.remove(temporary)
-    build_collection_sqlite(temporary, notes)
+    partial = path + ".writing"
+    for leftover in (temporary, partial):
+        if os.path.exists(leftover):
+            os.remove(leftover)
     try:
-        with zipfile.ZipFile(path, "w", zipfile.ZIP_DEFLATED) as archive:
+        build_collection_sqlite(temporary, notes)
+        with zipfile.ZipFile(partial, "w", zipfile.ZIP_DEFLATED) as archive:
             archive.write(temporary, "collection.anki2")
             archive.writestr("media", "{}")
+        # Atomic replace: a failed/interrupted write never truncates an existing deck.
+        os.replace(partial, path)
     finally:
-        if os.path.exists(temporary):
-            os.remove(temporary)
+        for leftover in (temporary, partial):
+            if os.path.exists(leftover):
+                os.remove(leftover)
 
 
 def write_csv(path, notes):

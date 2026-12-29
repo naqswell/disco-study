@@ -66,7 +66,7 @@ word definitions, simpler rephrasing in the language you are learning, and trans
 | `src/DiscoStudy.Core` | Plain .NET library — tokenizer, lookup, packs, prompts, cache, Anki export. No game references, tested in CI. |
 | `src/DiscoStudy.Plugin` | BepInEx 6 (IL2CPP) plugin — Harmony hooks, in-game UI. Built locally per platform against interop assemblies generated from the user's own game. |
 | `tools/` | Python toolbox — WordNet builder, Wiktionary language-pack builder, Anki helpers. |
-| `scripts/` | Install scripts for Windows and macOS. |
+| `scripts/` | macOS installer and Apple Intelligence build helper (Windows installer not built yet). |
 
 The same C# plugin source is compiled twice: Windows x64 against stock
 BepInEx 6 IL2CPP, and macOS arm64 against a patched BepInEx loader that runs

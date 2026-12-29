@@ -104,6 +104,89 @@ class BuildPackTests(unittest.TestCase):
                 gz_lines = handle.read().splitlines()
             self.assertEqual(gz_lines, lines)
 
+    def test_uppercase_gz_extension_is_really_gzipped_and_round_trips(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "kaikki.jsonl"
+            with src.open("w", encoding="utf-8") as handle:
+                for entry in self.entries():
+                    handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            out = Path(tmp) / "en-ru.TSV.GZ"
+            self.assertEqual(build_pack.main([str(src), str(out), "--target-code", "ru"]), 0)
+            self.assertEqual(out.read_bytes()[:2], b"\x1f\x8b")
+            with gzip.open(out, "rt", encoding="utf-8") as handle:
+                self.assertIn("apple\tnoun\t", handle.read())
+
+            # Reading an upper-case .GZ input works via gzip magic sniffing.
+            gz_input = Path(tmp) / "kaikki.JSONL.GZ"
+            with gzip.open(gz_input, "wt", encoding="utf-8") as handle:
+                for entry in self.entries():
+                    handle.write(json.dumps(entry, ensure_ascii=False) + "\n")
+            out2 = Path(tmp) / "en-ru-2.tsv"
+            self.assertEqual(build_pack.main([str(gz_input), str(out2), "--target-code", "ru"]), 0)
+            self.assertIn("apple\tnoun\t", out2.read_text(encoding="utf-8"))
+
+    def test_rejects_empty_language_codes_and_sanitizes_header_values(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            src = Path(tmp) / "kaikki.jsonl"
+            with src.open("w", encoding="utf-8") as handle:
+                handle.write(json.dumps(self.entries()[0], ensure_ascii=False) + "\n")
+            out = Path(tmp) / "out.tsv"
+            self.assertEqual(build_pack.main([str(src), str(out), "--target-code", ""]), 2)
+            self.assertEqual(build_pack.main([str(src), str(out), "--target-code", "ru", "--name", "Bad\tName"]), 0)
+            header = out.read_text(encoding="utf-8").splitlines()[0]
+            self.assertIn("name=Bad Name", header)
+            self.assertNotIn("Bad\tName", header)
+            self.assertEqual(len(header.split("\t")), 10)
+
+    def test_empty_or_corrupt_input_fails_instead_of_writing_an_empty_pack(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            empty = Path(tmp) / "empty.jsonl"
+            empty.write_text("", encoding="utf-8")
+            out = Path(tmp) / "out.tsv"
+            self.assertEqual(build_pack.main([str(empty), str(out)]), 1)
+            self.assertFalse(out.exists())
+
+            bad_gz = Path(tmp) / "bad.jsonl.gz"
+            bad_gz.write_bytes(b"\x1f\x8bnot really gzip")
+            self.assertEqual(build_pack.main([str(bad_gz), str(out)]), 1)
+            self.assertFalse(out.exists())
+
+    def test_committed_fixture_matches_builder_output(self):
+        fixtures = HERE.parents[1] / "tests" / "fixtures"
+        source = fixtures / "sample-kaikki.jsonl"
+        expected = fixtures / "sample-en-ru.tsv"
+        with tempfile.TemporaryDirectory() as tmp:
+            out = Path(tmp) / "sample-en-ru.tsv"
+            self.assertEqual(
+                build_pack.main([str(source), str(out), "--learn-code", "en", "--target-code", "ru", "--name", "Fixture English → Russian"]),
+                0,
+            )
+            self.assertEqual(out.read_text(encoding="utf-8"), expected.read_text(encoding="utf-8"))
+
+    def test_unicode_and_form_folding_match_the_plugin(self):
+        self.assertEqual(build_pack.fold_lemma("İstanbul"), "istanbul")
+        self.assertEqual(build_pack.fold_lemma("ΛΌΓΟΣ"), "λόγοσ")
+        self.assertEqual(build_pack.fold_lemma("λόγος"), "λόγοσ")
+        self.assertEqual(build_pack.fold_lemma("etc."), "etc")
+        rows = build_pack.build_rows(
+            [
+                {
+                    "word": "İstanbul",
+                    "lang_code": "tr",
+                    "pos": "noun",
+                    "senses": [{"glosses": ["city"]}],
+                    "forms": [{"form": "İstanbul'da"}],
+                }
+            ],
+            "tr",
+            "Turkish",
+            "ru",
+            "Russian",
+        )
+        by_key = {(row[0], row[1]): row for row in rows}
+        self.assertIn(("istanbul", "noun"), by_key)
+        self.assertEqual(by_key[("istanbul'da", "x")][2], "istanbul")
+
 
 if __name__ == "__main__":
     unittest.main()

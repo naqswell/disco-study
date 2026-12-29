@@ -89,7 +89,7 @@ namespace DiscoStudy.Plugin
                 "Study",
                 "LearnLanguage",
                 "English",
-                "Language being learned (the language of the game dialogue and words), e.g. English, German, French, Spanish. WordNet dictionary only applies to English.");
+                "Language being learned (the language of the game dialogue and words), e.g. English, German, French, Spanish. Free dictionaries: language packs in data/language-packs/ (any pair), WordNet for English, and the keyless free web dictionary fallback.");
             var targetLanguage = Config.Bind(
                 "Study",
                 "TargetLanguage",
