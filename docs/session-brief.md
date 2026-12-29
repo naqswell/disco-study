@@ -1,4 +1,4 @@
-# Session brief — Disco Study (state at 2026-12-29, language-agnostic learning + final wrap-up)
+# Session brief — Disco Study (state at 2026-12-29, language-agnostic learning + open-items wrap-up)
 
 ## What it is
 
@@ -42,15 +42,17 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 ## Current state
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
-  `https://github.com/naqswell/disco-study` (public; `main`), latest feature commit =
-  language-agnostic learning (`Study.LearnLanguage` + prompt v6; 251 Core tests) after `8577909`
-  (prompt v5 simple-English sentence explanation + on-demand translation + panel auto-hide).
-  Earlier commits: `191160c` sentence-card redesign
-  (speaker/reply entry, no star, full English at once), `f8471ee` Apple Intelligence default,
-  `be189e8` sentence-card Anki notes (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes,
-  `2f58ac7` MVIKotlin alignment, `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only
-  simplification.
-- Tests: **251 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+  `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
+  `7242517` double-click Anki export launchers, `29660a1` optional AnkiConnect push on save
+  (`[Anki] ConnectUrl`, off by default), `7c764e5` `Study.TranslateOnlyReplies`, `c445f22`
+  remaining code-review fixes (per-lookup cancellation, atomic cache replace, option keys, JSON
+  root validation, digit splitter fix, scroll view reuse), after `990bdc4` language-agnostic
+  learning (`Study.LearnLanguage` + prompt v6). Earlier commits: `8577909` prompt v5
+  simple-English sentence explanation + on-demand translation + panel auto-hide, `191160c`
+  sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
+  (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
+  `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
+- Tests: **293 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -60,18 +62,23 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   `install-macos.sh` copies a prebuilt helper or builds it.
 - Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Provider auto (resolves to
   `apple-intelligence` on this M4 Mac), ApiKey empty, BaseUrl https://api.openai.com/v1, Model
-  gpt-4o-mini, Hotkey H, Docked true, LearnLanguage English (new key; default), TargetLanguage
-  Russian, LearnerLevel B1, CloseAfterSave true.
-- **Game is closed** (wrapped up; repo published). Last live-verified before closing: Apple
-  Intelligence default + on-device word reveal; sentence card opening from reply number/speaker
-  with simple-English explanation + Translate button; white reply numbers/dashes; scroll step
-  matching original log; panel auto-hides when journal/other bottom HUD view or game menu opens.
-  Language-agnostic prompt v6 / `LearnLanguage` is Core-tested (251 Core + 20 Python) and latest
-  DLL/helper are deployed; next session live-verify a non-English learned language in game
-  (e.g. LearnLanguage=German) if desired.
-- Test saves were not created; `words.json` stays empty in the game folder. The temporary
-  `cache/` and `sentence-cache/` in the game folder contain old-version answers (ignored by the
-  v5 cache keys; safe to delete before live verification).
+  gpt-4o-mini, Hotkey H, Docked true, LearnLanguage English, TargetLanguage Russian, LearnerLevel
+  B1, CloseAfterSave true, TranslateOnlyReplies false, `[Anki] ConnectUrl` empty.
+- **Game is closed** (wrapped up; repo published). Live-verified this session on the latest DLLs:
+  default config panel + on-device word card rung 2 (Apple Intelligence real call) + reply-option
+  sentence card (GIST/BREAKDOWN/etc + `Translate to Russian` button works); with
+  `TranslateOnlyReplies=true` the reply-option sentence card still has the Translate button while
+  an NPC sentence card (`KIM KITSURAGI — "What do you want to know?"`) has none; with
+  `[Anki] ConnectUrl` pointed at a local mock AnkiConnect server, saving the word `again` closed
+  the panel and pushed createDeck → modelNames → createModel → addNote
+  (`AnkiConnect: added "again" (29:582) ... (#1234567890)`). Earlier live-verified: Apple
+  Intelligence default + on-device word reveal; sentence card opening from reply number/speaker;
+  white reply numbers/dashes; scroll step matching original log; panel auto-hides on game menus.
+  Language-agnostic prompt v6 / `LearnLanguage` is Core-tested only; live-verify a non-English
+  learned language in game (e.g. LearnLanguage=German) if desired.
+- Test artifacts cleaned after live verification: cfg restored (ConnectUrl empty,
+  TranslateOnlyReplies false), test `words.json` deleted, `cache/` + `sentence-cache/` emptied.
+  `words.json` stays absent/empty in the game folder.
 
 ## What the UI does now
 
@@ -125,7 +132,9 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   (`“verbatim text” — plain` rows), WHAT TO NOTICE, GRAMMAR, TONE — all in simple English at
   the learner level; no attempt line, no reveal ladder. `TRANSLATION · <LANG>` appears only
   after pressing the `Translate to <LANG>` button (RevealDepth 2 → 3; free from the same AI
-  answer, or keyless fallback). Offline: AI-off note + keyless Translate chip; errors:
+  answer, or keyless fallback); with `Study.TranslateOnlyReplies = true` that button/section is
+  hidden on NPC/other non-reply sentence cards (shown only on reply option cards). Offline:
+  AI-off note + keyless Translate chip (also reply-only with that setting); errors:
   `✦ Try again` + Translate chip. Sentence cards never count toward or reset the word-card
   translation streak/advice (the word-card advice line still appears after 3 word translations
   in a row; streak survives close/reopen and resets on an untranslated word card replaced or
@@ -153,29 +162,42 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 ## Core (src/DiscoStudy.Core) quick map
 
-`StudyStore.cs` (intents/actions/executor + side effects), `StudyState.cs` (StudyCard Scope
-Word/Sentence, Translation/TranslationStatus/TranslationError/ActionHint; StudyState fields incl.
-Transcript, Follow, CardHeld, Unseen, CardAnchorSeq), `StudyReducer.cs` (pure; CaptureChanged keeps
-Options instance when unchanged and clears Notice on a new line; CardShown cardHeld = state.Follow
-and CardAnchorSeq = request anchor only; CardRevealed; TranslationUpdated sets final RevealDepth;
-TranslationStreak kept across close/open, reset when an untranslated card is replaced/dismissed),
-`StudyPrompts.cs` (Version "6", NormalizeLanguage/NormalizeLevel/LevelGuide/IsSimpleLevel, System/SystemSentence
-with learnLanguage + replyOption + context, User/UserSentence), `OpenAiCompatibleClient.cs` (CompleteAsync with
-max_tokens 400/560; cancellation rethrow), `FreeWebTranslator.cs` (ITranslator, keyless; endpoint
-client=dict-chrome-ex; en shortcut; cancellation), `ExplanationCache.cs` / `SentenceCache.cs`
-(BuildKey incl. level + prompt version; ExplanationCache round-trips `isName`; SentenceCache
-stores `chunks[{text,plain}]`; unique temp files; non-object JSON root guard; delete-then-move
-still), `SentenceSplitter.cs` (abbreviations strong/weak, decimals), `SentenceEligibility.cs`
-(<4 words / <3 content words / interjections / onomatopoeia / stage directions → TooShortReason;
-24 skills with <10 words → ShortSkillReason; curly apostrophes normalised), `WordForms.cs` (-s
-before -es, -ier/-iest→y, does→do, goes→go), `SentenceExplanation.cs` (Chunks as
-SentenceChunk{Text,Plain}, whole-word verbatim validation keeping the sentence's own casing),
-`LlmExplanation.cs` (IsName),
+`StudyStore.cs` (intents/actions/executor + side effects; one cancellable request slot — new
+card/tap, dismissal, close or Dispose cancels the in-flight LLM/keyless translation so the client
+stops and nothing is cached; `TranslateOnlyReplies` gates sentence translation to reply option
+cards; optional AnkiConnect push after save is fire-and-forget and only logs; ExplainGrammar on a
+word card picks the eligible sentence containing that word/phrase), `StudyState.cs` (StudyCard
+Scope Word/Sentence, Translation/TranslationStatus/TranslationError/ActionHint; StudyState fields
+incl. Transcript, Follow, CardHeld, Unseen, CardAnchorSeq), `StudyReducer.cs` (pure; CaptureChanged
+keeps Options instance when unchanged and clears Notice on a new line; CardShown cardHeld =
+state.Follow and CardAnchorSeq = request anchor only; CardRevealed; TranslationUpdated sets final
+RevealDepth; TranslationStreak kept across close/open, reset when an untranslated card is
+replaced/dismissed), `StudyPrompts.cs` (Version "6", NormalizeLanguage/NormalizeLevel/LevelGuide/
+IsSimpleLevel, System/SystemSentence with learnLanguage + replyOption + context, User/UserSentence),
+`OpenAiCompatibleClient.cs` (CompleteAsync with max_tokens 400/560; cancellation rethrow),
+`FreeWebTranslator.cs` (ITranslator, keyless; endpoint client=dict-chrome-ex; en shortcut;
+cancellation), `ExplanationCache.cs` / `SentenceCache.cs` (BuildKey incl. level + prompt version;
+ExplanationCache round-trips `isName`; SentenceCache stores `chunks[{text,plain}]`; unique temp
+files; atomic `ReplaceFile` via File.Replace/File.Move fallback; non-object JSON root guard),
+`SentenceSplitter.cs` (strong/weak abbreviations, decimals; a digit after a period is not a
+sentence start so "3. 5" stays one sentence), `SentenceEligibility.cs` (<4 words / <3 content
+words / interjections / onomatopoeia / stage directions → TooShortReason; 24 skills with <10
+words → ShortSkillReason; curly apostrophes normalised), `WordForms.cs` (-s before -es,
+-ier/-iest→y, does→do, goes→go), `SentenceExplanation.cs` (Chunks as SentenceChunk{Text,Plain},
+whole-word verbatim validation keeping the sentence's own casing; JSON must be an object),
+`LlmExplanation.cs` (IsName; JSON must be an object — arrays/strings/numbers/null are rejected
+instead of echoed as translation), `ReplyOptionIdentity.cs` (reply options deduped: first keeps
+destination entry id, later duplicates get unique negative synthetic id; used by DialogueCapture),
+`AnkiConnectClient.cs` (optional `[Anki] ConnectUrl` push: createDeck, modelNames/createModel with
+export_anki.py's fields/template/CSS, addNote, duplicate → AlreadyInAnki),
 `DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs`
 (MaxSensesShown 3, ClipWords word-boundary clip; still contains old unshown helpers Status,
-Title, Llm text — tests use them), `Mvi/Store.cs`.
-`StudyPanelBehaviour.cs` (~3200 lines, legacy Unity UI built at runtime), `Plugin.cs`,
-`DialogueCapture.cs`, `SubtitleProbe.cs` (ProbeEnabled only gates logging; capture always runs).
+Title, Llm, WordNet — tests use them), `Mvi/Store.cs`.
+`StudyPanelBehaviour.cs` (~4300 lines, legacy Unity UI built at runtime; transcript entry views
+reused when layout + visible window unchanged, static procedural sprites cached, canvas/sprites
+destroyed on OnDestroy/Plugin.Unload), `Plugin.cs` (config keys incl TranslateOnlyReplies +
+`[Anki] ConnectUrl`; disposes clients on Unload), `DialogueCapture.cs` (options via
+ReplyOptionIdentity), `SubtitleProbe.cs` (ProbeEnabled only gates logging; capture always runs).
 `DialogueCapture` hooks proven: `LogRenderer.DelayedAdd(FinalEntry)` +
 `DialogueSystemController.OnDialogueEntrySpoken(Subtitle)`; options from
 `DialogueManager.currentConversationState.pcResponses`; conversation-active flag
@@ -350,30 +372,90 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   open their own sentence cards; `S` unchanged. Live-verified: clean panel with no text under the
   replies, star hover hint, "Yes?" notice, star click on a longer line opens the sentence card.
 
+### Done 2026-12-29 (this session): open items 3, 5, 1, 2
+
+- **Remaining code-review items (`c445f22`)**: `StudyStore` per-lookup cancellation (one CTS slot,
+  cancelled on new tap/card, dismiss, close, open, Dispose; `IExplainer`/`ITranslator` get the
+  token; clients/helper already stop on cancellation; cancelled requests publish a "cancelled"
+  label, no error card and no cache write). Cache `Set` now atomic (`ExplanationCache.ReplaceFile`:
+  File.Replace with File.Move fallback, no delete-then-move window; concurrent sentence-cache test).
+  `LlmExplanation` / `SentenceExplanation` reject valid JSON that is not an object (array/string/
+  number/null, e.g. `[{"word_meaning":…}]`) instead of echoing it as translation/gist; plain prose
+  still falls back as before. `SentenceSplitter` no longer treats a digit as a sentence start
+  ("The dose is 3. 5 milligrams." stays one sentence; "… 3. 5 grand. We paid." still splits).
+  `ExplainGrammarTapped` on a word/phrase card opens the eligible sentence that contains that
+  word/phrase (whole-word, case-insensitive, phrase in order; falls back to sentence 0).
+  Reply option collisions fixed in Core `ReplyOptionIdentity.AssignLines` (first reply keeps its
+  destination entry id, later replies sharing a destination or missing one get unique negative
+  synthetic ids `-100000 - n` in the same conversation; DialogueCapture uses it and its dedupe now
+  compares ConversationId too) — Core tests only (plugin view not hit-tested live for duplicate
+  destinations). Plugin disposal: `OpenAiCompatibleClient` / `FreeWebTranslator` /
+  `AnkiConnectClient` disposed in `Plugin.Unload`, `StudyPanelBehaviour.OnDestroy` destroys the
+  static canvas, `_roundedSprite`, and `ReleaseSharedAssets()` destroys the cached panel/HUD
+  sprites+textures; HUD strip/book sprites are now cached statically across UI rebuilds.
+  Transcript view reuse: built entry views are kept when layout signature (transcript ref, card
+  on/anchor/height, viewport height, total) and visible window are unchanged, so wheel steps that
+  only move the offset skip destroy/recreate; full object pooling still not implemented. Still
+  kept on purpose: tests-only `StudyFormat.Title/Status/Llm/WordNet`, `SentenceSplitter.
+  IsSentenceLike/CountWords`, `StudyState.CardFromEarlierLine`, plugin `IsCardFromEarlierLine`.
+- **`Study.TranslateOnlyReplies` (`7c764e5`, default false)**: when true, sentence cards that are
+  not the player's reply options show no Translate button/section and `RevealNext` /
+  `TranslateTapped` are no-ops for them in Core (AI translation hidden, keyless translator never
+  called; T key guarded too). Reply-option sentence cards keep the button and translate as before;
+  word cards (including on NPC lines) keep their full ladder (rephrase → meaning → translation).
+  Plugin config description + README + architecture updated. Core tests in
+  `TranslateOnlyRepliesTests.cs`; live-verified with `TranslateOnlyReplies=true` (reply option
+  sentence card had `Translate to Russian`, NPC sentence card `"What do you want to know?"` had
+  only GIST/BREAKDOWN/WHAT TO NOTICE/GRAMMAR/TONE).
+- **Optional AnkiConnect push (`29660a1`)**: `[Anki] ConnectUrl` default empty = off; when set
+  (e.g. `http://127.0.0.1:8765`) each successful save (word or sentence, new or duplicate) also
+  pushes the note via `AnkiConnectClient.AddWordAsync`/`AddSentenceAsync`: `createDeck`,
+  `modelNames` → `createModel` when missing (`Text`/`Back Extra`, cloze template
+  `{{cloze:Text}}` + `#answer` div, same CSS as export_anki.py), `addNote` with
+  `allowDuplicate=false, duplicateScope=deck`, tags split from `disco-study lang::<slug>`.
+  Duplicate error → `AlreadyInAnki` label; other errors/timeouts/HTTP failures → label
+  `AnkiConnect push failed (the card is still saved locally): …`, never blocking or undoing the
+  local save (async fire-and-forget in StudyStore; panel still closes per CloseAfterSave). Known
+  limit: push happens at save time with the answers revealed then; later reveals update
+  `words.json` (and re-exporting the `.apkg` includes them) but are not re-pushed to AnkiConnect.
+  Core tests in `AnkiConnectTests.cs` (stub HttpMessageHandler + save-flow). Live-verified against
+  a local mock HTTP AnkiConnect server (`setup/mock_ankiconnect.py` on 127.0.0.1:8799): saving
+  word `again` in game produced `createDeck` → `modelNames` → `createModel` → `addNote` with the
+  expected Text/Back Extra/tags and log `AnkiConnect: added "again" (29:582) to the Anki deck
+  (#1234567890)`. NOT tested against the real Anki desktop app/AnkiConnect add-on.
+- **Export launchers (`7242517`)**: `tools/anki/Export Disco Study Deck.command` (macOS,
+  executable; runs export_anki.py, reveals the `.apkg` in Finder, waits for Return) and
+  `tools/anki/Export Disco Study Deck.bat` (Windows; untested on Windows). Pass optional args
+  through; macOS launcher tested with a temp `DISCO_WORDS` (success exit 0 + missing file exit 1).
+- Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
+  session: 293 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  closed.
+
 ## Still open / next work
 
-1. **Optional AnkiConnect setting** (only if wanted): config e.g. `[Anki] ConnectUrl` empty by
-   default = off; when set, a save also pushes the note to a local AnkiConnect server; failure
-   never blocks saving. Not required for the deck-file workflow.
-2. **Export convenience**: the Python exporter already writes a portable `disco-study.apkg` +
-   CSV; optional next step could be a double-click launcher or an in-game export action.
-3. **Remaining code-review items (low/medium, unfixed)**: reply options keyed by destinationEntry
-   collide when replies share a destination; LLM requests not wired to a per-lookup CTS (client
-   honours token only); full transcript rebuild on every state change / scroll step (no pooling);
-   `Explain grammar` from a word in a multi-sentence line opens sentence 0; cache Set is
-   delete-then-move; HttpClient / static canvas / generated sprites not disposed on rebuild; dead
-   StudyFormat helpers + tests only; `LlmExplanation` non-object JSON; SentenceSplitter
-   digit-start "3. 5".
+1. **AnkiConnect follow-ups (optional)**: real Anki desktop app + AnkiConnect add-on not
+   live-tested (mock HTTP server was); no re-push when a saved-while-loading row gets its AI
+   answers later (words.json and a fresh .apkg have them); a duplicate save currently retries the
+   push each time (fine for retrying after Anki was closed).
+2. **Export convenience follow-up (optional)**: double-click launchers exist; no in-game export
+   action/button (would need chrome text on the panel or a new mouse control; skipped).
+3. **Remaining code-review / cleanup (low)**: transcript object pooling (fast path avoids
+   rebuilds when layout + visible window are unchanged, but a window change still destroys and
+   recreates visible entries); dead tests-only helpers (`StudyFormat.Title/Status/Llm/WordNet`,
+   `SentenceSplitter.IsSentenceLike/CountWords`, `StudyState.CardFromEarlierLine`, plugin
+   `IsCardFromEarlierLine`) kept intentionally; plugin view code still has no unit tests; live
+   fast-path scroll not exercised with a transcript taller than the viewport (only compiled +
+   screenshots of normal rendering).
 4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
    / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
    triage / tray / caps are **dropped** by the product direction above.)
-5. **Decide translation scope:** currently every sentence card has the `Translate to <language>`
-   button; to translate your own reply, open its card (reply number/word) and press Translate;
-   Kim/NPC cards stay simple English unless Translate is pressed. User asked how to translate
-   their answers but not Kim's questions — offer/implement a `TranslateOnlyReplies` setting if
-   wanted (hide/disable translation on NPC cards). Not implemented yet.
+5. **Translation scope**: done via `Study.TranslateOnlyReplies` (default false); decide whether
+   the user wants it flipped to true in their cfg (currently false in the game config).
 6. **Blocked on user**: cloud LLM API key not live-tested (Apple Intelligence is live-tested;
-   OpenAI-compatible path remains mock-tested), Windows build/test (`scripts/install-windows.ps1`
-   missing). Repo is now published on GitHub (`naqswell/disco-study`).
+   OpenAI-compatible path remains mock-tested), non-English `LearnLanguage` not live-tested,
+   Windows build/test (`scripts/install-windows.ps1` missing; `.bat` launcher untested), real
+   AnkiConnect/Anki test. Repo is published on GitHub (`naqswell/disco-study`).
 7. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
    after each increment. Re-review with a subagent after big increments.
+   Live-test setup used this session: `setup/mock_ankiconnect.py` (fake AnkiConnect on port 8799,
+   logs to `setup/ankiconnect_mock.log`), cfg backup `setup/plugin.cfg.bak.20261229`.
