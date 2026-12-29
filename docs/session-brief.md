@@ -43,9 +43,9 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
-  Language packs + free dictionaries/translation (`tools/packs/build_pack.py`, `LanguagePack`/
-  `LanguagePackLibrary`, keyless free web dictionary + free translator, 359 Core + 23 Python
-  tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
+  `d9d8a12` language packs + free dictionaries/translation (`tools/packs/build_pack.py`,
+  `LanguagePack`/`LanguagePackLibrary`, keyless free web dictionary + free translator, 359 Core
+  + 23 Python tests; details in Done below), `78c0738` new-card auto-scroll + card hold, `e44f589`
   Alibaba Token Plan endpoint preset + endpoint-specific model presets,
   `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
   `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,
@@ -668,7 +668,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   clicking reply number 1 (`29:74` sentence card) or reply dash (`29:166` Replies card) brought
   each new card into view; wheel down resumed following. Game closed afterwards, config left on
   Alibaba Token Plan + qwen3.8-flash with the user's key.
-- **Language packs + free dictionaries/translation (roadmap #4 done, 2026-12-29)**:
+- **Language packs + free dictionaries/translation (roadmap #4 done, 2026-12-29, `d9d8a12`)**:
   - `tools/packs/build_pack.py` (+ `tools/packs/test_build_pack.py`, 3 tests) turns
     Wiktionary/Kaikki JSONL dumps into compact UTF-8 TSV / `.tsv.gz` packs (no SQLite/native
     lib): metadata header (`#discostudy-language-pack`, format v1, learn/target codes+names,
