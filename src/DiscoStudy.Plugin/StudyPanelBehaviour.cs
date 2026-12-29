@@ -5213,19 +5213,8 @@ namespace DiscoStudy.Plugin
                 return;
             }
 
-            if (_settingsVisible)
-            {
-                // The settings dialog covers the HUD strip; its own buttons handle input.
-                if (_hudHovered || _settingsHudHovered)
-                {
-                    _hudHovered = false;
-                    _settingsHudHovered = false;
-                    RefreshHudVisuals(_store.State.IsOpen);
-                }
-
-                return;
-            }
-
+            // The settings dialog sits above the dockbar, so the HUD buttons stay live while it
+            // is open: sliders closes the dialog, the book closes it and toggles the study panel.
             var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
             var overSettings = _settingsHudRect != null &&
                                RectTransformUtility.RectangleContainsScreenPoint(_settingsHudRect, mouse, null);
@@ -5258,6 +5247,11 @@ namespace DiscoStudy.Plugin
             else if (overBook)
             {
                 Plugin.Logger.LogInfo("HUD button clicked");
+                if (_settingsVisible)
+                {
+                    CloseSettings("HUD button");
+                }
+
                 if (_store.State.IsOpen)
                 {
                     _store.Dispatch(StudyIntent.Close.Instance);

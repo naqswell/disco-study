@@ -753,9 +753,17 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   `DrawSaveBanner` shows a rounded banner under the card header — green for success, gold for
   duplicate, red for failure/unavailable. Tests updated for always-open behavior (including
   AnkiConnect failure/save flow, sentence saves, SettingsCore live settings); 371 Core tests pass.
-  Live save click could not be re-run this turn because the loaded game state was in the
-  overworld where Kim would not open dialogue; UI code builds clean and was previously
-  live-verified for save + AnkiConnect.
+  Live save click later verified in game: `again` card stayed open, chip turned green `✓ Saved`,
+  green banner showed `Saved ✓ — word #1 in your card list.`, `words.json` row written; test
+  `words.json` removed and game closed afterwards.
+- **Settings dialog no longer overlaps the bottom HUD dockbar (2026-12-29)**: `LayoutSettingsWindow`
+  now uses `SettingsTopMargin = 24` and `SettingsDockbarReserve = HudStripTop + 22` (=104), so the
+  panel ends above the dockbar/buttons instead of covering the study sliders/book strip; the dim
+  overlay also stops at the reserve so the dockbar stays bright. `UpdateHudButtons` no longer
+  ignores input while Settings is open: sliders closes the dialog (existing branch), the book
+  closes it and toggles the study panel. Live-verified: opened Settings from the sliders HUD
+  button (panel bottom above the dockbar, sliders/book visible and bright), clicked sliders again
+  → `Settings closed (HUD button)`, and Save chip/banner live-checked on `again`.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief, review 4). Total tests
   after session: 371 Core + 28 Python. Deployed Release DLLs are the latest build.
 

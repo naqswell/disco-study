@@ -22,6 +22,10 @@ namespace DiscoStudy.Plugin
         private const float SettingsRowH = 34f;
         private const float SettingsWheelStep = 34f;
         private const int SettingsTextMaxLength = 180;
+        private const float SettingsTopMargin = 24f;
+        // Keep the dialog above the bottom HUD dockbar (study book/sliders + game HUD strip) so
+        // the buttons are never covered by the panel.
+        private const float SettingsDockbarReserve = HudStripTop + 22f;
 
         private static readonly Color SettingsPanelColor = new Color(0.045f, 0.05f, 0.06f, 0.985f);
         private static readonly Color SettingsChipHover = new Color(0.23f, 0.26f, 0.31f, 1f);
@@ -36,6 +40,7 @@ namespace DiscoStudy.Plugin
         private GameObject? _hudRootGo;
 
         private GameObject? _settingsRoot;
+        private RectTransform? _settingsDimRect;
         private RectTransform? _settingsPanel;
         private RectTransform? _settingsViewport;
         private RectTransform? _settingsContent;
@@ -251,8 +256,9 @@ namespace DiscoStudy.Plugin
             dimRect.SetParent(rootRect, false);
             dimRect.anchorMin = Vector2.zero;
             dimRect.anchorMax = Vector2.one;
-            dimRect.offsetMin = Vector2.zero;
+            dimRect.offsetMin = new Vector2(0f, SettingsDockbarReserve);
             dimRect.offsetMax = Vector2.zero;
+            _settingsDimRect = dimRect;
 
             var panelGo = new GameObject("SettingsPanel");
             var panelImage = panelGo.AddComponent<Image>();
@@ -352,10 +358,17 @@ namespace DiscoStudy.Plugin
             var viewW = _viewRect != null && _viewRect.rect.width > 1f ? _viewRect.rect.width : 1785.6f;
             var viewH = _viewRect != null && _viewRect.rect.height > 1f ? _viewRect.rect.height : 1080f;
             var panelW = Mathf.Min(SettingsPanelMaxWidth, Mathf.Max(360f, viewW - 64f));
-            var panelH = Mathf.Max(320f, viewH - 48f);
+            // Stop above the bottom HUD dockbar (it holds the study book/sliders and the game's
+            // own buttons), leaving the dockbar visible and clickable around the dialog.
+            var panelH = Mathf.Max(240f, viewH - SettingsTopMargin - SettingsDockbarReserve);
             _settingsPanelWidth = panelW;
             _settingsPanelHeight = panelH;
-            TopLeft(_settingsPanel, (viewW - panelW) * 0.5f, (viewH - panelH) * 0.5f, panelW, panelH);
+            TopLeft(_settingsPanel, (viewW - panelW) * 0.5f, SettingsTopMargin, panelW, panelH);
+            if (_settingsDimRect != null)
+            {
+                _settingsDimRect.offsetMin = new Vector2(0f, SettingsDockbarReserve);
+                _settingsDimRect.offsetMax = Vector2.zero;
+            }
 
             if (_settingsStatusText != null)
             {
@@ -400,6 +413,7 @@ namespace DiscoStudy.Plugin
         {
             _settingsVisible = false;
             _settingsRoot = null;
+            _settingsDimRect = null;
             _settingsPanel = null;
             _settingsViewport = null;
             _settingsContent = null;
