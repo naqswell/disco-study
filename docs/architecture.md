@@ -285,7 +285,9 @@ game shows dialogue line
     holds the view (`CardHeld`); clicking the same word again, Backspace or hiding closes it.
     Hiding (`H`, Backspace with no card, HUD button, clickable hint) keeps the transcript;
     scene teardown resets it. The built entry views are kept across wheel steps that leave the
-    layout and the visible window unchanged (only the content offset moves); when the window does
+    layout and the visible window unchanged (only the content offset moves); a short transcript
+  starts at the top of the viewport instead of being bottom-aligned (no empty upper-left block in
+  the panel); when the window does
     change, entry labels and fill/underline/anchor images are recycled from pools (deactivated
     instead of destroyed, re-acquired with reset properties) rather than recreated. Not yet
     implemented from the doc: draggable scrollbar, hover-hold, `LATEST` tag.
@@ -299,7 +301,10 @@ game shows dialogue line
   (`BuildBookIconSprite`, 144 px alpha mask from signed distances to strokes, 60-unit glyph,
   centre `-HudIconCenterRight/-HudIconCenterBottom = 739/40`) and the settings sliders
   (`BuildSettingsIconSprite`: three slider lines with outlined knobs, centre
-  `-HudSettingsCenterRight = 850/40`, slot right offsets 800..911). Hover brightens an icon; the
+  `-HudSettingsCenterRight = 850/40`, slot right offsets 800..911). Each of the two 100/111-wide
+  slots also has a thin 1.5-unit rectangular frame inset 10 x 8 units (`CreateHudSlotBorder`,
+  warm grey at alpha 0.36, brighter on hover, gold when active) so they read as bordered dockbar
+  buttons like the game's own items. Hover brightens an icon; the
   book turns gold with a gold underline while the study panel is open, the sliders while the
   settings dialog is open. Visibility follows the game's HUD strip: `IsGameHudMenuVisible()`
   checks `HudMenuController.Current != null && activeInHierarchy && canvasGroup.alpha > 0.05`

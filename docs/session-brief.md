@@ -126,7 +126,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   replies; hidden over an open card unless Unseen > 0); always-visible subtle scroll indicator
   in the panel's right margin whenever the log has entries (2-wide track `(0.35,0.36,0.37,0.55)`
   at `Pad + ContentWidth + 8`, 10x10 rounded `#F0EEEA` knob at top when no overflow, moving with
-  scroll progress).
+  scroll progress). A short transcript is now top-aligned at `ViewportTopOffset` instead of
+  bottom-aligned above replies, so no empty top-left block sits in the panel.
 - Chip feedback: hover = bright text + 8% white rounded fill; drag range = bright text + 16%
   gold fill; card-active word/phrase = gold text + 2-unit gold underline; phrase drag starts only
   after 4 units of pointer travel (a twitchy press stays a word click).
@@ -178,6 +179,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   right-edge alpha fade, slightly ragged top; book glyph 60-unit line-art alpha mask (SDF
   strokes, halfWidth 1.8) tinted warm grey (0.584,0.545,0.498); icon centre (-739, 40), underline
   24×2.5 at y=16; hover (0.78,0.74,0.67); open = gold + underline (open+hover stays gold).
+  Each of our two dockbar slots has a thin 1.5-unit frame inset 10×8 (`CreateHudSlotBorder`),
+  warm grey alpha 0.36 → brighter on hover → gold alpha 0.58 when active, like bordered game items.
   `UpdateHudVisibility` via `HudMenuController.Current` active + canvas alpha > 0.05; shown only
   when game HUD strip visible. HUD constants relative to GameView.
 - Mouse-first alternatives exist for everything: HUD button (toggle), click word, drag phrase,
@@ -765,6 +768,15 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   closes it and toggles the study panel. Live-verified: opened Settings from the sliders HUD
   button (panel bottom above the dockbar, sliders/book visible and bright), clicked sliders again
   → `Settings closed (HUD button)`, and Save chip/banner live-checked on `again`.
+- **Dockbar slot borders + top-aligned short transcript (2026-12-29)**: `CreateHudSlotBorder`
+  adds a four-strip 1.5-unit frame around the study book and settings slots (inset 10x8; warm
+  grey 0.36, hover 0.82, active gold 0.58) matching bordered dockbar items; `RefreshHudVisuals`
+  colors both frames with icon state. `RebuildTranscript` now top-aligns short transcripts
+  (`contentOffset = _scrollPos`, no bottom-alignment), removing the empty upper-left block in
+  the panel. Live screenshot verified the two bordered HUD buttons in the overworld (dialogue
+  was not reachable from the loaded overworld save for a new panel screenshot; top-align is a
+  one-line offset change, Release build clean + 371 Core tests pass). Game closed, no
+  `words.json` left, Alibaba config intact.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief, review 4). Total tests
   after session: 371 Core + 28 Python. Deployed Release DLLs are the latest build.
 

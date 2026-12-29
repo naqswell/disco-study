@@ -35,6 +35,7 @@ namespace DiscoStudy.Plugin
         private GameObject? _settingsHudGo;
         private Image? _settingsHudIcon;
         private Image? _settingsHudUnderline;
+        private Image[]? _settingsSlotBorders;
         private bool _settingsHudHovered;
         private GameObject? _settingsHudTooltipGo;
         private GameObject? _hudRootGo;
@@ -429,6 +430,7 @@ namespace DiscoStudy.Plugin
             _settingsHudGo = null;
             _settingsHudIcon = null;
             _settingsHudUnderline = null;
+            _settingsSlotBorders = null;
             _settingsHudTooltipGo = null;
             _hudRootGo = null;
             _editingField = SettingsField.None;

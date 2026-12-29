@@ -84,6 +84,7 @@ namespace DiscoStudy.Plugin
         private const float HudIconSize = 60f;
         private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
         private static readonly Color HudIconHoverColor = new Color(0.78f, 0.74f, 0.67f, 1f);
+        private static readonly Color HudSlotBorderColor = new Color(0.584f, 0.545f, 0.498f, 0.36f);
 
         // Colours sampled from the game's own log panel: near-black #0E0E0E, white #F5F4F1 for
         // the current line and reply numerals, #94341A for reply text.
@@ -261,6 +262,7 @@ namespace DiscoStudy.Plugin
         private GameObject? _hudButtonGo;
         private Image? _hudIcon;
         private Image? _hudUnderline;
+        private Image[]? _hudSlotBorders;
         private bool _hudHovered;
         private bool _hudButtonVisible = true;
         private GameObject? _hudTooltipGo;
@@ -359,6 +361,7 @@ namespace DiscoStudy.Plugin
             _hudButtonGo = null;
             _hudIcon = null;
             _hudUnderline = null;
+            _hudSlotBorders = null;
             _hudTooltipGo = null;
             _viewportRect = null;
             _contentRect = null;
@@ -4074,9 +4077,9 @@ namespace DiscoStudy.Plugin
                 _scrollPos = _maxScroll; // includes the float.MaxValue "follow" sentinel
             }
 
-            // Short transcript: sit at the bottom of the viewport, right above the replies.
-            var bottomAligned = total < viewportHeight;
-            var contentOffset = bottomAligned ? -(viewportHeight - total) : _scrollPos;
+            // Short transcript: start at the top of the viewport (no empty upper-left block in the
+            // panel); long transcripts scroll as before.
+            var contentOffset = _scrollPos;
 
             // Visible entry window (with a small buffer) for this scroll position.
             var viewTop = _scrollPos;
@@ -5093,6 +5096,11 @@ namespace DiscoStudy.Plugin
             _settingsHudIcon = CreateHudIcon(_settingsHudRect, "SettingsIcon", BuildSettingsIconSprite(), settingsIconX);
             _settingsHudUnderline = CreateHudUnderline(_settingsHudRect, "SettingsUnderline", settingsIconX);
 
+            // Thin slot frame around each of our two buttons, matching the outlined look of the
+            // game's own dockbar items (instead of two bare icons on a plain strip).
+            _hudSlotBorders = CreateHudSlotBorder(rect, "StudyHudBorder");
+            _settingsSlotBorders = CreateHudSlotBorder(_settingsHudRect, "SettingsHudBorder");
+
             // Hover tooltips above the HUD piece: what each icon is and how to start.
             _hudTooltipGo = CreateHudTooltip(canvas, "HudTooltip", "Study words · H — click a word, drag for a phrase", -(HudStripRight + 50f));
             _settingsHudTooltipGo = CreateHudTooltip(canvas, "SettingsHudTooltip", "Settings · language, AI model, Anki", -HudSettingsCenterRight);
@@ -5100,6 +5108,36 @@ namespace DiscoStudy.Plugin
             _hudButtonVisible = true;
             RefreshHudVisuals(false);
             UpdateHudVisibility();
+        }
+
+        /// <summary>Four thin strips forming a subtle rectangular frame around a HUD dockbar slot.</summary>
+        private static Image[] CreateHudSlotBorder(RectTransform slot, string name)
+        {
+            const float insetX = 10f;
+            const float insetY = 8f;
+            const float thickness = 1.5f;
+            var images = new Image[4];
+            images[0] = Make("Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -insetY), new Vector2(-(insetX * 2f), thickness));
+            images[1] = Make("Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, insetY), new Vector2(-(insetX * 2f), thickness));
+            images[2] = Make("Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(insetX, 0f), new Vector2(thickness, -(insetY * 2f)));
+            images[3] = Make("Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-insetX, 0f), new Vector2(thickness, -(insetY * 2f)));
+            return images;
+
+            Image Make(string part, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 position, Vector2 size)
+            {
+                var go = new GameObject(name + part);
+                var image = go.AddComponent<Image>();
+                image.color = HudSlotBorderColor;
+                image.raycastTarget = false;
+                var rect = image.rectTransform;
+                rect.SetParent(slot, false);
+                rect.anchorMin = anchorMin;
+                rect.anchorMax = anchorMax;
+                rect.pivot = pivot;
+                rect.anchoredPosition = position;
+                rect.sizeDelta = size;
+                return image;
+            }
         }
 
         private Image CreateHudIcon(RectTransform slot, string name, Sprite sprite, float anchoredX)
@@ -5177,6 +5215,7 @@ namespace DiscoStudy.Plugin
                 : (_hudHovered ? HudIconHoverColor : HudIconColor);
             _hudUnderline.enabled = panelOpen;
             _hudUnderline.color = _hudHovered ? HighlightColor : GoldColor;
+            SetHudBorderColor(_hudSlotBorders, panelOpen, _hudHovered);
             if (_hudTooltipGo != null)
             {
                 var showTip = _hudHovered && _hudButtonVisible && !_settingsVisible;
@@ -5193,6 +5232,7 @@ namespace DiscoStudy.Plugin
                     : (_settingsHudHovered ? HudIconHoverColor : HudIconColor);
                 _settingsHudUnderline.enabled = _settingsVisible;
                 _settingsHudUnderline.color = _settingsHudHovered ? HighlightColor : GoldColor;
+                SetHudBorderColor(_settingsSlotBorders, _settingsVisible, _settingsHudHovered);
             }
 
             if (_settingsHudTooltipGo != null)
@@ -5201,6 +5241,32 @@ namespace DiscoStudy.Plugin
                 if (_settingsHudTooltipGo.activeSelf != showSettingsTip)
                 {
                     _settingsHudTooltipGo.SetActive(showSettingsTip);
+                }
+            }
+        }
+
+        private static void SetHudBorderColor(Image[]? borders, bool active, bool hovered)
+        {
+            if (borders == null)
+            {
+                return;
+            }
+
+            Color color;
+            if (active)
+            {
+                color = hovered ? HighlightColor : new Color(GoldColor.r, GoldColor.g, GoldColor.b, 0.58f);
+            }
+            else
+            {
+                color = hovered ? new Color(HudIconHoverColor.r, HudIconHoverColor.g, HudIconHoverColor.b, 0.82f) : HudSlotBorderColor;
+            }
+
+            for (var i = 0; i < borders.Length; i++)
+            {
+                if (borders[i] != null)
+                {
+                    borders[i].color = color;
                 }
             }
         }
