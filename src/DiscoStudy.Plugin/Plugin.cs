@@ -135,6 +135,7 @@ namespace DiscoStudy.Plugin
 
             var harmony = new Harmony(Guid);
             var applied = SubtitleProbe.Apply(harmony);
+            applied += CameraScrollGuard.Apply(harmony);
             Logger.LogInfo($"Probe hooks applied: {applied}");
 
             // Offline dictionary and LLM cache live beside the plugin, never in the repository.

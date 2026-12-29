@@ -40,7 +40,6 @@ namespace DiscoStudy.Plugin
         private GameObject? _hudRootGo;
 
         private GameObject? _settingsRoot;
-        private RectTransform? _settingsDimRect;
         private RectTransform? _settingsPanel;
         private RectTransform? _settingsViewport;
         private RectTransform? _settingsContent;
@@ -256,9 +255,8 @@ namespace DiscoStudy.Plugin
             dimRect.SetParent(rootRect, false);
             dimRect.anchorMin = Vector2.zero;
             dimRect.anchorMax = Vector2.one;
-            dimRect.offsetMin = new Vector2(0f, SettingsDockbarReserve);
+            dimRect.offsetMin = Vector2.zero;
             dimRect.offsetMax = Vector2.zero;
-            _settingsDimRect = dimRect;
 
             var panelGo = new GameObject("SettingsPanel");
             var panelImage = panelGo.AddComponent<Image>();
@@ -364,11 +362,6 @@ namespace DiscoStudy.Plugin
             _settingsPanelWidth = panelW;
             _settingsPanelHeight = panelH;
             TopLeft(_settingsPanel, (viewW - panelW) * 0.5f, SettingsTopMargin, panelW, panelH);
-            if (_settingsDimRect != null)
-            {
-                _settingsDimRect.offsetMin = new Vector2(0f, SettingsDockbarReserve);
-                _settingsDimRect.offsetMax = Vector2.zero;
-            }
 
             if (_settingsStatusText != null)
             {
@@ -413,7 +406,6 @@ namespace DiscoStudy.Plugin
         {
             _settingsVisible = false;
             _settingsRoot = null;
-            _settingsDimRect = null;
             _settingsPanel = null;
             _settingsViewport = null;
             _settingsContent = null;

@@ -767,7 +767,8 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 - **Settings dialog no longer overlaps the bottom HUD dockbar (2026-12-29, `f6d63c8`)**: `LayoutSettingsWindow`
   now uses `SettingsTopMargin = 24` and `SettingsDockbarReserve = HudStripTop + 22` (=104), so the
   panel ends above the dockbar/buttons instead of covering the study sliders/book strip; the dim
-  overlay also stops at the reserve so the dockbar stays bright. `UpdateHudButtons` no longer
+  overlay covers the full view uniformly (fixed 2026-12-29: no bottom padding on the fade).
+  `UpdateHudButtons` no longer
   ignores input while Settings is open: sliders closes the dialog (existing branch), the book
   closes it and toggles the study panel. Live-verified: opened Settings from the sliders HUD
   button (panel bottom above the dockbar, sliders/book visible and bright), clicked sliders again
@@ -782,6 +783,16 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   bottom-alignment), removing the empty upper-left block in the panel. Live screenshot verified
   the seamless dockbar background + border and bare icons in the overworld (also saw Settings
   still above the taller dockbar). Game closed, no `words.json` left, Alibaba config intact.
+- **Full-screen settings fade + scroll guard (2026-12-29)**: removed the `SettingsDockbarReserve`
+  bottom padding from the Settings dim overlay (full-view uniform fade; panel still ends above
+  the dockbar). Added `CameraScrollGuard` (`Harmony` prefix on `FortressOccident.CameraController.
+  Update()` and `.LateUpdate()`): when the wheel is consumed by the Settings dialog (open) or the
+  study panel (pointer over `_panelRect`), the camera update is skipped for that frame so our
+  scroll never zooms the real game view; game camera zoom works normally elsewhere. Live-verified:
+  log shows both hooks; opening Settings shows full-screen fade; wheel scroll in Settings scrolled
+  its content (panel pixels changed) while the world regions outside the panel stayed identical
+  (mean abs diff ~0.1–0.6 vs 29.6 in panel); short transcript top-aligned with first line at panel
+  top. Game closed, no `words.json`, config intact.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief, review 4). Total tests
   after session: 371 Core + 28 Python. Deployed Release DLLs are the latest build.
 

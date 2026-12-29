@@ -316,11 +316,14 @@ namespace DiscoStudy.Plugin
         private bool _updateLogged;
         private bool _wasConversationActive;
 
+        private static StudyPanelBehaviour? _activeInstance;
+
         private void Awake()
         {
             try
             {
                 _mainThreadId = Thread.CurrentThread.ManagedThreadId;
+                _activeInstance = this;
                 Build();
 
                 if (Dependencies == null)
@@ -345,8 +348,45 @@ namespace DiscoStudy.Plugin
             }
         }
 
+        /// <summary>
+        /// True when this frame's mouse-wheel input is being consumed by our own UI (the Settings
+        /// dialog or the study panel transcript); the harmony guard on CameraController then skips
+        /// the game camera's Update/LateUpdate so scrolling our UI never zooms the game view.
+        /// </summary>
+        internal static bool ShouldBlockGameScroll()
+        {
+            var panel = _activeInstance;
+            return panel != null && panel.BlocksGameScroll();
+        }
+
+        private bool BlocksGameScroll()
+        {
+            if (Mathf.Abs(Input.mouseScrollDelta.y) <= 0.01f)
+            {
+                return false;
+            }
+
+            if (_settingsVisible)
+            {
+                return true; // modal settings dialog: wheel scrolls its viewport, never the camera
+            }
+
+            if (_store == null || !_store.State.IsOpen || _panelRect == null)
+            {
+                return false;
+            }
+
+            var mouse = new Vector2(Input.mousePosition.x, Input.mousePosition.y);
+            return RectTransformUtility.RectangleContainsScreenPoint(_panelRect, mouse, null);
+        }
+
         private void OnDestroy()
         {
+            if (ReferenceEquals(_activeInstance, this))
+            {
+                _activeInstance = null;
+            }
+
             _stateSubscription?.Dispose();
             _labelSubscription?.Dispose();
             _store?.Dispose();

@@ -319,12 +319,15 @@ game shows dialogue line
 - **In-game settings overlay** (`StudyPanelBehaviour.Settings.cs`, `SettingsController.cs`,
   `StudySettingsOptions`, `LlmRouter`): the sliders HUD icon opens a centered dialog inside
   GameView (840-wide panel, top margin 24, height = view height - 24 - `SettingsDockbarReserve`
-  (104 units = `HudStripTop + 22`), so it fits 4:3/21:9 and **never overlaps the bottom HUD
-  dockbar/buttons**; the dim overlay also leaves that dockbar strip clear; content sits in a
-  masked scroll viewport with the scrollbar in the panel's right margin, wheel/arrow keys
-  scroll when content exceeds the height). While the dialog is open the HUD buttons stay live:
-  sliders closes it, the book closes it and toggles the study panel. It shows a live AI status
-  line and:
+  (112 units = `HudStripTop + 22`), so it fits 4:3/21:9 and **never overlaps the bottom HUD
+  dockbar/buttons**; the full-view dim overlay covers the whole screen uniformly; content sits
+  in a masked scroll viewport with the scrollbar in the panel's right margin, wheel/arrow keys
+  scroll when content exceeds the height). While the dialog is open the HUD buttons stay live
+  under the dim: sliders closes it, the book closes it and toggles the study panel. The
+  `CameraScrollGuard` Harmony prefix on `FortressOccident.CameraController.Update/LateUpdate`
+  skips the game camera update on frames where the wheel is consumed by our Settings dialog or
+  the study panel, so scrolling our UI never zooms the game view (normal camera zoom elsewhere).
+  It shows a live AI status line and:
   explanation language (`TargetLanguage`), language being learned (`LearnLanguage`), learner
   level, AI provider (Auto / Apple Intelligence / OpenAI-compatible), model presets that follow
   the chosen endpoint (`StudySettingsOptions.ModelPresetsFor`: api.openai.com → gpt-4o-mini,
