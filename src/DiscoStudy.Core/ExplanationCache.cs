@@ -96,12 +96,9 @@ namespace DiscoStudy.Core
                 try
                 {
                     File.WriteAllText(temp, payload, Encoding.UTF8);
-                    if (File.Exists(path))
-                    {
-                        File.Delete(path);
-                    }
-
-                    File.Move(temp, path);
+                    // Atomic overwrite: an existing cache file is replaced in one step, so a
+                    // concurrent reader never sees a missing entry.
+                    ReplaceFile(temp, path);
                 }
                 finally
                 {
@@ -121,6 +118,31 @@ namespace DiscoStudy.Core
             catch (Exception e) when (e is IOException || e is UnauthorizedAccessException)
             {
                 // A cache write failure must never break a lookup.
+            }
+        }
+
+        /// <summary>
+        /// Moves <paramref name="temp"/> onto <paramref name="path"/> in one filesystem step.
+        /// File.Replace is an atomic rename when the destination exists; File.Move handles the
+        /// first write. Both are retried in the other mode for the race between them, so two
+        /// concurrent writers can never leave the cache entry missing.
+        /// </summary>
+        internal static void ReplaceFile(string temp, string path)
+        {
+            try
+            {
+                File.Replace(temp, path, null);
+            }
+            catch (FileNotFoundException)
+            {
+                try
+                {
+                    File.Move(temp, path);
+                }
+                catch (IOException)
+                {
+                    File.Replace(temp, path, null);
+                }
             }
         }
 

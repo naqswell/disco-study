@@ -25,6 +25,35 @@ namespace DiscoStudy.Plugin
 
         internal static ConfigEntry<bool> ProbeEnabled { get; private set; } = null!;
 
+        private IDisposable? _explainerDisposable;
+        private IDisposable? _translatorDisposable;
+
+        public override bool Unload()
+        {
+            StudyPanelBehaviour.ReleaseSharedAssets();
+            try
+            {
+                _explainerDisposable?.Dispose();
+            }
+            catch (Exception)
+            {
+                // process is exiting; nothing useful to do
+            }
+
+            try
+            {
+                _translatorDisposable?.Dispose();
+            }
+            catch (Exception)
+            {
+                // process is exiting; nothing useful to do
+            }
+
+            _explainerDisposable = null;
+            _translatorDisposable = null;
+            return true;
+        }
+
         public override void Load()
         {
             Logger = Log;
@@ -210,6 +239,9 @@ namespace DiscoStudy.Plugin
             IExplainer explainer = settings.ResolvedProvider == ResolvedLlmProvider.AppleIntelligence && appleRunner != null
                 ? new AppleIntelligenceClient(settings, appleRunner)
                 : new OpenAiCompatibleClient(settings);
+            var translator = new FreeWebTranslator();
+            _explainerDisposable = explainer as IDisposable;
+            _translatorDisposable = translator;
             StudyPanelBehaviour.Dependencies = new StudyDependencies(
                 settings,
                 dictionary,
@@ -217,7 +249,7 @@ namespace DiscoStudy.Plugin
                 explainer,
                 "BepInEx/config/" + Guid + ".cfg",
                 sentenceCache,
-                new FreeWebTranslator(),
+                translator,
                 wordStore,
                 closeAfterSave.Value);
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)

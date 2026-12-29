@@ -491,6 +491,12 @@ namespace DiscoStudy.Core
         private readonly StudyDependencies _dependencies;
         private readonly Store<StudyState, StudyIntent, StudyAction, StudyMsg, StudyLabel> _store;
 
+        // One cancellable request at a time (word call, sentence call or keyless translation). A new
+        // card, a retry, a close, a dismissal or Dispose cancels the request in flight so an
+        // abandoned lookup stops its HTTP request / helper process and never caches its answer.
+        private readonly object _requestGate = new object();
+        private CancellationTokenSource? _requestCts;
+
         /// <param name="dependencies">Dictionary, settings, cache and explainer.</param>
         /// <param name="post">
         /// Schedules state and label callbacks. Null runs them immediately (tests); the plugin
@@ -520,7 +526,62 @@ namespace DiscoStudy.Core
 
         public IDisposable ObserveLabels(Action<StudyLabel> onLabel) => _store.ObserveLabels(onLabel);
 
-        public void Dispose() => _store.Dispose();
+        public void Dispose()
+        {
+            CancelActiveRequest();
+            _store.Dispose();
+        }
+
+        /// <summary>Starts a new cancellable request, cancelling any earlier one first.</summary>
+        private CancellationToken BeginRequest()
+        {
+            lock (_requestGate)
+            {
+                CancelActiveRequestLocked();
+                _requestCts = new CancellationTokenSource();
+                return _requestCts.Token;
+            }
+        }
+
+        /// <summary>Cancels the request in flight, if any (superseded card / close / dismiss / dispose).</summary>
+        private void CancelActiveRequest()
+        {
+            lock (_requestGate)
+            {
+                CancelActiveRequestLocked();
+            }
+        }
+
+        private void CancelActiveRequestLocked()
+        {
+            var cts = _requestCts;
+            _requestCts = null;
+            if (cts == null)
+            {
+                return;
+            }
+
+            try
+            {
+                cts.Cancel();
+            }
+            catch (ObjectDisposedException)
+            {
+                // already finished
+            }
+        }
+
+        /// <summary>Releases the request slot when this (still current) request has finished.</summary>
+        private void FinishRequest(CancellationToken token)
+        {
+            lock (_requestGate)
+            {
+                if (_requestCts != null && _requestCts.Token == token)
+                {
+                    _requestCts = null;
+                }
+            }
+        }
 
         private void ExecuteIntent(StudyIntent intent, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
@@ -531,6 +592,7 @@ namespace DiscoStudy.Core
                     break;
 
                 case StudyIntent.Close _:
+                    CancelActiveRequest();
                     context.Send(StudyMsg.PanelClosed.Instance);
                     context.Publish(new StudyLabel("Panel closed"));
                     break;
@@ -555,6 +617,7 @@ namespace DiscoStudy.Core
                         break;
                     }
 
+                    CancelActiveRequest();
                     context.Send(StudyMsg.CardDismissed.Instance);
                     context.Publish(new StudyLabel("Card dismissed"));
                     break;
@@ -687,8 +750,9 @@ namespace DiscoStudy.Core
             }
         }
 
-        private static void ExecuteOpen(StudyIntent.Open intent, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        private void ExecuteOpen(StudyIntent.Open intent, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
+            CancelActiveRequest();
             var source = intent.Options ?? Array.Empty<DialogueLine>();
             var options = new DialogueLine[source.Count];
             for (var i = 0; i < options.Length; i++)
@@ -759,6 +823,7 @@ namespace DiscoStudy.Core
                 return;
             }
 
+            CancelActiveRequest(); // the previous lookup is superseded
             var lookupId = context.State.LookupId + 1;
             context.Publish(new StudyLabel($"Word clicked: \"{word}\" in {line.Key} ({line.Speaker}: \"{StudyFormat.Clip(line.Text, 60)}\")"));
 
@@ -904,9 +969,10 @@ namespace DiscoStudy.Core
                 }
 
                 var key = WordExplanationKey(settings, card.Line, card.Word);
+                var token = BeginRequest();
                 SendRevealed(context, lookupId, card.WithReveal(2).WithLlm(LlmCard.Loading()));
                 context.Publish(new StudyLabel($"Rung 2: asking the LLM for \"{card.Word}\" in {card.Line.Key}"));
-                _ = RequestExplanationAsync(explainer, cache, key, card.Line, card.Word, card.IsReplyOption, lookupId, context);
+                _ = RequestExplanationAsync(explainer, cache, key, card.Line, card.Word, card.IsReplyOption, lookupId, token, context);
                 return;
             }
 
@@ -927,9 +993,10 @@ namespace DiscoStudy.Core
                     }
 
                     var retryKey = WordExplanationKey(settings, card.Line, card.Word);
+                    var retryToken = BeginRequest();
                     SendRevealed(context, lookupId, card.WithLlm(LlmCard.Loading()));
                     context.Publish(new StudyLabel($"Rung 2: retrying the LLM for \"{card.Word}\" in {card.Line.Key}"));
-                    _ = RequestExplanationAsync(retryExplainer, _dependencies.Cache, retryKey, card.Line, card.Word, card.IsReplyOption, lookupId, context);
+                    _ = RequestExplanationAsync(retryExplainer, _dependencies.Cache, retryKey, card.Line, card.Word, card.IsReplyOption, lookupId, retryToken, context);
                     return;
                 }
 
@@ -974,6 +1041,7 @@ namespace DiscoStudy.Core
 
                 var lookupId = state.LookupId;
                 var key = SentenceKey(settings, card.Line, card.SentenceIndex, card.Sentence);
+                var retryToken = BeginRequest();
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Loading, null, string.Empty));
                 context.Publish(new StudyLabel($"Sentence card: retrying the LLM for \"{StudyFormat.Clip(card.Sentence, 70)}\""));
                 _ = RequestSentenceAsync(
@@ -985,6 +1053,7 @@ namespace DiscoStudy.Core
                     card.SentenceContext,
                     card.IsReplyOption,
                     lookupId,
+                    retryToken,
                     context);
                 return;
             }
@@ -1121,7 +1190,7 @@ namespace DiscoStudy.Core
             }
         }
 
-        private void ExecuteSentenceRequested(StudyIntent.SentenceRequested intent, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        private void ExecuteSentenceRequested(StudyIntent.SentenceRequested intent, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context, string? focusWord = null)
         {
             var line = intent.Line;
             var sentences = SentenceSplitter.Split(line.Text);
@@ -1150,9 +1219,10 @@ namespace DiscoStudy.Core
                 return;
             }
 
-            // First press opens the first eligible sentence; pressing again on the same line cycles
-            // the eligible sentences. Re-requesting the only eligible sentence of the open card is
-            // a no-op, so its reveal progress is not thrown away.
+            // First press opens the first eligible sentence (or, when coming from a word card,
+            // the sentence that contains that word); pressing again on the same line cycles the
+            // eligible sentences. Re-requesting the only eligible sentence of the open card is a
+            // no-op, so its reveal progress is not thrown away.
             var index = 0;
             var current = context.State.Card;
             if (current != null &&
@@ -1165,6 +1235,14 @@ namespace DiscoStudy.Core
                 }
 
                 index = (current.SentenceIndex + 1) % eligible.Count;
+            }
+            else if (!string.IsNullOrEmpty(focusWord))
+            {
+                var match = FindEligibleSentenceWithWord(eligible, focusWord!);
+                if (match >= 0)
+                {
+                    index = match;
+                }
             }
 
             var sentence = eligible[index].Value;
@@ -1209,6 +1287,8 @@ namespace DiscoStudy.Core
                     ? context.State.CardAnchorSeq
                     : null);
             var alreadySaved = _dependencies.SavedWords != null && _dependencies.SavedWords.ContainsSentence(line.Key, sentence);
+            CancelActiveRequest(); // a new card supersedes the previous lookup in flight
+            var token = startRequest ? BeginRequest() : default;
             context.Send(new StudyMsg.CardShown(
                 lookupId,
                 StudyCard.CreateSentence(line, sentence, index, eligible.Count, status, cachedInfo, string.Empty, revealDepth: 2, replyOption: intent.ReplyOption, context: previousSentence, saved: alreadySaved),
@@ -1226,6 +1306,7 @@ namespace DiscoStudy.Core
                     previousSentence,
                     intent.ReplyOption,
                     lookupId,
+                    token,
                     context);
             }
         }
@@ -1249,9 +1330,10 @@ namespace DiscoStudy.Core
 
             var language = _dependencies.Settings.TargetLanguage;
             var sourceLanguage = _dependencies.Settings.LearnLanguage;
+            var token = BeginRequest();
             context.Publish(new StudyLabel($"Translating {card.Scope.ToString().ToLowerInvariant()} text into {language}…"));
             context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Loading, string.Empty, string.Empty));
-            _ = TranslateAsync(translator, text, sourceLanguage, language, lookupId, context);
+            _ = TranslateAsync(translator, text, sourceLanguage, language, lookupId, token, context);
         }
 
         private static string TrimQuotes(string text)
@@ -1271,19 +1353,29 @@ namespace DiscoStudy.Core
             string sourceLanguage,
             string targetLanguage,
             int lookupId,
+            CancellationToken cancellationToken,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             string translated;
             try
             {
-                translated = await translator.TranslateAsync(text, sourceLanguage, targetLanguage).ConfigureAwait(false);
+                translated = await translator.TranslateAsync(text, sourceLanguage, targetLanguage, cancellationToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                FinishRequest(cancellationToken);
+                context.Publish(new StudyLabel("Translation cancelled (card closed or replaced)"));
+                return;
             }
             catch (Exception e)
             {
+                FinishRequest(cancellationToken);
                 context.Publish(new StudyLabel("Translation failed: " + e.Message));
                 context.Send(new StudyMsg.TranslationUpdated(lookupId, LlmStatus.Error, string.Empty, e.Message));
                 return;
             }
+
+            FinishRequest(cancellationToken);
 
             // Guard + side effects + Send are one atomic step under the store lock: a close/new
             // tap can never slip between "still current" and the label / saved-row update.
@@ -1315,8 +1407,13 @@ namespace DiscoStudy.Core
 
             if (card.Scope == StudyCardScope.Word)
             {
-                // The sentence card is the explanation surface (gist, grammar, notice…).
-                ExecuteSentenceRequested(new StudyIntent.SentenceRequested(card.Line, context.State.CardAnchorSeq, card.IsReplyOption), context);
+                // The sentence card is the explanation surface (gist, grammar, notice…). In a
+                // multi-sentence line open the sentence that contains the looked-up word/phrase,
+                // not always the first sentence.
+                ExecuteSentenceRequested(
+                    new StudyIntent.SentenceRequested(card.Line, context.State.CardAnchorSeq, card.IsReplyOption),
+                    context,
+                    card.Word);
                 return;
             }
 
@@ -1338,23 +1435,33 @@ namespace DiscoStudy.Core
             string contextText,
             bool replyOption,
             int lookupId,
+            CancellationToken cancellationToken,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             SentenceExplanation answer;
             try
             {
-                answer = await explainer.ExplainSentenceAsync(line.Speaker, sentence, contextText, replyOption).ConfigureAwait(false);
+                answer = await explainer.ExplainSentenceAsync(line.Speaker, sentence, contextText, replyOption, cancellationToken).ConfigureAwait(false);
                 if (cache != null)
                 {
                     cache.Set(key, answer);
                 }
             }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                FinishRequest(cancellationToken);
+                context.Publish(new StudyLabel($"Sentence request cancelled: \"{StudyFormat.Clip(sentence, 60)}\""));
+                return;
+            }
             catch (Exception e)
             {
+                FinishRequest(cancellationToken);
                 context.Publish(new StudyLabel("Sentence card failed: " + e.Message));
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Error, null, e.Message));
                 return;
             }
+
+            FinishRequest(cancellationToken);
 
             context.Synchronized(state =>
             {
@@ -1383,21 +1490,32 @@ namespace DiscoStudy.Core
             string word,
             bool replyOption,
             int lookupId,
+            CancellationToken cancellationToken,
             IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             LlmExplanation answer;
             try
             {
-                answer = await explainer.ExplainAsync(line.Speaker, line.Text, word, replyOption).ConfigureAwait(false);
+                answer = await explainer.ExplainAsync(line.Speaker, line.Text, word, replyOption, cancellationToken).ConfigureAwait(false);
 
                 // Cache even if the panel moved on, so the next tap on this word is instant.
+                // (A cancelled request never gets here, so an abandoned call is not cached.)
                 cache?.Set(key, answer);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                FinishRequest(cancellationToken);
+                context.Publish(new StudyLabel($"LLM request cancelled: \"{word}\" in {line.Key}"));
+                return;
             }
             catch (Exception e)
             {
+                FinishRequest(cancellationToken);
                 context.Send(new StudyMsg.LlmUpdated(lookupId, LlmCard.Error(e.Message)));
                 return;
             }
+
+            FinishRequest(cancellationToken);
 
             var updatedLlm = LlmCard.Success(answer);
             context.Synchronized(state =>
@@ -1442,6 +1560,44 @@ namespace DiscoStudy.Core
                 StudyPrompts.NormalizeLevel(settings.LearnerLevel),
                 StudyPrompts.Version,
                 settings.LearnLanguage);
+        }
+
+        /// <summary>
+        /// Index (into the eligible-sentence list) of the first sentence that contains
+        /// <paramref name="word"/> as a whole-word sequence (case-insensitive, a phrase matches
+        /// its words in order), or -1 when no eligible sentence contains it.
+        /// </summary>
+        private static int FindEligibleSentenceWithWord(IReadOnlyList<KeyValuePair<int, string>> eligible, string word)
+        {
+            var phrase = new List<string>(DialogueTokenizer.Words(word));
+            if (phrase.Count == 0)
+            {
+                return -1;
+            }
+
+            for (var i = 0; i < eligible.Count; i++)
+            {
+                var words = new List<string>(DialogueTokenizer.Words(eligible[i].Value));
+                for (var start = 0; start + phrase.Count <= words.Count; start++)
+                {
+                    var matches = true;
+                    for (var j = 0; j < phrase.Count; j++)
+                    {
+                        if (!string.Equals(words[start + j], phrase[j], StringComparison.OrdinalIgnoreCase))
+                        {
+                            matches = false;
+                            break;
+                        }
+                    }
+
+                    if (matches)
+                    {
+                        return i;
+                    }
+                }
+            }
+
+            return -1;
         }
 
         private static bool IsPhrase(string word)

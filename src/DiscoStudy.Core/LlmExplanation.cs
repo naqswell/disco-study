@@ -28,7 +28,11 @@ namespace DiscoStudy.Core
 
         public bool IsEmpty => MeaningHere.Length == 0 && Rephrase.Length == 0 && Translation.Length == 0 && !IsName;
 
-        /// <summary>Parses the model's content; tolerates code fences and text around the JSON object.</summary>
+        /// <summary>
+        /// Parses the model's content; tolerates code fences and text around the JSON object.
+        /// Content that is valid JSON but not an object (an array, string, number or null) is
+        /// rejected (empty) instead of being echoed as translation text.
+        /// </summary>
         public static LlmExplanation FromModelContent(string? content)
         {
             if (string.IsNullOrWhiteSpace(content))
@@ -36,26 +40,57 @@ namespace DiscoStudy.Core
                 return new LlmExplanation(string.Empty, string.Empty, string.Empty);
             }
 
-            var start = content!.IndexOf('{');
-            var end = content.LastIndexOf('}');
-            if (start < 0 || end <= start)
+            var trimmed = content!.Trim();
+
+            // Whole content as JSON: only an object carries the card fields.
+            if (TryParse(trimmed, out var whole))
             {
-                return new LlmExplanation(string.Empty, string.Empty, content.Trim());
+                using (whole)
+                {
+                    return whole!.RootElement.ValueKind == JsonValueKind.Object
+                        ? ReadRoot(whole.RootElement)
+                        : new LlmExplanation(string.Empty, string.Empty, string.Empty);
+                }
             }
 
+            // Prose or a code fence around a JSON object: extract the outermost {...}.
+            var start = trimmed.IndexOf('{');
+            var end = trimmed.LastIndexOf('}');
+            if (start >= 0 && end > start && TryParse(trimmed.Substring(start, end - start + 1), out var inner))
+            {
+                using (inner)
+                {
+                    if (inner!.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        return ReadRoot(inner.RootElement);
+                    }
+                }
+            }
+
+            // Plain non-JSON text: keep it as the translation, as before.
+            return new LlmExplanation(string.Empty, string.Empty, trimmed);
+        }
+
+        private static LlmExplanation ReadRoot(JsonElement root)
+        {
+            return new LlmExplanation(
+                ReadString(root, "word_meaning", "meaning_here", "meaningHere", "meaning"),
+                ReadString(root, "rephrase", "rephrase_en", "simple_english"),
+                ReadString(root, "translation", "translation_here", "translation_target"),
+                ReadBool(root, "is_name", "isName", "proper_name"));
+        }
+
+        internal static bool TryParse(string text, out JsonDocument? document)
+        {
             try
             {
-                using var document = JsonDocument.Parse(content.Substring(start, end - start + 1));
-                var root = document.RootElement;
-                return new LlmExplanation(
-                    ReadString(root, "word_meaning", "meaning_here", "meaningHere", "meaning"),
-                    ReadString(root, "rephrase", "rephrase_en", "simple_english"),
-                    ReadString(root, "translation", "translation_here", "translation_target"),
-                    ReadBool(root, "is_name", "isName", "proper_name"));
+                document = JsonDocument.Parse(text);
+                return true;
             }
             catch (JsonException)
             {
-                return new LlmExplanation(string.Empty, string.Empty, content.Trim());
+                document = null;
+                return false;
             }
         }
 

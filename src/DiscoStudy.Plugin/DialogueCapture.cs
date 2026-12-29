@@ -134,7 +134,10 @@ namespace DiscoStudy.Plugin
                     return;
                 }
 
-                var list = new List<CapturedOption>(pc.Length);
+                // Replies that share a destination entry (common in the Dialogue System) would
+                // otherwise share DialogueLine.Key; ReplyOptionIdentity keeps the first one's
+                // destination id and gives later duplicates a unique synthetic id.
+                var raw = new List<CapturedReplyOption>(pc.Length);
                 for (var i = 0; i < pc.Length; i++)
                 {
                     var response = pc[i];
@@ -153,7 +156,14 @@ namespace DiscoStudy.Plugin
                     var destination = response.destinationEntry;
                     var conversationId = destination != null ? destination.conversationID : -1;
                     var entryId = destination != null ? destination.id : -1;
-                    list.Add(new CapturedOption(text!.Trim(), conversationId, entryId));
+                    raw.Add(new CapturedReplyOption(text, conversationId, entryId));
+                }
+
+                var lines = ReplyOptionIdentity.AssignLines(raw, "You");
+                var list = new List<CapturedOption>(lines.Count);
+                for (var i = 0; i < lines.Count; i++)
+                {
+                    list.Add(new CapturedOption(lines[i].Text, lines[i].ConversationId, lines[i].EntryId));
                 }
 
                 SetOptions(list.ToArray());
@@ -173,7 +183,9 @@ namespace DiscoStudy.Plugin
                     var same = true;
                     for (var i = 0; i < next.Length; i++)
                     {
-                        if (_options[i].Text != next[i].Text || _options[i].EntryId != next[i].EntryId)
+                        if (_options[i].Text != next[i].Text ||
+                            _options[i].ConversationId != next[i].ConversationId ||
+                            _options[i].EntryId != next[i].EntryId)
                         {
                             same = false;
                             break;

@@ -263,7 +263,19 @@ namespace DiscoStudy.Plugin
         private int _pollCounter;
         private IReadOnlyList<DialogueLine>? _renderedOptions;
         private IReadOnlyList<TranscriptEntry>? _renderedTranscript;
+        private bool _renderedFollow;
         private bool _transcriptDirty = true;
+        // Layout signature + visible window of the currently built transcript entry views, so
+        // wheel scrolling that leaves the window unchanged just moves the content instead of
+        // destroying and recreating every visible token.
+        private IReadOnlyList<TranscriptEntry>? _builtTranscript;
+        private int _builtFirst = -1;
+        private int _builtLast = -1;
+        private bool _builtCardOn;
+        private int _builtAnchor = -2;
+        private float _builtCardHeight = -1f;
+        private float _builtViewportHeight = -1f;
+        private float _builtTotal = -1f;
         private float _scrollPos;
         private float _maxScroll;
         private int _errorCount;
@@ -304,6 +316,82 @@ namespace DiscoStudy.Plugin
             _stateSubscription?.Dispose();
             _labelSubscription?.Dispose();
             _store?.Dispose();
+            _stateSubscription = null;
+            _labelSubscription = null;
+            _store = null;
+            _root = null;
+            _viewRect = null;
+            _hudButtonRect = null;
+            _hudButtonGo = null;
+            _hudIcon = null;
+            _hudUnderline = null;
+            _hudTooltipGo = null;
+            _viewportRect = null;
+            _contentRect = null;
+            _panelRect = null;
+            _cardRoot = null;
+            _cardContent = null;
+            _cardCloseRect = null;
+            _cardCloseBg = null;
+            _repliesArea = null;
+            _noticeText = null;
+            _measureText = null;
+            _placeholderText = null;
+            _repliesPlaceholderText = null;
+            _edgeLabel = null;
+            _pillGo = null;
+            _pillRect = null;
+            _pillText = null;
+            _scrollTrackRect = null;
+            _scrollThumbRect = null;
+            _scrollTrackGo = null;
+            DestroySprite(ref _roundedSprite);
+            if (_canvas != null)
+            {
+                try
+                {
+                    UnityEngine.Object.Destroy(_canvas);
+                }
+                catch (Exception)
+                {
+                    // already gone with the scene
+                }
+
+                _canvas = null;
+            }
+        }
+
+        /// <summary>Destroys the shared procedural sprites/textures (plugin unload / app quit).</summary>
+        internal static void ReleaseSharedAssets()
+        {
+            DestroySprite(ref _panelSprite);
+            DestroySprite(ref _hudStripSprite);
+            DestroySprite(ref _hudIconSprite);
+        }
+
+        private static void DestroySprite(ref Sprite? sprite)
+        {
+            if (sprite == null)
+            {
+                sprite = null;
+                return;
+            }
+
+            try
+            {
+                var texture = sprite.texture;
+                UnityEngine.Object.Destroy(sprite);
+                if (texture != null)
+                {
+                    UnityEngine.Object.Destroy(texture);
+                }
+            }
+            catch (Exception)
+            {
+                // already destroyed with the scene
+            }
+
+            sprite = null;
         }
 
         private void Update()
@@ -626,6 +714,10 @@ namespace DiscoStudy.Plugin
             }
 
             _tokenWidths.Clear();
+            _builtTranscript = null;
+            _builtFirst = -1;
+            _builtLast = -1;
+            _renderedFollow = false;
             _vpX = -1;
             _vpY = -1;
             _vpW = -1;
@@ -1560,13 +1652,15 @@ namespace DiscoStudy.Plugin
                 _pillWidth = _pillText.preferredWidth + 26f;
             }
 
-            if (state.Follow)
+            var followChanged = state.Follow != _renderedFollow;
+            _renderedFollow = state.Follow;
+            if (_transcriptDirty || (state.Follow && followChanged))
             {
-                _scrollPos = float.MaxValue; // sentinel: RebuildTranscript clamps it to the bottom
-            }
+                if (state.Follow)
+                {
+                    _scrollPos = float.MaxValue; // sentinel: RebuildTranscript clamps it to the bottom
+                }
 
-            if (_transcriptDirty || state.Follow)
-            {
                 RebuildTranscript(state);
             }
 
@@ -3061,17 +3155,14 @@ namespace DiscoStudy.Plugin
             _tChips.Clear();
             _transcriptSentenceButtons.Clear();
             _transcriptSentenceHover = -1;
+            _builtTranscript = null;
+            _builtFirst = -1;
+            _builtLast = -1;
         }
 
         private void RebuildTranscript(StudyState state)
         {
             _transcriptDirty = false;
-            ClearTranscriptObjects();
-            _tHovered = -1;
-            _dragList = -1;
-            _dragAnchor = -1;
-            _dragCurrent = -1;
-            _dragMoved = false;
 
             var entries = state.Transcript;
             var count = entries.Count;
@@ -3163,6 +3254,12 @@ namespace DiscoStudy.Plugin
 
             if (total <= 0.01f)
             {
+                ClearTranscriptObjects();
+                _tHovered = -1;
+                _dragList = -1;
+                _dragAnchor = -1;
+                _dragCurrent = -1;
+                _dragMoved = false;
                 _maxScroll = 0f;
                 _scrollPos = 0f;
                 _contentRect!.sizeDelta = new Vector2(ContentWidth, 1f);
@@ -3202,15 +3299,15 @@ namespace DiscoStudy.Plugin
                 _scrollPos = _maxScroll; // includes the float.MaxValue "follow" sentinel
             }
 
-            _contentRect!.sizeDelta = new Vector2(ContentWidth, Math.Max(total, 1f));
-
             // Short transcript: sit at the bottom of the viewport, right above the replies.
             var bottomAligned = total < viewportHeight;
             var contentOffset = bottomAligned ? -(viewportHeight - total) : _scrollPos;
-            _contentRect.anchoredPosition = new Vector2(0f, contentOffset);
 
+            // Visible entry window (with a small buffer) for this scroll position.
             var viewTop = _scrollPos;
             var viewBottom = _scrollPos + viewportHeight;
+            var first = count;
+            var last = -1;
             for (var i = 0; i < count; i++)
             {
                 if (tops[i] + heights[i] < viewTop - EntryBuffer)
@@ -3223,6 +3320,43 @@ namespace DiscoStudy.Plugin
                     break;
                 }
 
+                if (first == count)
+                {
+                    first = i;
+                }
+
+                last = i;
+            }
+
+            // A scroll step can move the content without changing the layout or the visible
+            // window: keep the built entry objects and just move them (no destroy/recreate per
+            // wheel notch).
+            var sameLayout = ReferenceEquals(_builtTranscript, entries) &&
+                             _builtCardOn == cardOn &&
+                             _builtAnchor == anchorIndex &&
+                             Mathf.Abs(_builtCardHeight - cardHeight) < 0.01f &&
+                             Mathf.Abs(_builtViewportHeight - viewportHeight) < 0.01f &&
+                             Mathf.Abs(_builtTotal - total) < 0.01f;
+            if (sameLayout && _builtFirst == first && _builtLast == last)
+            {
+                _contentRect!.anchoredPosition = new Vector2(0f, contentOffset);
+                UpdateScrollbar(viewportHeight, state.Transcript.Count > 0);
+                RefreshChipColors(state);
+                return;
+            }
+
+            ClearTranscriptObjects();
+            _tHovered = -1;
+            _dragList = -1;
+            _dragAnchor = -1;
+            _dragCurrent = -1;
+            _dragMoved = false;
+
+            _contentRect!.sizeDelta = new Vector2(ContentWidth, Math.Max(total, 1f));
+            _contentRect.anchoredPosition = new Vector2(0f, contentOffset);
+
+            for (var i = first; i <= last; i++)
+            {
                 BuildEntryView(entries, i, tops[i]);
                 if (cardOn && i == anchorIndex)
                 {
@@ -3237,6 +3371,15 @@ namespace DiscoStudy.Plugin
                     _tObjects.Add(barGo);
                 }
             }
+
+            _builtTranscript = entries;
+            _builtFirst = first;
+            _builtLast = last;
+            _builtCardOn = cardOn;
+            _builtAnchor = anchorIndex;
+            _builtCardHeight = cardHeight;
+            _builtViewportHeight = viewportHeight;
+            _builtTotal = total;
 
             UpdateScrollbar(viewportHeight, state.Transcript.Count > 0);
             RefreshChipColors(state);
@@ -3821,7 +3964,22 @@ namespace DiscoStudy.Plugin
         /// rising ragged top edge, lighter top/bottom rims, faint noise and scratches.
         /// 100 units wide x 82 units tall at 1.65 px per unit.
         /// </summary>
+        private static Sprite? _hudStripSprite;
+
         private static Sprite BuildHudStripSprite()
+        {
+            // Kept across UI rebuilds like the panel sprite; Unity's null check rebuilds it if it
+            // was destroyed with a scene.
+            if (_hudStripSprite != null)
+            {
+                return _hudStripSprite;
+            }
+
+            _hudStripSprite = BuildHudStripSpriteCore();
+            return _hudStripSprite;
+        }
+
+        private static Sprite BuildHudStripSpriteCore()
         {
             const int w = 165;
             const int h = 135;
@@ -3949,7 +4107,20 @@ namespace DiscoStudy.Plugin
         /// (thought cabinet squares, briefcase, journal, diamond). Drawn as a white alpha mask from
         /// signed distances to strokes, then tinted with Image.color. 144 px for a 44-unit icon.
         /// </summary>
+        private static Sprite? _hudIconSprite;
+
         private static Sprite BuildBookIconSprite()
+        {
+            if (_hudIconSprite != null)
+            {
+                return _hudIconSprite;
+            }
+
+            _hudIconSprite = BuildBookIconSpriteCore();
+            return _hudIconSprite;
+        }
+
+        private static Sprite BuildBookIconSpriteCore()
         {
             const int size = 144;
             const float scale = size / 100f; // design space is 0..100

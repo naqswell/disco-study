@@ -180,7 +180,9 @@ namespace DiscoStudy.Core
 
         private static bool IsSentenceStart(char c)
         {
-            return char.IsUpper(c) || c == '"' || c == '\'' || c == '\u201c' || c == '\u2018' || c == '(' || c == '[' || char.IsDigit(c);
+            // A digit does not start a sentence here: "in 3. 5" is a number / list continuation,
+            // not "in 3." + "5 ...".
+            return char.IsUpper(c) || c == '"' || c == '\'' || c == '\u201c' || c == '\u2018' || c == '(' || c == '[';
         }
 
         private static void AddSentence(List<string> sentences, string value)

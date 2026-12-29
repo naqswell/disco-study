@@ -114,12 +114,9 @@ namespace DiscoStudy.Core
                 try
                 {
                     File.WriteAllText(temp, payload, Encoding.UTF8);
-                    if (File.Exists(path))
-                    {
-                        File.Delete(path);
-                    }
-
-                    File.Move(temp, path);
+                    // Atomic overwrite: an existing cache file is replaced in one step, so a
+                    // concurrent reader never sees a missing entry.
+                    ExplanationCache.ReplaceFile(temp, path);
                 }
                 finally
                 {

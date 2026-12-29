@@ -75,29 +75,47 @@ namespace DiscoStudy.Core
                 return new SentenceExplanation(string.Empty, Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty);
             }
 
-            var start = content!.IndexOf('{');
-            var end = content.LastIndexOf('}');
-            if (start < 0 || end <= start)
+            var trimmed = content!.Trim();
+
+            // Whole content as JSON: only an object carries the card fields. Valid JSON of
+            // another kind (array, string, number, null) is rejected instead of being kept as gist.
+            if (LlmExplanation.TryParse(trimmed, out var whole))
             {
-                return new SentenceExplanation(content.Trim(), Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty);
+                using (whole)
+                {
+                    return whole!.RootElement.ValueKind == JsonValueKind.Object
+                        ? ReadRoot(whole.RootElement, sentence)
+                        : new SentenceExplanation(string.Empty, Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty);
+                }
             }
 
-            try
+            // Prose or a code fence around a JSON object: extract the outermost {...}.
+            var start = trimmed.IndexOf('{');
+            var end = trimmed.LastIndexOf('}');
+            if (start >= 0 && end > start && LlmExplanation.TryParse(trimmed.Substring(start, end - start + 1), out var inner))
             {
-                using var document = JsonDocument.Parse(content.Substring(start, end - start + 1));
-                var root = document.RootElement;
-                return new SentenceExplanation(
-                    ReadString(root, "gist", "gist_en", "summary", "meaning"),
-                    ReadChunks(root, sentence),
-                    ReadString(root, "tone", "register"),
-                    ReadString(root, "grammar", "grammar_point", "grammar_note"),
-                    ReadString(root, "notice", "what_to_notice", "takeaway"),
-                    ReadString(root, "translation", "translation_here", "translation_target"));
+                using (inner)
+                {
+                    if (inner!.RootElement.ValueKind == JsonValueKind.Object)
+                    {
+                        return ReadRoot(inner.RootElement, sentence);
+                    }
+                }
             }
-            catch (JsonException)
-            {
-                return new SentenceExplanation(content.Trim(), Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty);
-            }
+
+            // Plain non-JSON text: keep it as the gist, as before.
+            return new SentenceExplanation(trimmed, Array.Empty<SentenceChunk>(), string.Empty, string.Empty, string.Empty, string.Empty);
+        }
+
+        private static SentenceExplanation ReadRoot(JsonElement root, string? sentence)
+        {
+            return new SentenceExplanation(
+                ReadString(root, "gist", "gist_en", "summary", "meaning"),
+                ReadChunks(root, sentence),
+                ReadString(root, "tone", "register"),
+                ReadString(root, "grammar", "grammar_point", "grammar_note"),
+                ReadString(root, "notice", "what_to_notice", "takeaway"),
+                ReadString(root, "translation", "translation_here", "translation_target"));
         }
 
         private static IReadOnlyList<SentenceChunk> ReadChunks(JsonElement root, string? sentence)

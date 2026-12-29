@@ -67,7 +67,11 @@ Pure logic with no game references so it builds and is unit-tested in CI:
 - `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
 - `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient`, `AppleIntelligenceClient`
   (both implement `IExplainer`), `IAppleIntelligenceRunner` / `ProcessAppleIntelligenceRunner`,
-  `ExplanationCache` — prompt building, response parsing, Apple helper bridge, HTTP client, disk cache.
+  `ExplanationCache` / `SentenceCache` — prompt building, response parsing (JSON must be an object;
+  arrays/primitives are rejected rather than echoed as text), Apple helper bridge, HTTP client,
+  disk cache (unique temp file, atomic replace/move overwrite). `StudyStore` keeps one cancellable
+  request in flight: a new card/tap, dismissal, close or dispose cancels the pending LLM or
+  keyless translation call (the HTTP request/helper process stops and its answer is not cached).
 - Lookup, language packs (later steps).
 
 ### Plugin
@@ -242,8 +246,10 @@ game shows dialogue line
     `↓ n new lines` / `↓ Jump to latest` pill or `End` dispatches `FollowLatest`. Opening a card
     holds the view (`CardHeld`); clicking the same word again, Backspace or hiding closes it.
     Hiding (`H`, Backspace with no card, HUD button, clickable hint) keeps the transcript;
-    scene teardown resets it. Not yet implemented from the doc: object pooling (window is rebuilt
-    on change), draggable scrollbar, hover-hold, `LATEST` tag.
+    scene teardown resets it. The built entry views are kept across wheel steps that leave the
+    layout and the visible window unchanged (only the content offset moves); a layout/window change
+    still rebuilds the window. Not yet implemented from the doc: object pooling, draggable
+    scrollbar, hover-hold, `LATEST` tag.
 - HUD entry point: `StudyHudButton` mimics the game's own bottom-right HUD strip. A procedural
   strip piece (`BuildHudStripSprite`, 165x135: near-black translucent fill sampled from the game
   strip, slightly rising ragged top edge, lighter top/bottom rims, faint noise and scratches)
@@ -401,7 +407,8 @@ game shows dialogue line
   reducer success also sets `RevealDepth` to the final step so the reveal is counted.
   `ExplainGrammarTapped` (kept in Core for API compatibility/tests; the panel has no visible
   chip for it since the sentence card has its own controls) on a word/phrase card opens the
-  sentence card for its line and starts its LLM call immediately; on an offline sentence card
+  sentence card for the sentence of its line that contains the word/phrase (first eligible
+  sentence when none does) and starts its LLM call immediately; on an offline sentence card
   it shows a hint (`StudyMsg.HintShown`). The jump pill is a rounded chip shown only when there are
   unseen lines or the log overflows.
 - **Save + Anki export** (word/phrase and sentence cards): tapping a word or opening a card
@@ -462,7 +469,9 @@ game shows dialogue line
   `DialogueManager.currentConversationState.pcResponses` (polled every 10 frames, stored in
   `DialogueCapture.Options`). Each option is rendered as a tappable line whose line identity is
   the destination entry (e.g. `29:582`, speaker `You`), so the card context and the cache key are
-  per option. Spoken player lines and skill-voice lines also arrive through the same
+  per option. Replies that share a destination entry (or have none) would collide on that key:
+  `ReplyOptionIdentity.AssignLines` keeps the first option's destination id and gives later
+  duplicates a unique negative synthetic id in the same conversation. Spoken player lines and skill-voice lines also arrive through the same
   subtitle/entry hooks as NPC lines.
 - Clicking a word chip (main line or reply option) dispatches `StudyIntent.WordTapped`; the
   store computes WordNet senses (lemma via `WordForms` candidates + exception lists), then
