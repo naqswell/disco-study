@@ -43,6 +43,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
+  `c0b1285` AnkiConnect later-reveal updates + persisted note ids, `f2f642e` review fixes,
   `7242517` double-click Anki export launchers, `29660a1` optional AnkiConnect push on save
   (`[Anki] ConnectUrl`, off by default), `7c764e5` `Study.TranslateOnlyReplies`, `c445f22`
   remaining code-review fixes (per-lookup cancellation, atomic cache replace, option keys, JSON
