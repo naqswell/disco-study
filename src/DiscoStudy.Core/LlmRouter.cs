@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -31,6 +32,16 @@ namespace DiscoStudy.Core
         public Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default)
         {
             return Active().ExplainSentenceAsync(speaker, sentence, context, replyOption, cancellationToken);
+        }
+
+        public Task<ParagraphExplanation> ExplainParagraphAsync(IReadOnlyList<ParagraphSentence> sentences, CancellationToken cancellationToken = default)
+        {
+            return Active().ExplainParagraphAsync(sentences, cancellationToken);
+        }
+
+        public Task<RepliesGroupExplanation> ExplainRepliesGroupAsync(IReadOnlyList<string> options, CancellationToken cancellationToken = default)
+        {
+            return Active().ExplainRepliesGroupAsync(options, cancellationToken);
         }
 
         private IExplainer Active()

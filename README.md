@@ -120,6 +120,13 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   `Translate to <language>` button only on your own reply option cards (word cards
   keep their full ladder).
 
+  **More lookup scopes:** click the em dash after a speaker name (`KIM KITSURAGI — `) to open
+  the **Paragraph** card for that dialogue beat (gist, situation, useful chunks, closer-look
+  sentences, what to notice, on-demand translation). Click the dash after a reply number
+  (`1. - `) to open the **Replies** card explaining all reply options at once (plain meaning,
+  tone, how they differ — no recommendation, no translation). Sentence cards still open from the
+  speaker name and reply number; paragraph and replies cards are lookup-only and are not saved.
+
   **In-game settings:** click the sliders icon on the HUD strip (left of the study
   book icon) to open Settings. You can pick the explanation language, the language
   being learned, learner level, AI provider (Auto / Apple Intelligence /

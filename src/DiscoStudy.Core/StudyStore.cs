@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using DiscoStudy.Core.Mvi;
@@ -18,6 +19,14 @@ namespace DiscoStudy.Core
         /// marks one of the player's reply options, not yet chosen.
         /// </summary>
         Task<SentenceExplanation> ExplainSentenceAsync(string speaker, string sentence, string context = "", bool replyOption = false, CancellationToken cancellationToken = default);
+
+        /// <summary>Teacher-like breakdown of a paragraph (dialogue beat) from its numbered sentences.</summary>
+        Task<ParagraphExplanation> ExplainParagraphAsync(IReadOnlyList<ParagraphSentence> sentences, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException("This explainer does not support paragraph explanations.");
+
+        /// <summary>Plain meaning + tone of each reply option, how they differ, what to notice (no recommendation).</summary>
+        Task<RepliesGroupExplanation> ExplainRepliesGroupAsync(IReadOnlyList<string> options, CancellationToken cancellationToken = default)
+            => throw new NotSupportedException("This explainer does not support replies-group explanations.");
     }
 
     /// <summary>Game-free dependencies of the study store, wired once by the plugin.</summary>
@@ -34,7 +43,9 @@ namespace DiscoStudy.Core
             WordStore? savedWords = null,
             bool closeAfterSave = true,
             bool translateOnlyReplies = false,
-            AnkiConnectClient? ankiConnect = null)
+            AnkiConnectClient? ankiConnect = null,
+            ParagraphCache? paragraphCache = null,
+            RepliesGroupCache? repliesGroupCache = null)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
@@ -47,6 +58,8 @@ namespace DiscoStudy.Core
             CloseAfterSave = closeAfterSave;
             TranslateOnlyReplies = translateOnlyReplies;
             AnkiConnect = ankiConnect;
+            ParagraphCache = paragraphCache;
+            RepliesGroupCache = repliesGroupCache;
         }
 
         public LlmSettings Settings { get; }
@@ -81,6 +94,12 @@ namespace DiscoStudy.Core
         /// Mutable so the settings UI can switch the URL live.
         /// </summary>
         public AnkiConnectClient? AnkiConnect { get; set; }
+
+        /// <summary>Disk cache for paragraph-card explanations (null = caching off).</summary>
+        public ParagraphCache? ParagraphCache { get; set; }
+
+        /// <summary>Disk cache for replies-group explanations (null = caching off).</summary>
+        public RepliesGroupCache? RepliesGroupCache { get; set; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
@@ -246,11 +265,12 @@ namespace DiscoStudy.Core
         /// </summary>
         public sealed class SentenceRequested : StudyIntent
         {
-            public SentenceRequested(DialogueLine line, int? anchorSeq = null, bool replyOption = false)
+            public SentenceRequested(DialogueLine line, int? anchorSeq = null, bool replyOption = false, int? sentenceIndex = null)
             {
                 Line = line ?? throw new ArgumentNullException(nameof(line));
                 AnchorSeq = anchorSeq;
                 ReplyOption = replyOption;
+                SentenceIndex = sentenceIndex;
             }
 
             public DialogueLine Line { get; }
@@ -259,6 +279,33 @@ namespace DiscoStudy.Core
 
             /// <summary>True when the line is one of the player's reply options (not yet chosen).</summary>
             public bool ReplyOption { get; }
+
+            /// <summary>Optional 0-based sentence index inside the line (drill-down from a paragraph's closer look).</summary>
+            public int? SentenceIndex { get; }
+        }
+
+        /// <summary>
+        /// The paragraph trigger (speaker dash) was clicked: open a paragraph card for the dialogue
+        /// beat ending at the entry with this transcript Seq (null = newest entry).
+        /// </summary>
+        public sealed class ParagraphRequested : StudyIntent
+        {
+            public ParagraphRequested(int? anchorSeq = null)
+            {
+                AnchorSeq = anchorSeq;
+            }
+
+            public int? AnchorSeq { get; }
+        }
+
+        /// <summary>The replies-group trigger (reply dash) was clicked: explain all reply options at once.</summary>
+        public sealed class RepliesGroupRequested : StudyIntent
+        {
+            public static readonly RepliesGroupRequested Instance = new RepliesGroupRequested();
+
+            private RepliesGroupRequested()
+            {
+            }
         }
 
         /// <summary>
@@ -430,6 +477,44 @@ namespace DiscoStudy.Core
             public LlmStatus Status { get; }
 
             public SentenceExplanation? Info { get; }
+
+            public string Error { get; }
+        }
+
+        public sealed class ParagraphUpdated : StudyMsg
+        {
+            public ParagraphUpdated(int lookupId, LlmStatus status, ParagraphExplanation? info, string error = "")
+            {
+                LookupId = lookupId;
+                Status = status;
+                Info = info;
+                Error = error ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public LlmStatus Status { get; }
+
+            public ParagraphExplanation? Info { get; }
+
+            public string Error { get; }
+        }
+
+        public sealed class RepliesUpdated : StudyMsg
+        {
+            public RepliesUpdated(int lookupId, LlmStatus status, RepliesGroupExplanation? info, string error = "")
+            {
+                LookupId = lookupId;
+                Status = status;
+                Info = info;
+                Error = error ?? string.Empty;
+            }
+
+            public int LookupId { get; }
+
+            public LlmStatus Status { get; }
+
+            public RepliesGroupExplanation? Info { get; }
 
             public string Error { get; }
         }
@@ -838,6 +923,14 @@ namespace DiscoStudy.Core
                     ExecuteSentenceRequested(sentence, context);
                     break;
 
+                case StudyIntent.ParagraphRequested paragraph:
+                    ExecuteParagraphRequested(paragraph, context);
+                    break;
+
+                case StudyIntent.RepliesGroupRequested _:
+                    ExecuteRepliesGroupRequested(context);
+                    break;
+
                 case StudyIntent.TranslateTapped _:
                     ExecuteTranslate(context);
                     break;
@@ -1114,13 +1207,20 @@ namespace DiscoStudy.Core
                 return;
             }
 
-            if (card.Scope == StudyCardScope.Word)
+            switch (card.Scope)
             {
-                RevealWord(card, state, context);
-            }
-            else
-            {
-                RevealSentence(card, state, context);
+                case StudyCardScope.Word:
+                    RevealWord(card, state, context);
+                    break;
+                case StudyCardScope.Sentence:
+                    RevealSentence(card, state, context);
+                    break;
+                case StudyCardScope.Paragraph:
+                    RevealParagraph(card, state, context);
+                    break;
+                case StudyCardScope.RepliesGroup:
+                    RevealRepliesGroup(card, state, context);
+                    break;
             }
         }
 
@@ -1286,6 +1386,305 @@ namespace DiscoStudy.Core
         }
 
         /// <summary>
+        /// Paragraph cards reveal their explanation at once (depth 1); the translation step (depth 2)
+        /// reveals the already-fetched per-sentence translations, falls back to the keyless translator,
+        /// and a failed first call is retried by the same intent.
+        /// </summary>
+        private void RevealParagraph(StudyCard card, StudyState state, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var status = card.ParagraphStatus ?? LlmStatus.NotConfigured;
+            var settings = _dependencies.Settings;
+            if (status == LlmStatus.Error)
+            {
+                var explainer = _dependencies.Explainer;
+                if (explainer == null || !settings.IsConfigured)
+                {
+                    return;
+                }
+
+                var retryLookup = state.LookupId;
+                var retryKey = ParagraphKey(settings, card.ParagraphSentences);
+                var retryRequest = BeginRequest();
+                context.Send(new StudyMsg.ParagraphUpdated(retryLookup, LlmStatus.Loading, null, string.Empty));
+                context.Publish(new StudyLabel($"Paragraph card: retrying the LLM for {card.Line.Key}"));
+                _ = RequestParagraphAsync(explainer, _dependencies.ParagraphCache, retryKey, card.ParagraphSentences, retryLookup, retryRequest, context);
+                return;
+            }
+
+            if (!CanTranslateSentence(card) || card.RevealDepth >= card.FinalDepth)
+            {
+                return;
+            }
+
+            var info = card.ParagraphInfo;
+            if ((status == LlmStatus.Success || status == LlmStatus.Cached) && info != null && info.HasTranslation)
+            {
+                SendRevealed(context, state.LookupId, card.WithReveal(card.FinalDepth));
+                context.Publish(new StudyLabel($"Translation shown (language={settings.TargetLanguage})"));
+                return;
+            }
+
+            ExecuteTranslate(context);
+        }
+
+        /// <summary>Replies-group cards have no ladder; the same intent retries a failed call.</summary>
+        private void RevealRepliesGroup(StudyCard card, StudyState state, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var status = card.RepliesStatus ?? LlmStatus.NotConfigured;
+            if (status != LlmStatus.Error)
+            {
+                return;
+            }
+
+            var explainer = _dependencies.Explainer;
+            if (explainer == null || !_dependencies.Settings.IsConfigured)
+            {
+                return;
+            }
+
+            var optionTexts = ReplyOptionTexts(card.RepliesLines);
+            var lookupId = state.LookupId;
+            var key = RepliesGroupKey(_dependencies.Settings, card.RepliesLines);
+            var request = BeginRequest();
+            context.Send(new StudyMsg.RepliesUpdated(lookupId, LlmStatus.Loading, null, string.Empty));
+            context.Publish(new StudyLabel($"Replies card: retrying the LLM for {card.Line.Key}"));
+            _ = RequestRepliesGroupAsync(explainer, _dependencies.RepliesGroupCache, key, optionTexts, lookupId, request, context);
+        }
+
+        private void ExecuteParagraphRequested(StudyIntent.ParagraphRequested intent, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var state = context.State;
+            var snapshot = ParagraphBuilder.Build(state.Transcript, intent.AnchorSeq);
+            var reason = ParagraphBuilder.Reason(snapshot);
+            if (snapshot == null || reason.Length > 0)
+            {
+                context.Send(new StudyMsg.NoticeShown(reason));
+                context.Publish(new StudyLabel($"Paragraph card skipped: {reason}"));
+                return;
+            }
+
+            var current = state.Card;
+            if (current != null && current.Scope == StudyCardScope.Paragraph && SameParagraph(current.ParagraphSentences, snapshot.Sentences))
+            {
+                return; // same paragraph already open: keep the reveal progress
+            }
+
+            var line = snapshot.Entries[snapshot.Entries.Count - 1].Line;
+            var lookupId = state.LookupId + 1;
+            context.Publish(new StudyLabel(
+                $"Paragraph card requested: {snapshot.ParagraphId} ({snapshot.Entries.Count} entries, {snapshot.WordCount} words, {snapshot.Sentences.Count} sentences)"));
+
+            var settings = _dependencies.Settings;
+            var cache = _dependencies.ParagraphCache;
+            var explainer = _dependencies.Explainer;
+            ParagraphExplanation? cachedInfo = null;
+            LlmStatus status;
+            var key = ParagraphKey(settings, snapshot.Sentences);
+            var startRequest = false;
+            if (cache != null && cache.TryGet(key, out var cached))
+            {
+                cachedInfo = cached;
+                status = LlmStatus.Cached;
+            }
+            else if (explainer == null)
+            {
+                status = LlmStatus.NotInitialised;
+            }
+            else if (!settings.IsConfigured)
+            {
+                status = LlmStatus.NotConfigured;
+            }
+            else
+            {
+                status = LlmStatus.Loading;
+                startRequest = true;
+            }
+
+            CancelActiveRequest();
+            var request = startRequest ? BeginRequest() : null;
+            context.Send(new StudyMsg.CardShown(
+                lookupId,
+                StudyCard.CreateParagraph(line, snapshot.Sentences, status, cachedInfo, string.Empty, revealDepth: 1),
+                snapshot.TargetSeq));
+
+            if (startRequest)
+            {
+                context.Publish(new StudyLabel($"Paragraph card: asking the LLM for {snapshot.ParagraphId}"));
+                _ = RequestParagraphAsync(explainer!, cache, key, snapshot.Sentences, lookupId, request!, context);
+            }
+        }
+
+        private void ExecuteRepliesGroupRequested(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var state = context.State;
+            var options = state.Options;
+            if (options == null || options.Count == 0)
+            {
+                const string reason = "No reply choices on screen";
+                context.Send(new StudyMsg.NoticeShown(reason));
+                context.Publish(new StudyLabel("Replies card skipped: no reply options on screen"));
+                return;
+            }
+
+            var lines = new DialogueLine[options.Count];
+            for (var i = 0; i < lines.Length; i++)
+            {
+                lines[i] = options[i];
+            }
+
+            var texts = ReplyOptionTexts(lines);
+            var lookupId = state.LookupId + 1;
+            context.Publish(new StudyLabel($"Replies card requested: {lines.Length} options ({state.Line?.Key ?? "?"})"));
+
+            var settings = _dependencies.Settings;
+            var cache = _dependencies.RepliesGroupCache;
+            var explainer = _dependencies.Explainer;
+            RepliesGroupExplanation? cachedInfo = null;
+            LlmStatus status;
+            var key = RepliesGroupKey(settings, lines);
+            var startRequest = false;
+            if (cache != null && cache.TryGet(key, out var cached))
+            {
+                cachedInfo = cached;
+                status = LlmStatus.Cached;
+            }
+            else if (explainer == null)
+            {
+                status = LlmStatus.NotInitialised;
+            }
+            else if (!settings.IsConfigured)
+            {
+                status = LlmStatus.NotConfigured;
+            }
+            else
+            {
+                status = LlmStatus.Loading;
+                startRequest = true;
+            }
+
+            CancelActiveRequest();
+            var request = startRequest ? BeginRequest() : null;
+            context.Send(new StudyMsg.CardShown(
+                lookupId,
+                StudyCard.CreateRepliesGroup(state.Line, lines, status, cachedInfo, string.Empty),
+                null));
+
+            if (startRequest)
+            {
+                context.Publish(new StudyLabel("Replies card: asking the LLM"));
+                _ = RequestRepliesGroupAsync(explainer!, cache, key, texts, lookupId, request!, context);
+            }
+        }
+
+        private static IReadOnlyList<string> ReplyOptionTexts(IReadOnlyList<DialogueLine> options)
+        {
+            var texts = new List<string>(options.Count);
+            foreach (var option in options)
+            {
+                texts.Add(option.Text);
+            }
+
+            return texts;
+        }
+
+        private static string ParagraphIdOf(IReadOnlyList<ParagraphSentence> sentences)
+        {
+            var builder = new System.Text.StringBuilder();
+            var lastSeq = int.MinValue;
+            foreach (var sentence in sentences)
+            {
+                if (sentence.EntrySeq == lastSeq)
+                {
+                    continue;
+                }
+
+                lastSeq = sentence.EntrySeq;
+                if (builder.Length > 0)
+                {
+                    builder.Append('-');
+                }
+
+                builder.Append(sentence.EntryLine.Key);
+            }
+
+            return builder.ToString();
+        }
+
+        private static string ParagraphKey(LlmSettings settings, IReadOnlyList<ParagraphSentence> sentences)
+        {
+            return ParagraphCache.BuildKey(
+                settings.TargetLanguage,
+                settings.ActiveModel,
+                ParagraphIdOf(sentences),
+                StudyPrompts.NormalizeLevel(settings.LearnerLevel),
+                StudyPrompts.Version,
+                settings.LearnLanguage);
+        }
+
+        private static string RepliesGroupKey(LlmSettings settings, IReadOnlyList<DialogueLine> options)
+        {
+            var builder = new System.Text.StringBuilder();
+            foreach (var option in options)
+            {
+                if (builder.Length > 0)
+                {
+                    builder.Append('-');
+                }
+
+                builder.Append(option.Key);
+            }
+
+            return RepliesGroupCache.BuildKey(
+                settings.TargetLanguage,
+                settings.ActiveModel,
+                builder.ToString(),
+                StudyPrompts.NormalizeLevel(settings.LearnerLevel),
+                StudyPrompts.Version,
+                settings.LearnLanguage);
+        }
+
+        private static bool SameParagraph(IReadOnlyList<ParagraphSentence> a, IReadOnlyList<ParagraphSentence> b)
+        {
+            if (a.Count != b.Count)
+            {
+                return false;
+            }
+
+            for (var i = 0; i < a.Count; i++)
+            {
+                if (a[i].EntrySeq != b[i].EntrySeq ||
+                    a[i].SentenceIndexInEntry != b[i].SentenceIndexInEntry ||
+                    a[i].Text != b[i].Text)
+                {
+                    return false;
+                }
+            }
+
+            return true;
+        }
+
+        private static string ParagraphTextOf(StudyCard card)
+        {
+            var builder = new System.Text.StringBuilder();
+            foreach (var sentence in card.ParagraphSentences)
+            {
+                if (sentence.Text.Length == 0)
+                {
+                    continue;
+                }
+
+                if (builder.Length > 0)
+                {
+                    builder.Append(' ');
+                }
+
+                builder.Append(sentence.Text);
+            }
+
+            return builder.ToString();
+        }
+
+        /// <summary>
         /// Explicit Save on the open word/phrase card: snapshots what the card shows right now into
         /// the local saved-word list. Nothing is written by tapping a word or opening a card. A new
         /// save closes the panel when CloseAfterSave is on; an already-saved word keeps it open and
@@ -1295,9 +1694,9 @@ namespace DiscoStudy.Core
         {
             var state = context.State;
             var card = state.Card;
-            if (card == null)
+            if (card == null || !card.CanBeSaved)
             {
-                return;
+                return; // paragraphs and replies-group cards are lookup-only
             }
 
             if (card.Scope == StudyCardScope.Sentence)
@@ -1449,9 +1848,22 @@ namespace DiscoStudy.Core
             // no-op, so its reveal progress is not thrown away.
             var index = 0;
             var current = context.State.Card;
-            if (current != null &&
-                current.Scope == StudyCardScope.Sentence &&
-                StudyReducer.SameLine(current.Line, line))
+            if (intent.SentenceIndex.HasValue)
+            {
+                // Drill-down from a paragraph card: open the requested sentence of this line.
+                var wanted = intent.SentenceIndex.Value;
+                for (var i = 0; i < eligible.Count; i++)
+                {
+                    if (eligible[i].Key == wanted)
+                    {
+                        index = i;
+                        break;
+                    }
+                }
+            }
+            else if (current != null &&
+                     current.Scope == StudyCardScope.Sentence &&
+                     StudyReducer.SameLine(current.Line, line))
             {
                 if (eligible.Count == 1)
                 {
@@ -1535,9 +1947,21 @@ namespace DiscoStudy.Core
             }
         }
 
-        /// <summary>True when the card may be translated: always for word cards, and for sentence cards only your own replies when TranslateOnlyReplies is on.</summary>
-        private bool CanTranslateSentence(StudyCard card) =>
-            !_dependencies.TranslateOnlyReplies || card.Scope != StudyCardScope.Sentence || card.IsReplyOption;
+        /// <summary>True when the card may be translated: always for word cards; sentence/paragraph cards only your own replies when TranslateOnlyReplies is on; never replies-group cards.</summary>
+        private bool CanTranslateSentence(StudyCard card)
+        {
+            if (card.Scope == StudyCardScope.RepliesGroup)
+            {
+                return false;
+            }
+
+            if (card.Scope == StudyCardScope.Word)
+            {
+                return true;
+            }
+
+            return !_dependencies.TranslateOnlyReplies || card.IsReplyOption;
+        }
 
         private void ExecuteTranslate(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
@@ -1553,7 +1977,11 @@ namespace DiscoStudy.Core
             }
 
             var lookupId = context.State.LookupId;
-            var text = TrimQuotes(card.Scope == StudyCardScope.Word ? card.Line.Text : card.Sentence);
+            var text = TrimQuotes(card.Scope == StudyCardScope.Word
+                ? card.Line.Text
+                : card.Scope == StudyCardScope.Paragraph
+                    ? ParagraphTextOf(card)
+                    : card.Sentence);
             var translator = _dependencies.Translator;
             if (translator == null)
             {
@@ -1662,6 +2090,11 @@ namespace DiscoStudy.Core
                 return;
             }
 
+            if (card.Scope != StudyCardScope.Sentence)
+            {
+                return;
+            }
+
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
             if (status == LlmStatus.NotConfigured || status == LlmStatus.NotInitialised)
             {
@@ -1737,6 +2170,98 @@ namespace DiscoStudy.Core
                 }
 
                 context.Send(new StudyMsg.SentenceUpdated(lookupId, LlmStatus.Success, answer));
+                return true;
+            });
+        }
+
+        private async Task RequestParagraphAsync(
+            IExplainer explainer,
+            ParagraphCache? cache,
+            string key,
+            IReadOnlyList<ParagraphSentence> sentences,
+            int lookupId,
+            CancellationTokenSource request,
+            IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var cancellationToken = request.Token;
+            ParagraphExplanation answer;
+            try
+            {
+                answer = await explainer.ExplainParagraphAsync(sentences, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                cache?.Set(key, answer);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                FinishRequest(request);
+                context.Publish(new StudyLabel($"Paragraph request cancelled ({ParagraphIdOf(sentences)})"));
+                return;
+            }
+            catch (Exception e)
+            {
+                FinishRequest(request);
+                context.Publish(new StudyLabel("Paragraph card failed: " + e.Message));
+                context.Send(new StudyMsg.ParagraphUpdated(lookupId, LlmStatus.Error, null, e.Message));
+                return;
+            }
+
+            FinishRequest(request);
+            context.Synchronized(state =>
+            {
+                var card = CurrentOpenCard(state, lookupId, StudyCardScope.Paragraph);
+                if (card != null)
+                {
+                    context.Publish(new StudyLabel(
+                        $"Paragraph card shown (cache=False, language={_dependencies.Settings.LearnLanguage}): gist=\"{StudyFormat.Clip(answer.Gist, 60)}\""));
+                }
+
+                context.Send(new StudyMsg.ParagraphUpdated(lookupId, LlmStatus.Success, answer));
+                return true;
+            });
+        }
+
+        private async Task RequestRepliesGroupAsync(
+            IExplainer explainer,
+            RepliesGroupCache? cache,
+            string key,
+            IReadOnlyList<string> options,
+            int lookupId,
+            CancellationTokenSource request,
+            IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            var cancellationToken = request.Token;
+            RepliesGroupExplanation answer;
+            try
+            {
+                answer = await explainer.ExplainRepliesGroupAsync(options, cancellationToken).ConfigureAwait(false);
+                cancellationToken.ThrowIfCancellationRequested();
+                cache?.Set(key, answer);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                FinishRequest(request);
+                context.Publish(new StudyLabel("Replies request cancelled"));
+                return;
+            }
+            catch (Exception e)
+            {
+                FinishRequest(request);
+                context.Publish(new StudyLabel("Replies card failed: " + e.Message));
+                context.Send(new StudyMsg.RepliesUpdated(lookupId, LlmStatus.Error, null, e.Message));
+                return;
+            }
+
+            FinishRequest(request);
+            context.Synchronized(state =>
+            {
+                var card = CurrentOpenCard(state, lookupId, StudyCardScope.RepliesGroup);
+                if (card != null)
+                {
+                    context.Publish(new StudyLabel(
+                        $"Replies card shown (cache=False, language={_dependencies.Settings.LearnLanguage}): difference=\"{StudyFormat.Clip(answer.Difference, 60)}\""));
+                }
+
+                context.Send(new StudyMsg.RepliesUpdated(lookupId, LlmStatus.Success, answer));
                 return true;
             });
         }

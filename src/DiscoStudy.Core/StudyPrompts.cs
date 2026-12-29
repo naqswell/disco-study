@@ -1,3 +1,4 @@
+using System.Collections.Generic;
 using System.Text;
 
 namespace DiscoStudy.Core
@@ -142,6 +143,101 @@ namespace DiscoStudy.Core
             builder.Append(replyOption ? "Line (a reply option the player is considering): " : "Line: ").Append(line).Append('\n');
             builder.Append("Word or phrase to explain: ").Append(word);
             return builder.ToString();
+        }
+
+        /// <summary>System prompt for a paragraph card (one dialogue-beat breakdown in simple learned language).</summary>
+        public static string SystemParagraph(string targetLanguage, string learnerLevel = "B1", string learnLanguage = "English")
+        {
+            var level = NormalizeLevel(learnerLevel);
+            var target = NormalizeLanguage(targetLanguage, DefaultLearnLanguage);
+            var learn = NormalizeLanguage(learnLanguage);
+            return
+                "You are a " + learn + " teacher for a " + level + " learner reading Disco Elysium (C1-C2). " +
+                "Explain everything in simple " + learn + " at " + level + " — do NOT write the explanation in " + target + ". " +
+                "Only the per-sentence translations are in " + target + ". " +
+                LevelGuide(level, learn) + " " +
+                "Explain only the dialogue paragraph below (the beat since the player's last reply). The sentences are numbered in order in brackets. " +
+                "Do not reveal or guess plot or outcomes. " +
+                "Reply with ONLY a JSON object with exactly these keys:\n" +
+                "{\n" +
+                "  \"gist\": \"1-2 " + learn + " sentences at " + level + ": the main idea of the paragraph\",\n" +
+                "  \"situation\": \"1-2 " + learn + " sentences: who speaks to whom, what they want or what just happened\",\n" +
+                "  \"chunks\": [{\"text\": \"verbatim words from the paragraph\", \"plain\": \"what this part means, simple " + level + " " + learn + "\"}],\n" +
+                "  \"candidate_sentences\": [{\"index\": 2, \"why\": \"one short " + learn + " line: why this sentence is worth a closer look\"}],\n" +
+                "  \"notice\": \"one line in simple " + level + " " + learn + ": what to notice overall\",\n" +
+                "  \"translation\": [\"natural " + target + " translation of sentence 1\", \"natural " + target + " translation of sentence 2\"]\n" +
+                "}\n" +
+                "2-4 chunks copied verbatim from the paragraph; 1-3 candidate_sentences using the sentence numbers shown in brackets; " +
+                "one translation per numbered sentence, in the same order. Never add words that are not in the paragraph. No markdown, no commentary, JSON only.";
+        }
+
+        public static string UserParagraph(
+            string targetLanguage,
+            string learnerLevel,
+            string learnLanguage,
+            IReadOnlyList<ParagraphSentence> sentences)
+        {
+            var learn = NormalizeLanguage(learnLanguage);
+            var builder = new StringBuilder();
+            builder.Append("Target language: ").Append(NormalizeLanguage(targetLanguage, DefaultLearnLanguage)).Append('\n');
+            builder.Append("Language being learned: ").Append(learn).Append('\n');
+            builder.Append("Learner level: ").Append(NormalizeLevel(learnerLevel)).Append('\n');
+            builder.Append("Paragraph (sentences numbered in order):\n");
+            if (sentences != null)
+            {
+                foreach (var sentence in sentences)
+                {
+                    builder.Append('[').Append(sentence.Index).Append("] ");
+                    builder.Append(string.IsNullOrWhiteSpace(sentence.Speaker) ? "(unknown)" : sentence.Speaker).Append(": ");
+                    builder.AppendLine(sentence.Text);
+                }
+            }
+
+            return builder.ToString().TrimEnd();
+        }
+
+        /// <summary>System prompt for a replies-group card (each reply option's plain meaning + tone, no recommendation).</summary>
+        public static string SystemReplies(string targetLanguage, string learnerLevel = "B1", string learnLanguage = "English")
+        {
+            var level = NormalizeLevel(learnerLevel);
+            var target = NormalizeLanguage(targetLanguage, DefaultLearnLanguage);
+            var learn = NormalizeLanguage(learnLanguage);
+            return
+                "You are a " + learn + " teacher for a " + level + " learner reading Disco Elysium (C1-C2). " +
+                "The player is looking at their reply options in a dialogue; the explanation is in simple " + learn + " at " + level + " (not in " + target + "). " +
+                LevelGuide(level, learn) + " " +
+                "For each numbered reply option, say in plain simple " + learn + " what it commits the player to saying and its tone. " +
+                "Do not recommend an option, do not choose a best reply, do not predict consequences or outcomes, do not reveal plot. " +
+                "Reply with ONLY a JSON object with exactly these keys:\n" +
+                "{\n" +
+                "  \"options\": [{\"index\": 1, \"plain\": \"simple " + level + " " + learn + ": what this reply says or commits you to\", \"tone\": \"one or two " + learn + " words, e.g. honest, evasive, joking, aggressive\"}],\n" +
+                "  \"difference\": \"one or two " + learn + " sentences: how the options differ from each other\",\n" +
+                "  \"notice\": \"one line in simple " + level + " " + learn + ": what to notice about the wording\"\n" +
+                "}\n" +
+                "Use the option number from the list and include every option once. No markdown, no commentary, JSON only.";
+        }
+
+        public static string UserReplies(
+            string targetLanguage,
+            string learnerLevel,
+            string learnLanguage,
+            IReadOnlyList<string> options)
+        {
+            var learn = NormalizeLanguage(learnLanguage);
+            var builder = new StringBuilder();
+            builder.Append("Target language: ").Append(NormalizeLanguage(targetLanguage, DefaultLearnLanguage)).Append('\n');
+            builder.Append("Language being learned: ").Append(learn).Append('\n');
+            builder.Append("Learner level: ").Append(NormalizeLevel(learnerLevel)).Append('\n');
+            builder.Append("Reply options (not yet chosen; do not pick one):\n");
+            if (options != null)
+            {
+                for (var i = 0; i < options.Count; i++)
+                {
+                    builder.Append('[').Append(i + 1).Append("] ").AppendLine(options[i] ?? string.Empty);
+                }
+            }
+
+            return builder.ToString().TrimEnd();
         }
     }
 }

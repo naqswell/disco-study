@@ -86,6 +86,60 @@ private struct SentenceAnswer {
     var translation: String
 }
 
+@Generable
+private struct ParagraphCandidateAnswer {
+    @Guide(description: "1-based sentence number from the numbered paragraph that is worth a closer look.")
+    var index: Int
+
+    @Guide(description: "One short line in the language being learned: why this sentence is worth a closer look.")
+    var why: String
+}
+
+@Generable
+private struct ParagraphAnswer {
+    @Guide(description: "One or two sentences in the language being learned at the requested learner level: the main idea of the paragraph.")
+    var gist: String
+
+    @Guide(description: "One or two sentences in the language being learned at the requested learner level: who speaks to whom, what they want or what just happened.")
+    var situation: String
+
+    @Guide(description: "Two to four verbatim chunks of the paragraph and their plain meanings.")
+    var chunks: [SentenceChunkAnswer]
+
+    @Guide(description: "One to three sentence numbers worth a closer look with a short reason each.")
+    var candidate_sentences: [ParagraphCandidateAnswer]
+
+    @Guide(description: "One line in the language being learned at the requested learner level: what to notice overall.")
+    var notice: String
+
+    @Guide(description: "Natural translations of the numbered sentences into the requested target language, in order, one per sentence.")
+    var translation: [String]
+}
+
+@Generable
+private struct ReplyOptionAnswer {
+    @Guide(description: "1-based reply option number from the numbered list.")
+    var index: Int
+
+    @Guide(description: "In the language being learned at the requested learner level: what this reply says or commits the player to saying.")
+    var plain: String
+
+    @Guide(description: "One or two words in the language being learned describing the tone (e.g. honest, evasive, joking, aggressive).")
+    var tone: String
+}
+
+@Generable
+private struct RepliesAnswer {
+    @Guide(description: "Each numbered reply option explained once, with its plain meaning and tone.")
+    var options: [ReplyOptionAnswer]
+
+    @Guide(description: "One or two sentences in the language being learned: how the options differ from each other, without recommending one.")
+    var difference: String
+
+    @Guide(description: "One line in the language being learned: what to notice about the wording.")
+    var notice: String
+}
+
 private struct WordResponse: Encodable {
     let is_name: Bool
     let word_meaning: String
@@ -105,6 +159,32 @@ private struct SentenceResponse: Encodable {
     let notice: String
     let tone: String
     let translation: String
+}
+
+private struct ParagraphCandidateResponse: Encodable {
+    let index: Int
+    let why: String
+}
+
+private struct ParagraphResponse: Encodable {
+    let gist: String
+    let situation: String
+    let chunks: [ChunkResponse]
+    let candidates: [ParagraphCandidateResponse]
+    let notice: String
+    let translations: [String]
+}
+
+private struct ReplyOptionResponse: Encodable {
+    let index: Int
+    let plain: String
+    let tone: String
+}
+
+private struct RepliesResponse: Encodable {
+    let options: [ReplyOptionResponse]
+    let difference: String
+    let notice: String
 }
 
 private func emit<T: Encodable>(_ value: T) {
@@ -180,6 +260,29 @@ private struct Main {
                     notice: answer.notice,
                     tone: answer.tone,
                     translation: answer.translation
+                )
+                emit(TextResponse(text: encodeJSON(payload)))
+                exit(0)
+            } else if (request.kind ?? "word") == "paragraph" {
+                let response = try await session.respond(to: request.user, generating: ParagraphAnswer.self, options: options)
+                let answer = response.content
+                let payload = ParagraphResponse(
+                    gist: answer.gist,
+                    situation: answer.situation,
+                    chunks: answer.chunks.map { ChunkResponse(text: $0.text, plain: $0.plain) },
+                    candidates: answer.candidate_sentences.map { ParagraphCandidateResponse(index: $0.index, why: $0.why) },
+                    notice: answer.notice,
+                    translations: answer.translation
+                )
+                emit(TextResponse(text: encodeJSON(payload)))
+                exit(0)
+            } else if (request.kind ?? "word") == "replies" {
+                let response = try await session.respond(to: request.user, generating: RepliesAnswer.self, options: options)
+                let answer = response.content
+                let payload = RepliesResponse(
+                    options: answer.options.map { ReplyOptionResponse(index: $0.index, plain: $0.plain, tone: $0.tone) },
+                    difference: answer.difference,
+                    notice: answer.notice
                 )
                 emit(TextResponse(text: encodeJSON(payload)))
                 exit(0)

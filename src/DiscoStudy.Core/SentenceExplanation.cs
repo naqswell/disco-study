@@ -187,7 +187,7 @@ namespace DiscoStudy.Core
         /// digits and apostrophes count as word characters) and returns the sentence's own slice
         /// (original casing/punctuation). Returns null when there is no such match.
         /// </summary>
-        private static string? FindVerbatim(string sentence, string text)
+        internal static string? FindVerbatim(string sentence, string text)
         {
             var start = 0;
             while (start <= sentence.Length - text.Length)

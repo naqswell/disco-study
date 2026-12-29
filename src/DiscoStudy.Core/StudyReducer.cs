@@ -214,6 +214,36 @@ namespace DiscoStudy.Core
                             state.CardAnchorSeq)
                         : state;
 
+                case StudyMsg.ParagraphUpdated updated:
+                    return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.Paragraph
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithParagraph(updated.Status, updated.Info, updated.Error),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
+                case StudyMsg.RepliesUpdated updated:
+                    return updated.LookupId == state.LookupId && state.Card != null && state.Card.Scope == StudyCardScope.RepliesGroup
+                        ? state.With(
+                            state.IsOpen,
+                            state.Line,
+                            state.Options,
+                            state.Card.WithReplies(updated.Status, updated.Info, updated.Error),
+                            state.LookupId,
+                            state.Transcript,
+                            state.Follow,
+                            state.CardHeld,
+                            state.Unseen,
+                            state.CardAnchorSeq)
+                        : state;
+
                 case StudyMsg.TranslationUpdated updated:
                     if (updated.LookupId != state.LookupId || state.Card == null)
                     {

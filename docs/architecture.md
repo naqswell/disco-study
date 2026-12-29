@@ -49,9 +49,10 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   callback scheduler (immediate in tests, main-thread queue in the plugin). See [docs/mvi.md](mvi.md).
 - `StudyStore` (`StudyStore.cs`, `StudyReducer.cs`, `StudyState.cs`, `StudyFormat.cs`) — the
   study panel model and business logic: intents (`Open`, `Close`, `WordTapped`, `SentenceRequested`,
-  `RevealNext`, `TranslateTapped`, `ExplainGrammarTapped`, `SaveCard`, `DismissCard`,
-  `BrowseStarted`, `FollowLatest`), messages (`CardShown`, `CardRevealed`, `CardSaved`,
-  `LlmUpdated`, `SentenceUpdated`, `TranslationUpdated`, `HintShown`, `NoticeShown`, …), pure
+  `ParagraphRequested`, `RepliesGroupRequested`, `RevealNext`, `TranslateTapped`,
+  `ExplainGrammarTapped`, `SaveCard`, `DismissCard`, `BrowseStarted`, `FollowLatest`), messages
+  (`CardShown`, `CardRevealed`, `CardSaved`, `LlmUpdated`, `SentenceUpdated`,
+  `ParagraphUpdated`, `RepliesUpdated`, `TranslationUpdated`, `HintShown`, `NoticeShown`, …), pure
   reducer, immutable `StudyState` (open flag, line, reply options, card, lookup generation,
   transcript scroll flags, top-row notice, translation streak), WordNet/LLM/cache orchestration,
   and log labels. `SentenceEligibility` is the pure filter for sentence-card requests.
@@ -77,10 +78,13 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   tappable words).
 - `WordNetDictionary` + `WordForms` — offline dictionary lookup with morphology.
 - `StudyPrompts`, `LlmExplanation`, `OpenAiCompatibleClient`, `AppleIntelligenceClient`
-  (both implement `IExplainer`), `LlmRouter` (forwards to Apple or OpenAI per live
+  (both implement `IExplainer`, including the paragraph/replies-group methods whose interface
+  defaults throw for test fakes), `LlmRouter` (forwards to Apple or OpenAI per live
   `LlmSettings.ResolvedProvider`), `StudySettingsOptions` (preset languages/levels/providers/
-  models/endpoints for the settings UI), `IAppleIntelligenceRunner` / `ProcessAppleIntelligenceRunner`,
-  `ExplanationCache` / `SentenceCache` — prompt building, response parsing (JSON must be an object;
+  models/endpoints for the settings UI), `ParagraphBuilder` / `ParagraphExplanation` /
+  `RepliesGroupExplanation` (beat snapshot + response parsing/validation),
+  `IAppleIntelligenceRunner` / `ProcessAppleIntelligenceRunner`,
+  `ExplanationCache` / `SentenceCache` / `ParagraphCache` / `RepliesGroupCache` — prompt building, response parsing (JSON must be an object;
   arrays/primitives are rejected rather than echoed as text), Apple helper bridge, HTTP client,
   disk cache (unique temp file, atomic replace/move overwrite). `StudyStore` keeps one cancellable
   request in flight: a new card/tap, dismissal, close or dispose cancels the pending LLM or
@@ -387,6 +391,43 @@ game shows dialogue line
     stores/reads `chunks: [{text, plain}]` (older prompt keys are not read: `StudyPrompts.Version =
     "6"`). The client passes the sentence to `FromModelContent(content, sentence)` so
     validation happens at the source.
+- **Paragraph card** (`ParagraphRequested`, `ParagraphBuilder`): opened by clicking the **em dash
+  after a speaker name** in the transcript (e.g. `KIM KITSURAGI — `; mouse-only, no new chrome;
+  the speaker name still opens the sentence card, the reply number still opens that reply's
+  sentence card, the reply dash opens the replies group). The paragraph is the beat ending at the
+  clicked entry: the entry + earlier non-`You` entries of the same conversation up to 5 entries /
+  120 words (trimmed from the top, never dropping the target; a beat after a player's `You` line
+  is just the new entry). Beats under 25 words are refused with the gold notice
+  `Beat too short — tap a word` (no card, no call). Sentences are split with `SentenceSplitter`
+  and numbered 1..N across the beat; `ParagraphId` is the member entry keys joined with `-`
+  (never text). One LLM call (or `ParagraphCache`, directory `paragraph-cache/`) returns gist,
+  situation, 2-4 verbatim chunks, 1-3 candidate sentence numbers with a reason, notice and
+  per-sentence translations (`ParagraphExplanation.FromModelContent` validates chunks against the
+  paragraph text, candidate indices 1..N, translations capped at the sentence count; non-object
+  JSON rejected). The card opens at RevealDepth 1 with GIST, SITUATION, USEFUL CHUNKS, CLOSER
+  LOOK, WHAT TO NOTICE; useful chunks are clickable rows that open a word/phrase card for that
+  chunk on the entry it came from; closer-look rows are clickable and open the sentence card for
+  that exact sentence (`SentenceRequested(..., sentenceIndex)` picks it among the line's eligible
+  sentences). The `Translate to <lang>` button (RevealNext) reveals the already-fetched
+  per-sentence translations at depth 2 (FinalDepth 2), or falls back to the keyless translator on
+  the joined paragraph text; with `TranslateOnlyReplies` on paragraph cards are not translatable.
+  AI error shows `✦ Try again` (RevealNext retries the paragraph call); offline shows the AI-off
+  note + keyless Translate chip. Paragraph cards are lookup-only: no Save chip, `SaveCard` is a
+  no-op; they do not count toward the word translation streak. Live-verified with Apple
+  Intelligence (on a line the on-device model refused, error card shown) and a mock OpenAI server
+  (full card, translation, cached reopen, chunk and closer-look drill-downs).
+- **Replies-group card** (`RepliesGroupRequested`): opened by clicking the **dash `-` after a
+  reply number** in the replies list (white like the numbers, hover gold; the number starts that
+  reply's sentence card). With no reply options it shows the notice `No reply choices on screen`.
+  One LLM call (or `RepliesGroupCache`, directory `replies-cache/`) receives the numbered reply
+  texts and returns per-option plain meaning + tone, a `difference` line and a `notice`; the
+  prompt forbids recommending an option, picking a best reply or predicting consequences.
+  `RepliesGroupExplanation.FromModelContent` validates option numbers 1..N, drops duplicates/out
+  of range entries and keeps model order for candidates; the card shows each original option
+  with its plain meaning and tone then HOW THEY DIFFER / WHAT TO NOTICE. No translation, no
+  reveal ladder, no Save chip, `SaveCard` is a no-op; `RevealNext` retries a failed call. `R`/`P`
+  keyboard keys are not added (the game's own bindings stay untouched; the dashes are the mouse
+  controls).
 - Card layout (inline card, chat-flow): the card is a block INSIDE the transcript content
   (`_cardRoot` is a child of `_contentRect`, and doubles as `_cardContent`): `RebuildTranscript`
   inserts it directly below the entry it explains - anchored by `CardAnchorSeq` (the clicked
@@ -437,9 +478,12 @@ game shows dialogue line
   (`Study.TargetLanguage`). Both carry a `LevelGuide` chosen by `LearnerLevel`
   (`IsSimpleLevel`: A2–B1/unknown → top-2,000 words, ≤ 15 words per sentence, no grammar terms;
   B2+ → idiom/nuance allowed, structures may be named) instead of a hard-coded "simple B1".
-  `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence); `AppleIntelligenceClient`
-  uses the same prompts and limits through Foundation Models structured generation (`@Generable`
-  word/sentence schemas in the helper, returned as the same JSON shapes). Both cache keys include
+  `OpenAiCompatibleClient` sends `max_tokens` 400 (word) / 560 (sentence) / 520 (paragraph) /
+  400 (replies group); `AppleIntelligenceClient` uses the same prompts and limits through
+  Foundation Models structured generation (`@Generable` word/sentence/paragraph/replies schemas in
+  the helper, returned as the same JSON shapes; kinds `word`, `sentence`, `paragraph`, `replies`).
+  Prompt `Version` stays `"6"` (existing word/sentence prompts unchanged; paragraph/replies use
+  their own cache directories/keys built with the same version). Both cache keys include
   the normalized level, `StudyPrompts.Version`, the language being learned and the active
   model key (`apple-intelligence` for the on-device model, else `Llm.Model`), so Apple, cloud
   and different-learned-language answers never collide. No JSON response-format flag is sent to HTTP endpoints (some OpenAI-compatible

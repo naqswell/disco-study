@@ -239,6 +239,26 @@ namespace DiscoStudy.Plugin
                 Logger.LogWarning("Could not open sentence cache: " + e.Message);
             }
 
+            ParagraphCache? paragraphCache = null;
+            try
+            {
+                paragraphCache = new ParagraphCache(Path.Combine(pluginDir, "paragraph-cache"));
+            }
+            catch (Exception e)
+            {
+                Logger.LogWarning("Could not open paragraph cache: " + e.Message);
+            }
+
+            RepliesGroupCache? repliesGroupCache = null;
+            try
+            {
+                repliesGroupCache = new RepliesGroupCache(Path.Combine(pluginDir, "replies-cache"));
+            }
+            catch (Exception e)
+            {
+                Logger.LogWarning("Could not open replies cache: " + e.Message);
+            }
+
             // Saved words (explicit Save on a card): one small JSON file beside the caches. The
             // Anki exporter in tools/anki reads it; nothing derived from the game is ever committed.
             WordStore? wordStore = null;
@@ -278,7 +298,10 @@ namespace DiscoStudy.Plugin
                 translator,
                 wordStore,
                 closeAfterSave.Value,
-                translateOnlyReplies.Value);
+                translateOnlyReplies.Value,
+                null,
+                paragraphCache,
+                repliesGroupCache);
             var settingsController = new SettingsController(
                 Config,
                 dependencies,

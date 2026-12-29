@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Net.Http;
 using System.Net.Http.Headers;
 using System.Text;
@@ -149,6 +150,38 @@ namespace DiscoStudy.Core
                 560,
                 cancellationToken).ConfigureAwait(false);
             var explanation = SentenceExplanation.FromModelContent(content, sentence);
+            if (explanation.IsEmpty)
+            {
+                throw new LlmException("LLM returned an empty answer.");
+            }
+
+            return explanation;
+        }
+
+        public async Task<ParagraphExplanation> ExplainParagraphAsync(IReadOnlyList<ParagraphSentence> sentences, CancellationToken cancellationToken = default)
+        {
+            var content = await CompleteAsync(
+                StudyPrompts.SystemParagraph(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage),
+                StudyPrompts.UserParagraph(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage, sentences),
+                520,
+                cancellationToken).ConfigureAwait(false);
+            var explanation = ParagraphExplanation.FromModelContent(content, sentences);
+            if (explanation.IsEmpty)
+            {
+                throw new LlmException("LLM returned an empty answer.");
+            }
+
+            return explanation;
+        }
+
+        public async Task<RepliesGroupExplanation> ExplainRepliesGroupAsync(IReadOnlyList<string> options, CancellationToken cancellationToken = default)
+        {
+            var content = await CompleteAsync(
+                StudyPrompts.SystemReplies(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage),
+                StudyPrompts.UserReplies(_settings.TargetLanguage, _settings.LearnerLevel, _settings.LearnLanguage, options),
+                400,
+                cancellationToken).ConfigureAwait(false);
+            var explanation = RepliesGroupExplanation.FromModelContent(content, options != null ? options.Count : 0);
             if (explanation.IsEmpty)
             {
                 throw new LlmException("LLM returned an empty answer.");
