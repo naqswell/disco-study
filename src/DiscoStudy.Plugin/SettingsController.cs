@@ -23,7 +23,6 @@ namespace DiscoStudy.Plugin
         private readonly ConfigEntry<string> _learnLanguage;
         private readonly ConfigEntry<string> _targetLanguage;
         private readonly ConfigEntry<string> _learnerLevel;
-        private readonly ConfigEntry<bool> _closeAfterSave;
         private readonly ConfigEntry<bool> _translateOnlyReplies;
         private readonly ConfigEntry<string> _ankiConnectUrl;
         private readonly string _appleReason;
@@ -42,7 +41,6 @@ namespace DiscoStudy.Plugin
             ConfigEntry<string> learnLanguage,
             ConfigEntry<string> targetLanguage,
             ConfigEntry<string> learnerLevel,
-            ConfigEntry<bool> closeAfterSave,
             ConfigEntry<bool> translateOnlyReplies,
             ConfigEntry<string> ankiConnectUrl)
         {
@@ -56,13 +54,11 @@ namespace DiscoStudy.Plugin
             _learnLanguage = learnLanguage;
             _targetLanguage = targetLanguage;
             _learnerLevel = learnerLevel;
-            _closeAfterSave = closeAfterSave;
             _translateOnlyReplies = translateOnlyReplies;
             _ankiConnectUrl = ankiConnectUrl;
             _appleReason = appleProbe != null && !appleProbe.Available ? appleProbe.Reason : string.Empty;
             _appleModel = appleProbe != null && appleProbe.Available ? appleProbe.Model : string.Empty;
 
-            _dependencies.CloseAfterSave = closeAfterSave.Value;
             _dependencies.TranslateOnlyReplies = translateOnlyReplies.Value;
             UpdateAnkiClient();
         }
@@ -80,8 +76,6 @@ namespace DiscoStudy.Plugin
         public string ApiKey => (_apiKey.Value ?? string.Empty).Trim();
 
         public string Model => string.IsNullOrWhiteSpace(_model.Value) ? "gpt-4o-mini" : _model.Value.Trim();
-
-        public bool CloseAfterSave => _closeAfterSave.Value;
 
         public bool TranslateOnlyReplies => _translateOnlyReplies.Value;
 
@@ -213,13 +207,6 @@ namespace DiscoStudy.Plugin
             var trimmed = (value ?? string.Empty).Trim();
             _apiKey.Value = trimmed;
             _settings.ApiKey = trimmed;
-            Save();
-        }
-
-        public void SetCloseAfterSave(bool value)
-        {
-            _closeAfterSave.Value = value;
-            _dependencies.CloseAfterSave = value;
             Save();
         }
 

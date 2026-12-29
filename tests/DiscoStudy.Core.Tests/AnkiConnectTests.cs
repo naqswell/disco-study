@@ -458,7 +458,7 @@ namespace DiscoStudy.Core.Tests
             using var workspace = new Workspace();
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -479,7 +479,7 @@ namespace DiscoStudy.Core.Tests
             using var workspace = new Workspace();
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -505,7 +505,7 @@ namespace DiscoStudy.Core.Tests
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
             var explainer = new FakeExplainer { Pending = new TaskCompletionSource<LlmExplanation>(TaskCreationOptions.RunContinuationsAsynchronously) };
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, null, workspace.Words, true, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -537,7 +537,7 @@ namespace DiscoStudy.Core.Tests
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
             var explainer = new FakeExplainer { SentencePending = new TaskCompletionSource<SentenceExplanation>(TaskCreationOptions.RunContinuationsAsynchronously) };
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, null, workspace.Words, true, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, explainer, "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -573,7 +573,7 @@ namespace DiscoStudy.Core.Tests
             using var workspace = new Workspace();
             var handler = new StubHandler(_ => Error("AnkiConnect not running"));
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, true, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -581,8 +581,10 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
-            // The local save and CloseAfterSave still happened, and the row is on disk.
-            Assert.False(store.State.IsOpen);
+            // The local save still happened (and the panel stays open showing the saved state).
+            Assert.True(store.State.IsOpen);
+            Assert.True(store.State.Card!.Saved);
+            Assert.Contains("Saved ✓", store.State.Card.SaveNote);
             Assert.Equal(1, workspace.Words.Count);
             Assert.Equal(1, new WordStore(workspace.Words.FilePath).Count);
             await WaitForLabelAsync(labels, "AnkiConnect sync failed");
@@ -608,7 +610,7 @@ namespace DiscoStudy.Core.Tests
             using var workspace = new Workspace();
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -649,7 +651,7 @@ namespace DiscoStudy.Core.Tests
             using var workspace = new Workspace();
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
-            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki));
+            using var store = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, anki));
             var labels = new ConcurrentQueue<string>();
             store.ObserveLabels(label => labels.Enqueue(label.Message));
 
@@ -682,7 +684,7 @@ namespace DiscoStudy.Core.Tests
             using var workspace = new Workspace();
             var handler = new StubHandler(Successful);
             using var anki = new AnkiConnectClient("http://127.0.0.1:8765", new HttpClient(handler));
-            using (var first = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, false, anki)))
+            using (var first = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, workspace.Words, false, anki)))
             {
                 var firstLabels = new ConcurrentQueue<string>();
                 first.ObserveLabels(label => firstLabels.Enqueue(label.Message));
@@ -696,7 +698,7 @@ namespace DiscoStudy.Core.Tests
 
             // New game session: reload words.json (with its saved note id) and save the same word again.
             var reloaded = new WordStore(workspace.Words.FilePath);
-            using var second = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, reloaded, false, false, anki));
+            using var second = new StudyStore(new StudyDependencies(Settings(), null, null, new FakeExplainer(), "cfg", null, null, reloaded, false, anki));
             var labels = new ConcurrentQueue<string>();
             second.ObserveLabels(label => labels.Enqueue(label.Message));
             second.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));

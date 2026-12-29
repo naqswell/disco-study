@@ -791,19 +791,6 @@ namespace DiscoStudy.Plugin
                 OnSettingsApplied();
             });
             _settingsCx += replyWidth + SettingsChipGap;
-            var closeLabel = "Close after save" + (settings.CloseAfterSave ? "  ✓" : string.Empty);
-            var closeWidth = MeasureWidth(closeLabel, 14, FontStyle.Bold) + 24f;
-            if (_settingsCx > 0f && _settingsCx + closeWidth > _settingsContentWidth)
-            {
-                _settingsCx = 0f;
-                _settingsY += SettingsRowH;
-            }
-
-            CreateSettingsChip(closeLabel, _settingsCx, _settingsY, SettingsChipHeight, 14, settings.CloseAfterSave, () =>
-            {
-                settings.SetCloseAfterSave(!settings.CloseAfterSave);
-                OnSettingsApplied();
-            });
             EndSettingsFlow();
 
             // AnkiConnect.

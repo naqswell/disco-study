@@ -505,7 +505,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Saving_offline_stores_the_wordnet_gloss_and_closes_the_panel_by_default()
+        public void Saving_offline_stores_the_wordnet_gloss_and_keeps_the_panel_open()
         {
             using var ws = new Workspace();
             using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
@@ -530,10 +530,12 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal(WordStore.StatusSaved, row.Status);
             Assert.EndsWith("Z", row.SavedAtUtc);
 
-            Assert.False(store.State.IsOpen);
-            Assert.Null(store.State.Card);
+            Assert.True(store.State.IsOpen);
+            Assert.NotNull(store.State.Card);
+            Assert.True(store.State.Card!.Saved);
+            Assert.Equal("Saved ✓ — word #1 in your card list.", store.State.Card.SaveNote);
             Assert.Contains(labels, l => l.StartsWith("Saved word \"squalor\"", StringComparison.Ordinal));
-            Assert.Contains(labels, l => l == "Panel closed after save");
+            Assert.DoesNotContain(labels, l => l == "Panel closed after save");
         }
 
         [Fact]
@@ -559,14 +561,16 @@ namespace DiscoStudy.Core.Tests
             Assert.Equal("This place is very poor.", row.Rephrase);
             Assert.Equal("Здесь царит нищета.", row.Translation);
             Assert.Equal(1, explainer.Calls);
-            Assert.False(store.State.IsOpen);
+            Assert.True(store.State.IsOpen);
+            Assert.True(store.State.Card!.Saved);
+            Assert.Contains("Saved ✓", store.State.Card.SaveNote);
         }
 
         [Fact]
         public async Task Saving_after_the_keyless_translate_chip_keeps_the_plain_translation()
         {
             using var ws = new Workspace();
-            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, new FakeTranslator(), ws.Words, closeAfterSave: false));
+            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, new FakeTranslator(), ws.Words));
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
@@ -581,10 +585,10 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void With_close_after_save_off_the_card_shows_the_saved_state_and_a_duplicate_keeps_one_row()
+        public void The_card_shows_the_saved_state_and_a_duplicate_keeps_one_row()
         {
             using var ws = new Workspace();
-            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words, closeAfterSave: false));
+            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
             var labels = new List<string>();
             store.ObserveLabels(label => labels.Add(label.Message));
 
@@ -595,7 +599,7 @@ namespace DiscoStudy.Core.Tests
             Assert.True(store.State.IsOpen);
             Assert.NotNull(store.State.Card);
             Assert.True(store.State.Card!.Saved);
-            Assert.Equal("Saved ✓", store.State.Card.SaveNote);
+            Assert.Equal("Saved ✓ — word #1 in your card list.", store.State.Card.SaveNote);
             Assert.Equal(1, ws.Words.Count);
 
             store.Dispatch(StudyIntent.SaveCard.Instance);
@@ -610,7 +614,7 @@ namespace DiscoStudy.Core.Tests
         public void Retapping_a_saved_word_marks_the_new_card_as_saved()
         {
             using var ws = new Workspace();
-            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words, closeAfterSave: false));
+            using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
@@ -625,7 +629,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Many_existing_saves_do_not_block_a_new_one_and_it_still_closes_the_panel()
+        public void Many_existing_saves_do_not_block_a_new_one_and_it_keeps_the_panel_open()
         {
             using var ws = new Workspace();
             using var store = new StudyStore(new StudyDependencies(OfflineSettings(), Dictionary(), null, null, "cfg", null, null, ws.Words));
@@ -641,7 +645,9 @@ namespace DiscoStudy.Core.Tests
             store.Dispatch(new StudyIntent.WordTapped(Line, "squalor"));
             store.Dispatch(StudyIntent.SaveCard.Instance);
 
-            Assert.False(store.State.IsOpen); // saved and closed like any other save
+            Assert.True(store.State.IsOpen); // saving keeps the card and panel visible
+            Assert.True(store.State.Card!.Saved);
+            Assert.Equal("Saved ✓ — word #21 in your card list.", store.State.Card.SaveNote);
             Assert.Equal(21, ws.Words.Count);
             Assert.Equal(WordStore.StatusSaved, ws.Words.Words.Single(w => w.Word == "squalor").Status);
             Assert.Contains(labels, l => l.StartsWith("Saved word \"squalor\"", StringComparison.Ordinal));
@@ -752,10 +758,12 @@ namespace DiscoStudy.Core.Tests
             Assert.EndsWith("Z", row.SavedAtUtc);
             Assert.Equal(0, ws.Words.Count);
             Assert.Equal(1, ws.Words.SentenceCount);
-            Assert.False(store.State.IsOpen);
-            Assert.Null(store.State.Card);
+            Assert.True(store.State.IsOpen);
+            Assert.NotNull(store.State.Card);
+            Assert.True(store.State.Card!.Saved);
+            Assert.Equal("Saved ✓ — sentence #1 in your card list.", store.State.Card.SaveNote);
             Assert.Contains(labels, l => l.StartsWith("Saved sentence \"The squalor here is unusual.\"", StringComparison.Ordinal));
-            Assert.Contains(labels, l => l == "Panel closed after save");
+            Assert.DoesNotContain(labels, l => l == "Panel closed after save");
         }
 
         [Fact]
@@ -777,7 +785,7 @@ namespace DiscoStudy.Core.Tests
                     "Здесь царит нищета."),
             };
             var cache = new SentenceCache(Path.Combine(ws.DirectoryPath, "sentence-cache"));
-            using var store = new StudyStore(new StudyDependencies(ConfiguredSettings(), Dictionary(), null, explainer, "cfg", cache, null, ws.Words, closeAfterSave: false));
+            using var store = new StudyStore(new StudyDependencies(ConfiguredSettings(), Dictionary(), null, explainer, "cfg", cache, null, ws.Words));
 
             store.Dispatch(new StudyIntent.Open(Line, Array.Empty<DialogueLine>()));
             store.Dispatch(new StudyIntent.SentenceRequested(Line));
@@ -888,7 +896,7 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void A_duplicate_save_with_close_after_save_on_keeps_the_panel_open_and_flags_the_card_saved()
+        public void A_duplicate_save_keeps_the_panel_open_and_flags_the_card_saved()
         {
             using var ws = new Workspace();
             ws.Words.Save(new SavedWordRequest { Word = "squalor", EntryKey = "12:34", Line = Line.Text });

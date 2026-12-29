@@ -201,8 +201,9 @@ the sentence with its first chunk clozed (whole sentence when no chunk was
 revealed), back = gist, chunk breakdown, what to notice / grammar / tone,
 translation. Re-running the export
 after more saves only adds new notes — existing cards keep their review history.
-Set `[Study] CloseAfterSave = false` in the plugin config to keep the panel open
-after saving.
+Saving never closes the panel: the card stays open with a green `✓ Saved`
+banner (and the `Save` chip turns into `✓ Saved`), so you can keep reading,
+reveal more, or save other words.
 
 If you use the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on,
 set `[Anki] ConnectUrl = http://127.0.0.1:8765` in the plugin config and every

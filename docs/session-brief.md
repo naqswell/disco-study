@@ -78,7 +78,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`, Model `qwen3.8-flash`,
   ApiKey set (user-supplied Alibaba Token Plan key, local-only — never commit/copy it; user asked
   to add it so it is left configured)**, Hotkey H, Docked true, LearnLanguage English,
-  TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true, TranslateOnlyReplies false,
+  TargetLanguage Russian, LearnerLevel B1, TranslateOnlyReplies false,
   `[Anki] ConnectUrl` empty. (`setup/plugin.cfg.before-user-alibaba` holds the pre-key defaults
   backup.)
 - **Game is closed** (wrapped up; repo published). Latest live-verified (language packs + free
@@ -164,8 +164,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   translation streak/advice (the word-card advice line still appears after 3 word translations
   in a row; streak survives close/reopen and resets on an untranslated word card replaced or
   dismissed). `Ctrl/Cmd+S` saves either card scope; a sentence save captures the English fields
-  at depth 2 and adds translation only once revealed; it closes the panel with `CloseAfterSave`
-  unless the AI answer is loading (then `RequestSentenceAsync` fills the row).
+  at depth 2 and adds translation only once revealed; saving never closes the panel and shows a
+  green `✓ Saved` chip + banner; a pending free-dictionary/AI answer still fills the row.
 - Hit-testing: word chips, speaker-name sentence triggers, reply-number triggers and card buttons
   only inside `_viewportRect`; same word click again dismisses card; `×` dismisses; the top row
   is display-only (notice).
@@ -232,8 +232,7 @@ Sentence 3 / Paragraph 2 / RepliesGroup 1; TranslationRevealed false for replies
 `ParagraphRequested(anchorSeq?)`, `RepliesGroupRequested`, `SentenceRequested(..., sentenceIndex)`
 drill-down, messages `ParagraphUpdated`/`RepliesUpdated`, `IExplainer` paragraph/replies methods
 (default interface implementations throw for old fakes), `StudyDependencies` mutable
-`CloseAfterSave`/`TranslateOnlyReplies`/`AnkiConnect` + `ParagraphCache`/`RepliesGroupCache`,
-`Mvi/Store.cs`. Apple helper (`tools/apple-intelligence/DiscoStudyAppleAI.swift`) extended with
+`TranslateOnlyReplies`/`AnkiConnect` + `ParagraphCache`/`RepliesGroupCache`, `Mvi/Store.cs`. Apple helper (`tools/apple-intelligence/DiscoStudyAppleAI.swift`) extended with
 `@Generable` paragraph/replies schemas and kinds `paragraph`/`replies`; rebuilt with
 `scripts/build-apple-ai.sh` (release helper deployed).
 `StudyPanelBehaviour.cs` (~4700 lines incl partial `StudyPanelBehaviour.Settings.cs`, legacy
@@ -332,14 +331,14 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   only wraps the network call/cache so reducer exceptions are not mislabelled as request failures.
   Generic store tests in `MviStoreTests.cs`; StudyStore observer-error test in `StudyStoreTests.cs`.
 - Store/state: `StudyIntent.SaveCard`, `StudyMsg.CardSaved`, `StudyCard.Saved`/`SaveNote`,
-  `StudyDependencies.SavedWords`/`CloseAfterSave`; tapping never writes; deck save closes the
-  panel when `CloseAfterSave` is on; tray/duplicate/full keep it open and show the note under the
-  AI header; re-tapping a saved word shows `✓ Saved`.
-- Plugin: `[Study] CloseAfterSave` config (default true); `WordStore` at
-  `BepInEx/plugins/DiscoStudy/words.json`; gold `Save` chip right-aligned in the word/phrase
-  AND sentence card AI header row (muted `✓ Saved` after saving; `SaveNote` under the header for
-  duplicate/waiting/failure); `Ctrl/Cmd+S` saves any open card (consumed even with no card so it
-  never falls through to plain `S`).
+  `StudyDependencies.SavedWords`; tapping never writes; saving always keeps the panel open and
+  marks the card saved; duplicate/failure show their note under the AI header; re-tapping a saved
+  word shows `✓ Saved`.
+- Plugin: `WordStore` at `BepInEx/plugins/DiscoStudy/words.json`; gold `Save` chip right-aligned
+  in the word/phrase AND sentence card AI header row (turns green `✓ Saved` after saving); a
+  rounded banner under the header (green success `Saved ✓ — word #N in your card list.`, gold
+  duplicate, red failure/waiting note); `Ctrl/Cmd+S` saves any open card (consumed even with no
+  card so it never falls through to plain `S`).
 - Review fixes applied after the subagent review: saving while the AI card is still loading keeps
   the panel open and `WordStore.UpdateAnswers` fills the row when `LlmUpdated(Success)` lands
   (no auto-close while loading); unknown/missing stored statuses preserved (only empty → learning)
@@ -476,7 +475,7 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   `allowDuplicate=false, duplicateScope=deck`, tags split from `disco-study lang::<slug>`.
   Duplicate error → `AlreadyInAnki` label; other errors/timeouts/HTTP failures → label
   `AnkiConnect push failed (the card is still saved locally): …`, never blocking or undoing the
-  local save (async fire-and-forget in StudyStore; panel still closes per CloseAfterSave). Known
+  local save (async fire-and-forget in StudyStore; saving now always keeps the panel open). Known
   limit: push happens at save time with the answers revealed then; later reveals update
   `words.json` (and re-exporting the `.apkg` includes them) but are not re-pushed to AnkiConnect.
   Core tests in `AnkiConnectTests.cs` (stub HttpMessageHandler + save-flow). Live-verified against
@@ -547,13 +546,13 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   learned-language hint mentions WordNet is English-only), learner level A1–C2, AI provider
   (Auto / Apple Intelligence / OpenAI-compatible, unavailable reason shown), model presets +
   Edit…, endpoint presets (OpenAI/OpenRouter/Ollama/LM Studio) + Edit…, API key (masked, Set
-  count, Edit…/Clear), study toggles (`Translate only replies`, `Close after save` with ✓ +
-  gold when on), AnkiConnect (Off / Local 127.0.0.1:8765 / Edit…/Clear) and footer note that
+  count, Edit…/Clear), study toggle (`Translate only replies` with ✓ + gold when on),
+  AnkiConnect (Off / Local 127.0.0.1:8765 / Edit…/Clear) and footer note that
   changes apply immediately and save to `BepInEx/config/dev.discostudy.plugin.cfg`. On-screen
   keyboard modal (digits/letters/Shift/`. - _ : / @`/Space/Del/Clear/Paste from clipboard/
   Cancel/Done) is mouse-only so typing never triggers game hotkeys. `SettingsController` holds
   the ConfigEntries and applies each change live to the shared `LlmSettings` and
-  `StudyDependencies` (`CloseAfterSave`, `TranslateOnlyReplies`, recreated `AnkiConnectClient`),
+  `StudyDependencies` (`TranslateOnlyReplies`, recreated `AnkiConnectClient`),
   saves the config, and the panel rebuilds the open card (`OnSettingsApplied`). `LlmRouter`
   picks Apple vs OpenAI per request; both clients are created at load and the Apple helper is
   probed whenever present on macOS so switching to Apple works live. Core tests in
@@ -742,6 +741,20 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
     `anything` → free web dictionary 2 senses + `Translate to Russian` both completed, Settings
     summary shows `WordNet (English) · Wiktionary English → Russian · free web dictionary +
     translator (online fallback)`; game closed, config restored (Alibaba key intact), test pack removed.
+- **Save always keeps the panel open + clearer success indicator (2026-12-29)**: removed the
+  `CloseAfterSave` option entirely (BepInEx config binding, `SettingsController` field/property/
+  setter, `StudyDependencies.CloseAfterSave`, Settings overlay `Close after save` chip, Core
+  auto-close branches for word and sentence saves; old config key is ignored if present).
+  Saving now always leaves the panel/card open. `StudyStore` sets a richer note on a new save:
+  `Saved ✓ — word #N in your card list.` / `Saved ✓ — sentence #N in your card list.` (plus the
+  waiting note when a free-dictionary/AI answer is still loading); duplicates keep
+  `Already saved — not added again.`. UI: the `Save` chip turns green `✓ Saved`, and
+  `DrawSaveBanner` shows a rounded banner under the card header — green for success, gold for
+  duplicate, red for failure/unavailable. Tests updated for always-open behavior (including
+  AnkiConnect failure/save flow, sentence saves, SettingsCore live settings); 371 Core tests pass.
+  Live save click could not be re-run this turn because the loaded game state was in the
+  overworld where Kim would not open dialogue; UI code builds clean and was previously
+  live-verified for save + AnkiConnect.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief, review 4). Total tests
   after session: 371 Core + 28 Python. Deployed Release DLLs are the latest build.
 

@@ -41,7 +41,6 @@ namespace DiscoStudy.Core
             SentenceCache? sentenceCache = null,
             ITranslator? translator = null,
             WordStore? savedWords = null,
-            bool closeAfterSave = true,
             bool translateOnlyReplies = false,
             AnkiConnectClient? ankiConnect = null,
             ParagraphCache? paragraphCache = null,
@@ -57,7 +56,6 @@ namespace DiscoStudy.Core
             SentenceCache = sentenceCache;
             Translator = translator;
             SavedWords = savedWords;
-            CloseAfterSave = closeAfterSave;
             TranslateOnlyReplies = translateOnlyReplies;
             AnkiConnect = ankiConnect;
             ParagraphCache = paragraphCache;
@@ -87,9 +85,6 @@ namespace DiscoStudy.Core
 
         /// <summary>Local saved-word list (null when it could not be opened: saving is then unavailable).</summary>
         public WordStore? SavedWords { get; }
-
-        /// <summary>Hide the panel right after a word is saved to the word list (mutable: the in-game settings apply live).</summary>
-        public bool CloseAfterSave { get; set; }
 
         /// <summary>
         /// When true, sentence cards of NPC/other spoken lines never show or fetch a translation:
@@ -1820,9 +1815,9 @@ namespace DiscoStudy.Core
 
         /// <summary>
         /// Explicit Save on the open word/phrase card: snapshots what the card shows right now into
-        /// the local saved-word list. Nothing is written by tapping a word or opening a card. A new
-        /// save closes the panel when CloseAfterSave is on; an already-saved word keeps it open and
-        /// shows the note under the card header.
+        /// the local saved-word list. Nothing is written by tapping a word or opening a card. The
+        /// panel always stays open and shows a saved confirmation banner; an already-saved word
+        /// shows the duplicate note under the card header.
         /// </summary>
         private void ExecuteSaveCard(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
@@ -1866,7 +1861,9 @@ namespace DiscoStudy.Core
             var waitingNote = waitingForDictionary
                 ? " The free dictionary answer will be added when it arrives."
                 : " The AI answer will be added when it arrives.";
-            var note = waitingForAnswer ? result.Note + waitingNote : result.Note;
+            var note = result.Added
+                ? "Saved ✓ — word #" + result.TotalCount + " in your card list." + (waitingForAnswer ? waitingNote : string.Empty)
+                : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
             if (_dependencies.AnkiConnect != null && result.Word != null && !waitingForAnswer)
             {
@@ -1881,14 +1878,8 @@ namespace DiscoStudy.Core
                 case SaveOutcome.Saved:
                     context.Publish(new StudyLabel(
                         $"Saved word \"{card.Word}\" from {card.Line.Key} to the word list (#{result.TotalCount}): \"{StudyFormat.Clip(card.Line.Text, 60)}\""));
-                    // Keep the panel open while the AI or free-dictionary answer is still loading:
-                    // its arrival fills the row's answers/gloss so closing now would strand a partial row.
-                    if (_dependencies.CloseAfterSave && !waitingForAnswer)
-                    {
-                        context.Send(StudyMsg.PanelClosed.Instance);
-                        context.Publish(new StudyLabel("Panel closed after save"));
-                    }
-
+                    // The panel always stays open: the card shows the saved banner and any late
+                    // AI/free-dictionary answer still fills the saved row.
                     break;
 
                 case SaveOutcome.Duplicate:
@@ -1899,8 +1890,8 @@ namespace DiscoStudy.Core
 
         /// <summary>
         /// Explicit Save on the open sentence card: snapshots the revealed sentence answers into the
-        /// saved sentence list. Keeps the panel open while the AI answer is still loading so the
-        /// row can be filled when it arrives; otherwise CloseAfterSave closes it like a word save.
+        /// saved sentence list. The panel always stays open and shows a saved confirmation banner;
+        /// a save made while the AI answer is still loading stays open until it fills the row.
         /// </summary>
         private void ExecuteSaveSentenceCard(StudyState state, StudyCard card, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
@@ -1926,7 +1917,9 @@ namespace DiscoStudy.Core
 
             var saved = card.Saved || result.Added || result.Outcome == SaveOutcome.Duplicate;
             var waitingForAi = result.Added && card.SentenceStatus == LlmStatus.Loading;
-            var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
+            var note = result.Added
+                ? "Saved ✓ — sentence #" + result.TotalCount + " in your card list." + (waitingForAi ? " The AI answer will be added when it arrives." : string.Empty)
+                : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
             if (_dependencies.AnkiConnect != null && result.Sentence != null && !waitingForAi)
             {
@@ -1938,12 +1931,8 @@ namespace DiscoStudy.Core
                 case SaveOutcome.Saved:
                     context.Publish(new StudyLabel(
                         $"Saved sentence \"{StudyFormat.Clip(card.Sentence, 60)}\" from {card.Line.Key} to the sentence list (#{result.TotalCount})"));
-                    if (_dependencies.CloseAfterSave && !waitingForAi)
-                    {
-                        context.Send(StudyMsg.PanelClosed.Instance);
-                        context.Publish(new StudyLabel("Panel closed after save"));
-                    }
-
+                    // The panel always stays open: the card shows the saved banner and any late
+                    // AI answer still fills the saved row.
                     break;
 
                 case SaveOutcome.Duplicate:

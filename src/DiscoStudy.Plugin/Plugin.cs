@@ -100,11 +100,6 @@ namespace DiscoStudy.Plugin
                 "LearnerLevel",
                 "B1",
                 "Learner level used in the prompt (A1-C2).");
-            var closeAfterSave = Config.Bind(
-                "Study",
-                "CloseAfterSave",
-                true,
-                "Hide the study panel right after a card is saved into the deck (duplicates and saves still waiting for the AI answer keep the panel open).");
             var translateOnlyReplies = Config.Bind(
                 "Study",
                 "TranslateOnlyReplies",
@@ -317,7 +312,6 @@ namespace DiscoStudy.Plugin
                 sentenceCache,
                 translator,
                 wordStore,
-                closeAfterSave.Value,
                 translateOnlyReplies.Value,
                 null,
                 paragraphCache,
@@ -336,7 +330,6 @@ namespace DiscoStudy.Plugin
                 learnLanguage,
                 targetLanguage,
                 learnerLevel,
-                closeAfterSave,
                 translateOnlyReplies,
                 ankiConnectUrl);
             _settingsController = settingsController;

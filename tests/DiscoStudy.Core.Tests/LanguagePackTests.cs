@@ -671,7 +671,6 @@ namespace DiscoStudy.Core.Tests
                 dictionary: WordNetDictionary.Load(new StringReader("know\tv\tbe aware\t\n")),
                 configFilePath: "cfg",
                 savedWords: words,
-                closeAfterSave: true,
                 freeDictionary: free));
             var line = new DialogueLine("Kim", "A smartphone appeared.", 9, 11);
             store.Dispatch(new StudyIntent.Open(line, Array.Empty<DialogueLine>()));

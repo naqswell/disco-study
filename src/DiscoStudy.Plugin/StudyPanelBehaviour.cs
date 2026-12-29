@@ -114,6 +114,12 @@ namespace DiscoStudy.Plugin
         private static readonly Color MutedChipBgColor = new Color(0.11f, 0.125f, 0.15f, 1f);
         private static readonly Color BodyTextColor = new Color(0.94f, 0.94f, 0.93f, 1f);
         private static readonly Color SoftTextColor = new Color(0.62f, 0.65f, 0.69f, 1f);
+        private static readonly Color SavedColor = new Color(0.58f, 0.90f, 0.68f, 1f);
+        private static readonly Color SavedChipBg = new Color(0.10f, 0.23f, 0.15f, 1f);
+        private static readonly Color SavedChipHover = new Color(0.14f, 0.32f, 0.21f, 1f);
+        private static readonly Color SavedBannerBg = new Color(0.08f, 0.21f, 0.13f, 0.92f);
+        private static readonly Color DuplicateBannerBg = new Color(0.20f, 0.17f, 0.10f, 0.88f);
+        private static readonly Color FailedBannerBg = new Color(0.18f, 0.07f, 0.07f, 0.88f);
 
         private struct Chip
         {
@@ -2180,6 +2186,45 @@ namespace DiscoStudy.Plugin
         }
 
         /// <summary>
+        /// Prominent card banner for the Save result: green success box ("Saved ✓ — word #3 in your
+        /// card list."), gold duplicate note, or red error. The panel always stays open after Save.
+        /// </summary>
+        private void DrawSaveBanner(StudyCard card, ref float y)
+        {
+            if (string.IsNullOrEmpty(card.SaveNote))
+            {
+                return;
+            }
+
+            var note = card.SaveNote;
+            var success = card.Saved && note.StartsWith("Saved", StringComparison.Ordinal);
+            var duplicate = note.StartsWith("Already saved", StringComparison.Ordinal);
+            var textColor = success ? SavedColor : duplicate ? GoldColor : ErrorTextColor;
+            var background = success ? SavedBannerBg : duplicate ? DuplicateBannerBg : FailedBannerBg;
+            var style = success ? FontStyle.Bold : FontStyle.Normal;
+            var lines = WrapLines(note, 15, ContentWidth - 20f, style);
+            var height = Mathf.Max(34f, lines.Count * 20f + 14f);
+
+            var bgGo = new GameObject("SaveBannerBg");
+            var bg = bgGo.AddComponent<Image>();
+            bg.sprite = RoundedSprite();
+            bg.type = Image.Type.Sliced;
+            bg.color = background;
+            bg.raycastTarget = false;
+            var bgRect = bg.rectTransform;
+            bgRect.SetParent(_cardContent!, false);
+            TopLeft(bgRect, 0f, y, ContentWidth, height);
+            _cardObjects.Add(bgGo);
+
+            var label = CreateText(_cardContent!, "SaveBannerText", 15, textColor, style, TextAnchor.UpperLeft);
+            label.horizontalOverflow = HorizontalWrapMode.Overflow;
+            label.text = string.Join("\n", lines);
+            TopLeft(label.rectTransform, 10f, y + 7f, ContentWidth - 20f, height - 10f);
+            _cardObjects.Add(label.gameObject);
+            y += height + 8f;
+        }
+
+        /// <summary>
         /// Sentence card: one click opens the full explanation — Gist, verbatim chunks, What to
         /// notice / Grammar / Tone and Translation together (no reveal ladder). Offline shows the
         /// AI-off note plus the keyless Translate fallback; errors show Try again + Translate.
@@ -2217,9 +2262,9 @@ namespace DiscoStudy.Plugin
                 ContentWidth - 34f,
                 2f,
                 () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
-                card.Saved ? SoftTextColor : GoldColor,
-                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
-                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
+                card.Saved ? SavedColor : GoldColor,
+                card.Saved ? SavedChipBg : PrimaryChipBg,
+                card.Saved ? SavedChipHover : PrimaryChipHover,
                 rightAligned: true);
             y += 38f;
 
@@ -2256,10 +2301,7 @@ namespace DiscoStudy.Plugin
                 y += quoteHeight + 10f;
             }
 
-            if (!string.IsNullOrEmpty(card.SaveNote))
-            {
-                y += CardBlock(card.SaveNote, 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 6f;
-            }
+            DrawSaveBanner(card, ref y);
 
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
             var info = card.SentenceInfo;
@@ -2950,16 +2992,13 @@ namespace DiscoStudy.Plugin
                 ContentWidth - 2f,
                 y - 3f,
                 () => _store?.Dispatch(StudyIntent.SaveCard.Instance),
-                card.Saved ? SoftTextColor : GoldColor,
-                card.Saved ? new Color(0.10f, 0.115f, 0.14f, 1f) : PrimaryChipBg,
-                card.Saved ? new Color(0.15f, 0.17f, 0.21f, 1f) : PrimaryChipHover,
+                card.Saved ? SavedColor : GoldColor,
+                card.Saved ? SavedChipBg : PrimaryChipBg,
+                card.Saved ? SavedChipHover : PrimaryChipHover,
                 rightAligned: true);
             y += 38f;
 
-            if (!string.IsNullOrEmpty(card.SaveNote))
-            {
-                y += CardBlock(card.SaveNote, 15, GoldColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 6f;
-            }
+            DrawSaveBanner(card, ref y);
 
             var depth = card.RevealDepth;
 

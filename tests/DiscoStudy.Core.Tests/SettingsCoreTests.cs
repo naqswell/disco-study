@@ -288,26 +288,32 @@ namespace DiscoStudy.Core.Tests
         }
 
         [Fact]
-        public void Close_after_save_can_be_toggled_live_on_the_dependencies()
+        public void Saving_always_keeps_the_panel_open_and_marks_the_card_saved()
         {
             var dir = Path.Combine(Path.GetTempPath(), "discostudy-live-settings-" + Guid.NewGuid().ToString("N"));
             try
             {
                 var settings = new LlmSettings { ApiKey = string.Empty, Model = "m", TargetLanguage = "Russian" };
                 var words = new WordStore(Path.Combine(dir, "words.json"));
-                var deps = new StudyDependencies(settings, null, null, null, "cfg", null, null, words, closeAfterSave: false);
+                var deps = new StudyDependencies(settings, null, null, null, "cfg", null, null, words);
                 using var store = new StudyStore(deps);
                 var line = new DialogueLine("Kim Kitsuragi", "The case is closed.", 12, 34);
 
                 store.Dispatch(new StudyIntent.Open(line, Array.Empty<DialogueLine>()));
                 store.Dispatch(new StudyIntent.WordTapped(line, "case"));
                 store.Dispatch(StudyIntent.SaveCard.Instance);
-                Assert.True(store.State.IsOpen); // CloseAfterSave off: stays open
 
-                deps.CloseAfterSave = true;
+                Assert.True(store.State.IsOpen);
+                Assert.NotNull(store.State.Card);
+                Assert.True(store.State.Card!.Saved);
+                Assert.Contains("Saved ✓", store.State.Card.SaveNote);
+                Assert.Equal(1, words.Count);
+
                 store.Dispatch(new StudyIntent.WordTapped(line, "closed"));
                 store.Dispatch(StudyIntent.SaveCard.Instance);
-                Assert.False(store.State.IsOpen); // now on: closes after the new save
+                Assert.True(store.State.IsOpen);
+                Assert.True(store.State.Card!.Saved);
+                Assert.Equal(2, words.Count);
             }
             finally
             {

@@ -58,7 +58,7 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   orchestration, and log labels. `SentenceEligibility` is the pure filter for sentence-card requests.
   `IExplainer` is the thin seam over `OpenAiCompatibleClient`; `StudyDependencies` carries the
   dictionaries, language packs, free web dictionary/translator, settings, cache, explainer,
-  config path, `WordStore` and `CloseAfterSave` from the plugin.
+  config path and `WordStore` from the plugin.
 - `WordStore` + `AnkiExporter` — saved word/phrase and sentence-card lists (explicit Save only)
   and cloze note building for both (`DiscoStudy Sentence Cloze`, `DiscoStudy Sentence`). See
   "Save + Anki export" below. `AnkiConnectClient` is the optional push to a running Anki desktop
@@ -323,14 +323,14 @@ game shows dialogue line
   glm-5.4; local endpoints → llama3.2:3b, llama3.1:8b, qwen2.5:7b, mistral; other/custom endpoints
   → all common presets; Edit… still accepts any model id), endpoint presets (OpenAI, Alibaba
   Token Plan `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`,
-  OpenRouter, Ollama, LM Studio), API key (masked, with Edit/Clear), study
-  toggles (Translate only replies, Close after save), and AnkiConnect URL (Off / Local / custom).
+  OpenRouter, Ollama, LM Studio), API key (masked, with Edit/Clear), the study
+  toggle (Translate only replies), and AnkiConnect URL (Off / Local / custom).
   Every control is mouse-clickable; each section has an Edit… chip opening a modal on-screen
   keyboard (rows for digits, letters, Shift, symbols `. - _ : / @`, Space, Del, Clear, Paste from
   clipboard, Cancel, Done) so typing a model name, endpoint, API key, custom language or Anki
   URL never touches the game's keyboard shortcuts. Clicking a chip/toggle or Done applies the
   change immediately: `SettingsController` updates the shared mutable `LlmSettings` and
-  `StudyDependencies.CloseAfterSave/TranslateOnlyReplies/AnkiConnect`, writes the BepInEx
+  `StudyDependencies.TranslateOnlyReplies/AnkiConnect`, writes the BepInEx
   `ConfigEntry` values and saves the config file; the open card is rebuilt so language labels and
   Translate chips follow. Both LLM clients are created once at load; Core `LlmRouter` routes each
   request to Apple Intelligence or the OpenAI-compatible client from the live
@@ -552,9 +552,10 @@ game shows dialogue line
   again."), while another line is a new row. There are **no session caps, trays, schedules or
   learning statuses** in the mod: it only mines cards (lookup + explicit Save) and every saved
   card is exported; how cards are learned is left to the reader (Anki deck options, scheduling,
-  or anything else). With `[Study] CloseAfterSave` (default true) a new save hides the panel
-  right away (`PanelClosed`); a duplicate keeps it open and shows the note under the AI header,
-  and a save made while the AI reply is still loading also keeps it open: when
+  or anything else). Saving always keeps the panel open: the `Save` chip turns green
+  `✓ Saved` and a green banner under the header shows `Saved ✓ — word #N in your card list.`
+  (duplicate: gold `Already saved — not added again.`; failure: red note); a save made while
+  the free dictionary or AI reply is still loading also keeps it open: when
   `LlmUpdated(Success)` lands for a saved word, `WordStore.UpdateAnswers` fills meaning /
   rephrase / translation; when `SentenceUpdated(Success)` lands for a saved sentence,
   `UpdateSentenceAnswers` fills the revealed gist/chunks/key chunk. Later reveals of a saved
@@ -619,7 +620,7 @@ game shows dialogue line
   without affecting the game.
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
   (`Provider`, `BaseUrl`, `ApiKey`, `Model`), `[Study]` (`Hotkey`, `LearnLanguage`,
-  `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`, `TranslateOnlyReplies`) and `[Anki]`
+  `TargetLanguage`, `LearnerLevel`, `TranslateOnlyReplies`) and `[Anki]`
   (`ConnectUrl`, empty = off; e.g. `http://127.0.0.1:8765` pushes each save to AnkiConnect).
   Except `Hotkey`/`Docked`, these are also editable live in the in-game settings overlay, which
   writes them back to the same config file (`SettingsController`). **`LearnLanguage` is the language being

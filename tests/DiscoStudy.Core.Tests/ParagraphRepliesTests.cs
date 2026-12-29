@@ -388,7 +388,6 @@ namespace DiscoStudy.Core.Tests
                 null,
                 translator,
                 null,
-                true,
                 translateOnlyReplies,
                 null,
                 new ParagraphCache(Path.Combine(dir, "p")),

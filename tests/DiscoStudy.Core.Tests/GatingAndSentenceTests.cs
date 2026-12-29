@@ -277,8 +277,7 @@ namespace DiscoStudy.Core.Tests
                     "cfg",
                     SentenceCache,
                     withTranslator ? new Translator() : null,
-                    Words,
-                    closeAfterSave: false));
+                    Words));
             }
 
             public string Dir { get; }

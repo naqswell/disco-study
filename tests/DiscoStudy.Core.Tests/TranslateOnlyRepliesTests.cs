@@ -63,7 +63,6 @@ namespace DiscoStudy.Core.Tests
                 null,
                 translator,
                 null,
-                true,
                 translateOnlyReplies));
         }
 
