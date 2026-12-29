@@ -573,6 +573,38 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
     was wheel-scrolled (pooling/fast path exercised with card content). Test caches (incl.
     paragraph-cache/replies-cache mock answers), words.json deleted; cfg restored from
     `setup/plugin.cfg.before-settings-ui`; game closed.
+- **Live-tested blocked items (2026-12-29)**:
+  - **Alibaba Token Plan (cloud OpenAI-compatible)**: config set to `Provider=openai`,
+    `BaseUrl=https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`,
+    `Model=qwen3.8-flash`, API key taken from the user's local opencode credential store (never
+    printed/stored in repo; cfg restored to empty key afterwards). In game: word `again` rung 2
+    returned a real answer (`LLM card shown ... meaning="В этой фразе — «снова, ещё раз»..."`),
+    rungs 3 and 4 (meaning + translation) worked; reply sentence card returned a real gist +
+    chunks + translation; cloud call latency ~a few seconds; cache keys used model
+    `qwen3.8-flash`. Settings overlay showed the live status line `AI: OpenAI-compatible ·
+    qwen3.8-flash @ https://token-plan...`.
+  - **Non-English `LearnLanguage`**: switched via the in-game Settings overlay from English to
+    German (cfg persisted `LearnLanguage = German`, TargetLanguage Russian). Tapping `again`
+    logged no `WordNet:` line (WordNet skipped), the word card omitted the DICTIONARY/SYNONYMS
+    blocks, and `Show me more` sent the German-learned-language prompt to Alibaba; answer had
+    German rephrase `Erzähl mir noch einmal von dem Fall.` with Russian translation. Caveat: the
+    game dialogue itself is still English, so this verifies the language-agnostic prompt/WordNet/
+    UI path, not a native German game install. Settings restored to English.
+  - **Real Anki desktop + AnkiConnect**: launched the installed Anki GUI (`open -a Anki`; the
+    pre-existing `anki --syncserver` process on 8095 was left untouched), AnkiConnect add-on
+    replied on `127.0.0.1:8765`; configured `[Anki] ConnectUrl=http://127.0.0.1:8765`. Saving
+    word `again` at rung 2 created the real `Disco Study` deck + `DiscoStudy Sentence Cloze`
+    model (`createDeck`/`modelNames`/`createModel`/`addNote`) and note
+    `1798558649655` with correct Text/Back Extra; revealing rung 3 and rung 4 sent real
+    `updateNoteFields` calls and `notesInfo` showed the Russian meaning, rephrase and
+    `Translation · Russian` in the same note. Saving the reply sentence card created the
+    `DiscoStudy Sentence` model and note `1798558704093` with the key chunk clozed; revealing its
+    translation updated Back Extra with the Russian translation. Verified via AnkiConnect
+    `notesInfo`. Cleaned up: `deleteNotes` removed both test notes, the empty `Disco Study` deck
+    was deleted (`deleteDecks`), the Anki GUI we launched was closed (pre-existing syncserver
+    still running); the empty note types `DiscoStudy Sentence Cloze` / `DiscoStudy Sentence`
+    remain in the collection (AnkiConnect has no deleteModel; the mod reuses them on next save).
+    No user decks/notes touched.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
   session: 337 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
@@ -608,10 +640,10 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 5. **Translation scope**: done via `Study.TranslateOnlyReplies` (default false) with a
    `Translate only replies` toggle chip in the in-game settings overlay; user asked for it to be
    a UI toggle (kept default false; user can flip it in Settings).
-6. **Blocked on user**: cloud LLM API key not live-tested (Apple Intelligence is live-tested;
-   OpenAI-compatible path remains mock-tested), non-English `LearnLanguage` not live-tested,
-   Windows build/test (`scripts/install-windows.ps1` missing; `.bat` launcher untested), real
-   AnkiConnect/Anki test. Repo is published on GitHub (`naqswell/disco-study`).
+6. **Blocked on user**: Windows build/test (`scripts/install-windows.ps1` missing; `.bat`
+   launcher untested). Cloud OpenAI-compatible LLM (Alibaba Token Plan), non-English
+   `LearnLanguage` code path and real Anki desktop + AnkiConnect were live-tested on 2026-12-29
+   (see below). Repo is published on GitHub (`naqswell/disco-study`).
 7. Verify after any change: run tests, build Release, deploy, screenshot-verify in game, commit
    after each increment. Re-review with a subagent after big increments.
    Live-test setup used this session: `setup/mock_ankiconnect.py` (fake AnkiConnect on port 8799,
