@@ -65,10 +65,13 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   DiscoStudyAppleAI + data/wordnet-en.tsv). `<game>` = `/Users/mini/Library/Application Support/Steam/steamapps/common/Disco Elysium`.
   `DiscoStudyAppleAI` is built by `scripts/build-apple-ai.sh` (swiftc, arm64, min macOS 26.0);
   `install-macos.sh` copies a prebuilt helper or builds it.
-- Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — Provider auto (resolves to
-  `apple-intelligence` on this M4 Mac), ApiKey empty, BaseUrl https://api.openai.com/v1, Model
-  gpt-4o-mini, Hotkey H, Docked true, LearnLanguage English, TargetLanguage Russian, LearnerLevel
-  B1, CloseAfterSave true, TranslateOnlyReplies false, `[Anki] ConnectUrl` empty.
+- Config: `<game>/BepInEx/config/dev.discostudy.plugin.cfg` — **Provider openai, BaseUrl
+  `https://token-plan.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1`, Model `qwen3.8-flash`,
+  ApiKey set (user-supplied Alibaba Token Plan key, local-only — never commit/copy it; user asked
+  to add it so it is left configured)**, Hotkey H, Docked true, LearnLanguage English,
+  TargetLanguage Russian, LearnerLevel B1, CloseAfterSave true, TranslateOnlyReplies false,
+  `[Anki] ConnectUrl` empty. (`setup/plugin.cfg.before-user-alibaba` holds the pre-key defaults
+  backup.)
 - **Game is closed** (wrapped up; repo published). Live-verified this session on the latest DLLs:
   default config panel + on-device word card rung 2 (Apple Intelligence real call) + reply-option
   sentence card (GIST/BREAKDOWN/etc + `Translate to Russian` button works); with
@@ -623,6 +626,15 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   (`LLM card shown ... language=Russian`). Note: qwen3.8-flash took ~15–25 s for that long
   line/word. Game closed afterwards, cfg restored to defaults, test `words.json` and all caches
   cleared.
+- **User-supplied Alibaba Token Plan key tried live (2026-12-29)**: validated the key against
+  `/models` (25 models) and a chat completion (~1.6s), set it in the local plugin config with
+  `Provider=openai`, `BaseUrl=…/compatible-mode/v1`, `Model=qwen3.8-flash`, and verified in game:
+  word `again` rung 2/3/4 returned real Russian meaning/rephrase/translation; reply sentence card
+  (`29:90`) returned gist/chunks/notice/grammar/tone/translation; replies-group card (5 options)
+  returned plain meanings, tones and difference. Key was NOT copied to the repo/docs; temporary
+  copy in setup was deleted; game closed; config left pointing at Alibaba Token Plan +
+  `qwen3.8-flash` with the key set so the user can keep using it (no `words.json` created; real
+  test answers remain in the local caches for `again`/29:90/29:121).
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
   session: 338 Core + 20 Python. Deployed Release DLLs are the latest build.
 
