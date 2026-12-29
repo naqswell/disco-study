@@ -115,7 +115,10 @@ python3 -m unittest discover -s tools/anki -p "test_*.py"   # Anki exporter test
   HTTP endpoint when the key is set; `Provider = apple` forces Apple Intelligence).
   Set `[Study] LearnLanguage` for the language you are learning (default `English`;
   WordNet only applies to English) and `[Study] TargetLanguage` for the language
-  of explanations and translations.
+  of explanations and translations. `[Study] TranslateOnlyReplies = true` (default
+  `false`) keeps NPC sentence cards in the language you are learning and shows the
+  `Translate to <language>` button only on your own reply option cards (word cards
+  keep their full ladder).
 
 `tools/wordnet/build_wordnet.py` is the first toolbox item; pack builder and Easy English
 generator come in later steps.

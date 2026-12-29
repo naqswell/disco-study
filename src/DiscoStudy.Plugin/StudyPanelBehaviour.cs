@@ -2191,6 +2191,9 @@ namespace DiscoStudy.Plugin
             var status = card.SentenceStatus ?? LlmStatus.NotConfigured;
             var info = card.SentenceInfo;
             var hasAnswer = (status == LlmStatus.Success || status == LlmStatus.Cached) && info != null;
+            // TranslateOnlyReplies: NPC sentence cards stay in the language being learned; only
+            // the player's own reply option cards show the Translate control.
+            var translationAllowed = !dependencies.TranslateOnlyReplies || card.IsReplyOption;
 
             if (status == LlmStatus.Loading)
             {
@@ -2201,15 +2204,18 @@ namespace DiscoStudy.Plugin
                 y += CardBlock("AI error: " + card.ErrorMessage, 16, ErrorTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 8f;
                 PrimaryCardChip("✦ Try again", 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
                 y += 38f;
-                if (card.TranslationStatus != null)
+                if (translationAllowed)
                 {
-                    DrawTranslationSection(card, null, language, ref y);
-                }
+                    if (card.TranslationStatus != null)
+                    {
+                        DrawTranslationSection(card, null, language, ref y);
+                    }
 
-                if (!TranslationBusy(card))
-                {
-                    CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                    y += 38f;
+                    if (!TranslationBusy(card))
+                    {
+                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                        y += 38f;
+                    }
                 }
             }
             else if (!hasAnswer)
@@ -2218,15 +2224,18 @@ namespace DiscoStudy.Plugin
                     ? "AI client is not initialised."
                     : "AI explanation is off — add Llm.ApiKey in the plugin config.";
                 y += CardBlock(hint, 15, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.4f) + 8f;
-                if (card.TranslationStatus != null)
+                if (translationAllowed)
                 {
-                    DrawTranslationSection(card, null, language, ref y);
-                }
+                    if (card.TranslationStatus != null)
+                    {
+                        DrawTranslationSection(card, null, language, ref y);
+                    }
 
-                if (!TranslationBusy(card))
-                {
-                    CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                    y += 38f;
+                    if (!TranslationBusy(card))
+                    {
+                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                        y += 38f;
+                    }
                 }
             }
             else
@@ -2278,19 +2287,22 @@ namespace DiscoStudy.Plugin
                     y += CardBlock(info.Tone, 16, SoftTextColor, FontStyle.Normal, 0f, y, ContentWidth, 1.375f) + 6f;
                 }
 
-                if (card.RevealDepth >= card.FinalDepth || card.TranslationStatus != null)
+                if (translationAllowed)
                 {
-                    DrawTranslationSection(card, info, language, ref y);
-                }
-                else if (info.Translation.Length > 0)
-                {
-                    PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
-                    y += 38f;
-                }
-                else if (!TranslationBusy(card))
-                {
-                    CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
-                    y += 38f;
+                    if (card.RevealDepth >= card.FinalDepth || card.TranslationStatus != null)
+                    {
+                        DrawTranslationSection(card, info, language, ref y);
+                    }
+                    else if (info.Translation.Length > 0)
+                    {
+                        PrimaryCardChip("Translate to " + language, 0f, y, () => _store?.Dispatch(StudyIntent.RevealNext.Instance));
+                        y += 38f;
+                    }
+                    else if (!TranslationBusy(card))
+                    {
+                        CardActionChip("Translate to " + language, 14, 0f, y, () => _store?.Dispatch(StudyIntent.TranslateTapped.Instance));
+                        y += 38f;
+                    }
                 }
             }
 
@@ -3750,6 +3762,14 @@ namespace DiscoStudy.Plugin
             if (card == null || card.TranslationRevealed)
             {
                 return;
+            }
+
+            if (card.Scope == StudyCardScope.Sentence &&
+                !card.IsReplyOption &&
+                Dependencies != null &&
+                Dependencies.TranslateOnlyReplies)
+            {
+                return; // NPC sentence cards are not translatable with TranslateOnlyReplies on
             }
 
             var hasAiTranslation = card.Scope == StudyCardScope.Word

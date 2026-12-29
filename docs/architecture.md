@@ -330,10 +330,14 @@ game shows dialogue line
     translation at `RevealDepth = 3` without a new call (or calls the keyless translator if no AI
     translation exists). Offline / not configured shows the AI-off note plus the keyless
     `Translate to <language>` chip; an AI error shows `✦ Try again` (`RevealNext` re-issues the
-    call) plus the keyless fallback. Sentence cards do not count toward or reset the word-card
-    translation streak/advice. Saved sentences snapshot the full English explanation as soon as
-    it is present (depth 2), and add the translation only when the button reveals it (depth 3); a
-    save while loading waits for `SentenceUpdated` and fills the English fields.
+    call) plus the keyless fallback. With `[Study] TranslateOnlyReplies = true` (default false)
+    sentence cards that are not the player's reply options show no Translate button and never
+    reveal or fetch a translation (`RevealNext` / `TranslateTapped` are no-ops for them; word
+    cards keep their full ladder and translation). Sentence cards do not count toward or reset
+    the word-card translation streak/advice. Saved sentences snapshot the full English
+    explanation as soon as it is present (depth 2), and add the translation only when the button
+    reveals it (depth 3); a save while loading waits for `SentenceUpdated` and fills the English
+    fields.
   - `SentenceExplanation` (prompt v6) carries `Chunks` as `{text, plain}` `SentenceChunk`s:
     `text` must match whole words of the sentence (letters/digits/apostrophes are word chars;
     whitespace normalised, case-insensitive) or the chunk is dropped (invented words never
@@ -503,7 +507,7 @@ game shows dialogue line
   without affecting the game.
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
   (`Provider`, `BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `LearnLanguage`,
-  `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`). **`LearnLanguage` is the language being
+  `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`, `TranslateOnlyReplies`). **`LearnLanguage` is the language being
   learned** (default English; game dialogue/source and `word_meaning`/rephrase/sentence
   explanation are in it); **`TargetLanguage` is the explanation/translation language**. WordNet
   and the capitalised-name skip heuristic apply only when `LearnLanguage` is English; other

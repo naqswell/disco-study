@@ -32,7 +32,8 @@ namespace DiscoStudy.Core
             SentenceCache? sentenceCache = null,
             ITranslator? translator = null,
             WordStore? savedWords = null,
-            bool closeAfterSave = true)
+            bool closeAfterSave = true,
+            bool translateOnlyReplies = false)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
@@ -43,6 +44,7 @@ namespace DiscoStudy.Core
             Translator = translator;
             SavedWords = savedWords;
             CloseAfterSave = closeAfterSave;
+            TranslateOnlyReplies = translateOnlyReplies;
         }
 
         public LlmSettings Settings { get; }
@@ -63,6 +65,12 @@ namespace DiscoStudy.Core
 
         /// <summary>Hide the panel right after a word is saved to the word list.</summary>
         public bool CloseAfterSave { get; }
+
+        /// <summary>
+        /// When true, sentence cards of NPC/other spoken lines never show or fetch a translation:
+        /// only the player's own reply option cards can be translated (word cards are unchanged).
+        /// </summary>
+        public bool TranslateOnlyReplies { get; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
@@ -1058,6 +1066,11 @@ namespace DiscoStudy.Core
                 return;
             }
 
+            if (!CanTranslateSentence(card))
+            {
+                return; // TranslateOnlyReplies: NPC sentence cards stay in the language being learned
+            }
+
             if (card.RevealDepth >= card.FinalDepth)
             {
                 return;
@@ -1311,12 +1324,21 @@ namespace DiscoStudy.Core
             }
         }
 
+        /// <summary>True when the card may be translated: always for word cards, and for sentence cards only your own replies when TranslateOnlyReplies is on.</summary>
+        private bool CanTranslateSentence(StudyCard card) =>
+            !_dependencies.TranslateOnlyReplies || card.Scope != StudyCardScope.Sentence || card.IsReplyOption;
+
         private void ExecuteTranslate(IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
         {
             var card = context.State.Card;
             if (card == null || card.TranslationStatus == LlmStatus.Loading)
             {
                 return; // one translation request at a time (a second click while loading is ignored)
+            }
+
+            if (!CanTranslateSentence(card))
+            {
+                return; // TranslateOnlyReplies: the Translate button of NPC sentence cards is hidden
             }
 
             var lookupId = context.State.LookupId;

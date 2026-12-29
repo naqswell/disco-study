@@ -92,7 +92,12 @@ namespace DiscoStudy.Plugin
                 "Study",
                 "CloseAfterSave",
                 true,
-                "Hide the study panel right after a word is saved into the deck (saves that go to the recap tray keep the panel open).");
+                "Hide the study panel right after a card is saved into the deck (duplicates and saves still waiting for the AI answer keep the panel open).");
+            var translateOnlyReplies = Config.Bind(
+                "Study",
+                "TranslateOnlyReplies",
+                false,
+                "When true, only your own reply option cards show the Translate button; sentence cards for NPC/other lines stay in the language being learned (and are never translated). Word cards are unchanged.");
             var provider = Config.Bind(
                 "Llm",
                 "Provider",
@@ -251,7 +256,8 @@ namespace DiscoStudy.Plugin
                 sentenceCache,
                 translator,
                 wordStore,
-                closeAfterSave.Value);
+                closeAfterSave.Value,
+                translateOnlyReplies.Value);
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;
