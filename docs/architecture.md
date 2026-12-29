@@ -60,7 +60,11 @@ Pure logic with no game references so it builds and is unit-tested in CI:
   `CloseAfterSave` from the plugin.
 - `WordStore` + `AnkiExporter` — saved word/phrase and sentence-card lists (explicit Save only)
   and cloze note building for both (`DiscoStudy Sentence Cloze`, `DiscoStudy Sentence`). See
-  "Save + Anki export" below.
+  "Save + Anki export" below. `AnkiConnectClient` is the optional push to a running Anki desktop
+  app (`[Anki] ConnectUrl` empty by default = off): `createDeck`, `modelNames` / `createModel`
+  (same fields, template and CSS as the exporter) and `addNote`, with duplicate notes reported as
+  already in Anki. The store fires the push after a save asynchronously and only logs the result
+  (a failed push never blocks or undoes the local save).
 - `DialogueTokenizer` — splits a dialogue line into word / whitespace /
   punctuation tokens with spans into the original string (used to render
   tappable words).
@@ -506,8 +510,10 @@ game shows dialogue line
   `ActiveModel`. On older macOS or a missing helper, probing simply fails and `auto` falls back
   without affecting the game.
 - LLM settings live in `BepInEx/config/dev.discostudy.plugin.cfg` under `[Llm]`
-  (`Provider`, `BaseUrl`, `ApiKey`, `Model`) and `[Study]` (`Hotkey`, `LearnLanguage`,
-  `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`, `TranslateOnlyReplies`). **`LearnLanguage` is the language being
+  (`Provider`, `BaseUrl`, `ApiKey`, `Model`), `[Study]` (`Hotkey`, `LearnLanguage`,
+  `TargetLanguage`, `LearnerLevel`, `CloseAfterSave`, `TranslateOnlyReplies`) and `[Anki]`
+  (`ConnectUrl`, empty = off; e.g. `http://127.0.0.1:8765` pushes each save to AnkiConnect).
+  **`LearnLanguage` is the language being
   learned** (default English; game dialogue/source and `word_meaning`/rephrase/sentence
   explanation are in it); **`TargetLanguage` is the explanation/translation language**. WordNet
   and the capitalised-name skip heuristic apply only when `LearnLanguage` is English; other

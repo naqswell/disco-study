@@ -36,8 +36,11 @@ Agreed decisions for the project (from planning rounds).
    tray and learning statuses: every saved word goes straight to the word list
    and the export; how to learn is the user's choice (e.g. Anki deck options).
    The export is a portable deck file (`disco-study.apkg`) the user can send or
-   import whenever needed — no Anki server required; AnkiConnect may come later
-   as an optional setting only.
+   import whenever needed — no Anki server required. *Added 2026-12-29:* AnkiConnect
+   is an optional setting only — `[Anki] ConnectUrl` (empty by default = off);
+   when set, a card save also pushes the note to the running Anki app
+   (`AnkiConnectClient`, creates the deck/note types on first use) and a failed
+   push is only logged, never blocking or undoing the local save.
 6. **"Easy English" pack** — parallel project; rewrite pack loaded as a
    substitute language, toggled with the game's Q key.
 7. **One repo, three build targets** — shared C# plugin source compiled per

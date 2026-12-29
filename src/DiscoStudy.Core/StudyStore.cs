@@ -33,7 +33,8 @@ namespace DiscoStudy.Core
             ITranslator? translator = null,
             WordStore? savedWords = null,
             bool closeAfterSave = true,
-            bool translateOnlyReplies = false)
+            bool translateOnlyReplies = false,
+            AnkiConnectClient? ankiConnect = null)
         {
             Settings = settings ?? throw new ArgumentNullException(nameof(settings));
             Dictionary = dictionary;
@@ -45,6 +46,7 @@ namespace DiscoStudy.Core
             SavedWords = savedWords;
             CloseAfterSave = closeAfterSave;
             TranslateOnlyReplies = translateOnlyReplies;
+            AnkiConnect = ankiConnect;
         }
 
         public LlmSettings Settings { get; }
@@ -71,6 +73,12 @@ namespace DiscoStudy.Core
         /// only the player's own reply option cards can be translated (word cards are unchanged).
         /// </summary>
         public bool TranslateOnlyReplies { get; }
+
+        /// <summary>
+        /// Optional AnkiConnect push (only when [Anki] ConnectUrl is set): a successful save also
+        /// sends the note to the running Anki app. A failed push never blocks or undoes the save.
+        /// </summary>
+        public AnkiConnectClient? AnkiConnect { get; }
 
         /// <summary>Shown in the "LLM is not configured" message, e.g. "BepInEx/config/dev.discostudy.plugin.cfg".</summary>
         public string ConfigFilePath { get; }
@@ -1132,6 +1140,12 @@ namespace DiscoStudy.Core
             var waitingForAi = result.Added && card.Llm.Status == LlmStatus.Loading;
             var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
+            if (_dependencies.AnkiConnect != null && result.Word != null)
+            {
+                // Fire-and-forget: a slow or closed Anki app never blocks saving the row locally.
+                _ = PushWordToAnkiAsync(_dependencies.AnkiConnect, result.Word, context);
+            }
+
             switch (result.Outcome)
             {
                 case SaveOutcome.Saved:
@@ -1184,6 +1198,11 @@ namespace DiscoStudy.Core
             var waitingForAi = result.Added && card.SentenceStatus == LlmStatus.Loading;
             var note = waitingForAi ? result.Note + " The AI answer will be added when it arrives." : result.Note;
             context.Send(new StudyMsg.CardSaved(state.LookupId, saved, note));
+            if (_dependencies.AnkiConnect != null && result.Sentence != null)
+            {
+                _ = PushSentenceToAnkiAsync(_dependencies.AnkiConnect, result.Sentence, context);
+            }
+
             switch (result.Outcome)
             {
                 case SaveOutcome.Saved:
@@ -1200,6 +1219,36 @@ namespace DiscoStudy.Core
                 case SaveOutcome.Duplicate:
                     context.Publish(new StudyLabel($"Already saved: \"{StudyFormat.Clip(card.Sentence, 60)}\" in {card.Line.Key}"));
                     break;
+            }
+        }
+
+        private async Task PushWordToAnkiAsync(AnkiConnectClient anki, SavedWord word, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            try
+            {
+                var result = await anki.AddWordAsync(word).ConfigureAwait(false);
+                context.Publish(new StudyLabel(result.Outcome == AnkiConnectOutcome.Added
+                    ? $"AnkiConnect: added \"{word.Word}\" ({word.EntryKey}) to the Anki deck (#{result.NoteId?.ToString() ?? "?"})"
+                    : $"AnkiConnect: \"{word.Word}\" ({word.EntryKey}) is already in Anki"));
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("AnkiConnect push failed (the card is still saved locally): " + e.Message));
+            }
+        }
+
+        private async Task PushSentenceToAnkiAsync(AnkiConnectClient anki, SavedSentence sentence, IStoreContext<StudyState, StudyMsg, StudyAction, StudyLabel> context)
+        {
+            try
+            {
+                var result = await anki.AddSentenceAsync(sentence).ConfigureAwait(false);
+                context.Publish(new StudyLabel(result.Outcome == AnkiConnectOutcome.Added
+                    ? $"AnkiConnect: added sentence \"{StudyFormat.Clip(sentence.Sentence, 50)}\" ({sentence.EntryKey}) to the Anki deck (#{result.NoteId?.ToString() ?? "?"})"
+                    : $"AnkiConnect: sentence \"{StudyFormat.Clip(sentence.Sentence, 50)}\" ({sentence.EntryKey}) is already in Anki"));
+            }
+            catch (Exception e)
+            {
+                context.Publish(new StudyLabel("AnkiConnect push failed (the card is still saved locally): " + e.Message));
             }
         }
 

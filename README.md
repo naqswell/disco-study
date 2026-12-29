@@ -147,5 +147,12 @@ after more saves only adds new notes — existing cards keep their review histor
 Set `[Study] CloseAfterSave = false` in the plugin config to keep the panel open
 after saving.
 
+If you use the [AnkiConnect](https://ankiweb.net/shared/info/2055492159) add-on,
+set `[Anki] ConnectUrl = http://127.0.0.1:8765` in the plugin config and every
+saved card is also pushed straight into your running Anki collection (the deck
+and both note types are created on first use). Leave it empty (default) to use
+only the portable `.apkg` workflow; a failed push is only logged and never blocks
+saving locally.
+
 See [docs/architecture.md](docs/architecture.md),
 [docs/decisions.md](docs/decisions.md) and [docs/roadmap.md](docs/roadmap.md).

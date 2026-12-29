@@ -27,6 +27,7 @@ namespace DiscoStudy.Plugin
 
         private IDisposable? _explainerDisposable;
         private IDisposable? _translatorDisposable;
+        private IDisposable? _ankiConnectDisposable;
 
         public override bool Unload()
         {
@@ -49,8 +50,18 @@ namespace DiscoStudy.Plugin
                 // process is exiting; nothing useful to do
             }
 
+            try
+            {
+                _ankiConnectDisposable?.Dispose();
+            }
+            catch (Exception)
+            {
+                // process is exiting; nothing useful to do
+            }
+
             _explainerDisposable = null;
             _translatorDisposable = null;
+            _ankiConnectDisposable = null;
             return true;
         }
 
@@ -98,6 +109,11 @@ namespace DiscoStudy.Plugin
                 "TranslateOnlyReplies",
                 false,
                 "When true, only your own reply option cards show the Translate button; sentence cards for NPC/other lines stay in the language being learned (and are never translated). Word cards are unchanged.");
+            var ankiConnectUrl = Config.Bind(
+                "Anki",
+                "ConnectUrl",
+                string.Empty,
+                "Optional AnkiConnect URL of a running Anki desktop app, e.g. http://127.0.0.1:8765 (AnkiConnect add-on required). Leave empty (default) to use only the portable disco-study.apkg export. When set, every saved card is also pushed to Anki; a failed push is only logged and never blocks saving.");
             var provider = Config.Bind(
                 "Llm",
                 "Provider",
@@ -247,6 +263,14 @@ namespace DiscoStudy.Plugin
             var translator = new FreeWebTranslator();
             _explainerDisposable = explainer as IDisposable;
             _translatorDisposable = translator;
+            AnkiConnectClient? ankiConnect = null;
+            if (!string.IsNullOrWhiteSpace(ankiConnectUrl.Value))
+            {
+                ankiConnect = new AnkiConnectClient(ankiConnectUrl.Value);
+                _ankiConnectDisposable = ankiConnect;
+                Logger.LogInfo("AnkiConnect push enabled: " + ankiConnect.Url);
+            }
+
             StudyPanelBehaviour.Dependencies = new StudyDependencies(
                 settings,
                 dictionary,
@@ -257,7 +281,8 @@ namespace DiscoStudy.Plugin
                 translator,
                 wordStore,
                 closeAfterSave.Value,
-                translateOnlyReplies.Value);
+                translateOnlyReplies.Value,
+                ankiConnect);
             StudyPanelBehaviour.ToggleKey = Enum.TryParse<KeyCode>(hotkey.Value, true, out var parsedKey)
                 ? parsedKey
                 : KeyCode.H;
