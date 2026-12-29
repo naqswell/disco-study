@@ -301,10 +301,11 @@ game shows dialogue line
   (`BuildBookIconSprite`, 144 px alpha mask from signed distances to strokes, 60-unit glyph,
   centre `-HudIconCenterRight/-HudIconCenterBottom = 739/40`) and the settings sliders
   (`BuildSettingsIconSprite`: three slider lines with outlined knobs, centre
-  `-HudSettingsCenterRight = 850/40`, slot right offsets 800..911). Each of the two 100/111-wide
-  slots also has a thin 1.5-unit rectangular frame inset 10 x 8 units (`CreateHudSlotBorder`,
-  warm grey at alpha 0.36, brighter on hover, gold when active) so they read as bordered dockbar
-  buttons like the game's own items. Hover brightens an icon; the
+  `-HudSettingsCenterRight = 850/40`, slot right offsets 800..911). The extension strip itself
+  matches the game's dockbar background (`HudStripTop = 90` units, texture 348x148): dark cool
+  blue-grey interior (~17,19,24) with a thick cool-grey top border band (~52,55,64) matching the
+  original strip's border, so the piece joins the game's dockbar seamlessly. No per-icon boxes:
+  both icons are bare line-art glyphs like the game's own HUD items. Hover brightens an icon; the
   book turns gold with a gold underline while the study panel is open, the sliders while the
   settings dialog is open. Visibility follows the game's HUD strip: `IsGameHudMenuVisible()`
   checks `HudMenuController.Current != null && activeInHierarchy && canvasGroup.alpha > 0.05`

@@ -75,7 +75,7 @@ namespace DiscoStudy.Plugin
         private const float HudStripLeft = 911f;
         private const float HudStripRight = 700f;
         private const float HudStripBottom = 0f;
-        private const float HudStripTop = 82f;
+        private const float HudStripTop = 90f;
         private const float HudBookSlotWidth = 100f;
         private const float HudIconCenterRight = 739f;
         private const float HudIconPitch = 111f;
@@ -84,7 +84,6 @@ namespace DiscoStudy.Plugin
         private const float HudIconSize = 60f;
         private static readonly Color HudIconColor = new Color(0.584f, 0.545f, 0.498f, 1f);
         private static readonly Color HudIconHoverColor = new Color(0.78f, 0.74f, 0.67f, 1f);
-        private static readonly Color HudSlotBorderColor = new Color(0.584f, 0.545f, 0.498f, 0.36f);
 
         // Colours sampled from the game's own log panel: near-black #0E0E0E, white #F5F4F1 for
         // the current line and reply numerals, #94341A for reply text.
@@ -262,7 +261,6 @@ namespace DiscoStudy.Plugin
         private GameObject? _hudButtonGo;
         private Image? _hudIcon;
         private Image? _hudUnderline;
-        private Image[]? _hudSlotBorders;
         private bool _hudHovered;
         private bool _hudButtonVisible = true;
         private GameObject? _hudTooltipGo;
@@ -361,7 +359,6 @@ namespace DiscoStudy.Plugin
             _hudButtonGo = null;
             _hudIcon = null;
             _hudUnderline = null;
-            _hudSlotBorders = null;
             _hudTooltipGo = null;
             _viewportRect = null;
             _contentRect = null;
@@ -4806,7 +4803,7 @@ namespace DiscoStudy.Plugin
         private static Sprite BuildHudStripSpriteCore()
         {
             const int w = 348; // 211 units * 1.6465 px/unit: book + settings slots
-            const int h = 135;
+            const int h = 148; // 90 units * 1.6465 px/unit: matches the game's dockbar strip height
             var texture = new Texture2D(w, h, TextureFormat.RGBA32, false);
             texture.filterMode = FilterMode.Bilinear;
             texture.wrapMode = TextureWrapMode.Clamp;
@@ -4819,7 +4816,7 @@ namespace DiscoStudy.Plugin
             for (var x = 0; x < w; x++)
             {
                 var t = (float)x / (w - 1);
-                topEdge[x] = 134.1f + 0.4f * t + ((float)rng.NextDouble() - 0.5f) * 0.7f;
+                topEdge[x] = 147.1f + 0.4f * t + ((float)rng.NextDouble() - 0.5f) * 0.7f;
             }
 
             // A couple of small wear nicks on the top edge.
@@ -4864,11 +4861,11 @@ namespace DiscoStudy.Plugin
                         continue;
                     }
 
-                    // Base fill a touch darker than the game's 18,18,20 so the translucent
-                    // composite lands on ~18 over the snowy world.
-                    var r = 16f;
-                    var g = 16f;
-                    var b = 18f;
+                    // Base fill matches the game's dockbar interior: dark, slightly cool blue-grey
+                    // (observed ~18,20,25).
+                    var r = 17f;
+                    var g = 19f;
+                    var b = 24f;
 
                     // Subtle cloudy variation.
                     var n = cloud[y * w + x] * 0.55f + cloud[((y / 3) * w + (x / 3)) % cloud.Length] * 0.45f;
@@ -4876,11 +4873,20 @@ namespace DiscoStudy.Plugin
                     g += (n - 0.5f) * 3.2f;
                     b += (n - 0.5f) * 3.4f;
 
-                    // Lighter rim along the top edge and along the bottom edge (observed 24-26).
+                    // Thick cool-grey top border band like the game's strip (observed ~52,55,64),
+                    // then a thin brighter edge and a subtle bottom rim.
                     var fromTop = top - y;
-                    if (fromTop < 3.5f)
+                    if (fromTop < 8.5f)
                     {
-                        var k = (1f - fromTop / 3.5f) * 4f;
+                        var band = Mathf.Clamp01((8.5f - fromTop) / 1.6f);
+                        r += 35f * band;
+                        g += 36f * band;
+                        b += 40f * band;
+                    }
+
+                    if (fromTop < 1.2f)
+                    {
+                        var k = (1f - fromTop / 1.2f) * 6f;
                         r += k;
                         g += k;
                         b += k;
@@ -4888,7 +4894,7 @@ namespace DiscoStudy.Plugin
 
                     if (y < 6)
                     {
-                        var k = (1f - y / 6f) * 4f;
+                        var k = (1f - y / 6f) * 3f;
                         r += k;
                         g += k;
                         b += k;
@@ -5096,11 +5102,6 @@ namespace DiscoStudy.Plugin
             _settingsHudIcon = CreateHudIcon(_settingsHudRect, "SettingsIcon", BuildSettingsIconSprite(), settingsIconX);
             _settingsHudUnderline = CreateHudUnderline(_settingsHudRect, "SettingsUnderline", settingsIconX);
 
-            // Thin slot frame around each of our two buttons, matching the outlined look of the
-            // game's own dockbar items (instead of two bare icons on a plain strip).
-            _hudSlotBorders = CreateHudSlotBorder(rect, "StudyHudBorder");
-            _settingsSlotBorders = CreateHudSlotBorder(_settingsHudRect, "SettingsHudBorder");
-
             // Hover tooltips above the HUD piece: what each icon is and how to start.
             _hudTooltipGo = CreateHudTooltip(canvas, "HudTooltip", "Study words · H — click a word, drag for a phrase", -(HudStripRight + 50f));
             _settingsHudTooltipGo = CreateHudTooltip(canvas, "SettingsHudTooltip", "Settings · language, AI model, Anki", -HudSettingsCenterRight);
@@ -5108,36 +5109,6 @@ namespace DiscoStudy.Plugin
             _hudButtonVisible = true;
             RefreshHudVisuals(false);
             UpdateHudVisibility();
-        }
-
-        /// <summary>Four thin strips forming a subtle rectangular frame around a HUD dockbar slot.</summary>
-        private static Image[] CreateHudSlotBorder(RectTransform slot, string name)
-        {
-            const float insetX = 10f;
-            const float insetY = 8f;
-            const float thickness = 1.5f;
-            var images = new Image[4];
-            images[0] = Make("Top", new Vector2(0f, 1f), new Vector2(1f, 1f), new Vector2(0.5f, 1f), new Vector2(0f, -insetY), new Vector2(-(insetX * 2f), thickness));
-            images[1] = Make("Bottom", new Vector2(0f, 0f), new Vector2(1f, 0f), new Vector2(0.5f, 0f), new Vector2(0f, insetY), new Vector2(-(insetX * 2f), thickness));
-            images[2] = Make("Left", new Vector2(0f, 0f), new Vector2(0f, 1f), new Vector2(0f, 0.5f), new Vector2(insetX, 0f), new Vector2(thickness, -(insetY * 2f)));
-            images[3] = Make("Right", new Vector2(1f, 0f), new Vector2(1f, 1f), new Vector2(1f, 0.5f), new Vector2(-insetX, 0f), new Vector2(thickness, -(insetY * 2f)));
-            return images;
-
-            Image Make(string part, Vector2 anchorMin, Vector2 anchorMax, Vector2 pivot, Vector2 position, Vector2 size)
-            {
-                var go = new GameObject(name + part);
-                var image = go.AddComponent<Image>();
-                image.color = HudSlotBorderColor;
-                image.raycastTarget = false;
-                var rect = image.rectTransform;
-                rect.SetParent(slot, false);
-                rect.anchorMin = anchorMin;
-                rect.anchorMax = anchorMax;
-                rect.pivot = pivot;
-                rect.anchoredPosition = position;
-                rect.sizeDelta = size;
-                return image;
-            }
         }
 
         private Image CreateHudIcon(RectTransform slot, string name, Sprite sprite, float anchoredX)
@@ -5215,7 +5186,6 @@ namespace DiscoStudy.Plugin
                 : (_hudHovered ? HudIconHoverColor : HudIconColor);
             _hudUnderline.enabled = panelOpen;
             _hudUnderline.color = _hudHovered ? HighlightColor : GoldColor;
-            SetHudBorderColor(_hudSlotBorders, panelOpen, _hudHovered);
             if (_hudTooltipGo != null)
             {
                 var showTip = _hudHovered && _hudButtonVisible && !_settingsVisible;
@@ -5232,7 +5202,6 @@ namespace DiscoStudy.Plugin
                     : (_settingsHudHovered ? HudIconHoverColor : HudIconColor);
                 _settingsHudUnderline.enabled = _settingsVisible;
                 _settingsHudUnderline.color = _settingsHudHovered ? HighlightColor : GoldColor;
-                SetHudBorderColor(_settingsSlotBorders, _settingsVisible, _settingsHudHovered);
             }
 
             if (_settingsHudTooltipGo != null)
@@ -5241,32 +5210,6 @@ namespace DiscoStudy.Plugin
                 if (_settingsHudTooltipGo.activeSelf != showSettingsTip)
                 {
                     _settingsHudTooltipGo.SetActive(showSettingsTip);
-                }
-            }
-        }
-
-        private static void SetHudBorderColor(Image[]? borders, bool active, bool hovered)
-        {
-            if (borders == null)
-            {
-                return;
-            }
-
-            Color color;
-            if (active)
-            {
-                color = hovered ? HighlightColor : new Color(GoldColor.r, GoldColor.g, GoldColor.b, 0.58f);
-            }
-            else
-            {
-                color = hovered ? new Color(HudIconHoverColor.r, HudIconHoverColor.g, HudIconHoverColor.b, 0.82f) : HudSlotBorderColor;
-            }
-
-            for (var i = 0; i < borders.Length; i++)
-            {
-                if (borders[i] != null)
-                {
-                    borders[i].color = color;
                 }
             }
         }
