@@ -43,8 +43,9 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
-  `defa0a6` transcript entry pooling + dead helper removal, `c0b1285` AnkiConnect later-reveal
-  updates + persisted note ids, `f2f642e` review fixes,
+  `f9a6777` in-game settings overlay (languages, level, provider/model/endpoint/key, toggles,
+  AnkiConnect URL; live apply + saved config), `defa0a6` transcript entry pooling + dead helper
+  removal, `c0b1285` AnkiConnect later-reveal updates + persisted note ids, `f2f642e` review fixes,
   `7242517` double-click Anki export launchers, `29660a1` optional AnkiConnect push on save
   (`[Anki] ConnectUrl`, off by default), `7c764e5` `Study.TranslateOnlyReplies`, `c445f22`
   remaining code-review fixes (per-lookup cancellation, atomic cache replace, option keys, JSON
@@ -54,7 +55,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **301 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **311 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -195,13 +196,19 @@ export_anki.py's fields/template/CSS, addNote, duplicate → AlreadyInAnki, upda
 later reveals),
 `DialogueTranscript.cs`, `DialogueTokenizer.cs`, `WordNetDictionary.cs`, `StudyFormat.cs`
 (MaxSensesShown 3, SavedGloss, CardWord, Clip/ClipWords word-boundary clip; dead tests-only
-helpers Title/Status/Llm/WordNet removed in `defa0a6`), `Mvi/Store.cs`.
-`StudyPanelBehaviour.cs` (~4400 lines, legacy Unity UI built at runtime; transcript entry views
-reused when layout + visible window unchanged, entry Text/Image objects recycled from pools on
-window rebuilds, static procedural sprites cached, canvas/sprites destroyed on
-OnDestroy/Plugin.Unload), `Plugin.cs` (config keys incl TranslateOnlyReplies +
-`[Anki] ConnectUrl`; disposes clients on Unload), `DialogueCapture.cs` (options via
-ReplyOptionIdentity), `SubtitleProbe.cs` (ProbeEnabled only gates logging; capture always runs).
+helpers Title/Status/Llm/WordNet removed in `defa0a6`), `LlmRouter.cs` (routes IExplainer calls
+per live `LlmSettings.ResolvedProvider`), `StudySettingsOptions.cs` (language/level/provider/
+model/endpoint presets), `StudyDependencies` mutable `CloseAfterSave`/`TranslateOnlyReplies`/
+`AnkiConnect`, `Mvi/Store.cs`.
+`StudyPanelBehaviour.cs` (~4700 lines incl partial `StudyPanelBehaviour.Settings.cs`, legacy
+Unity UI built at runtime; transcript entry views reused when layout + visible window unchanged,
+entry Text/Image objects recycled from pools on window rebuilds, static procedural sprites
+cached, canvas/sprites destroyed on OnDestroy/Plugin.Unload; HUD strip has book + sliders icons),
+`SettingsController.cs` (Plugin; live settings apply + ConfigEntry persistence + AnkiConnect
+client swap), `Plugin.cs` (config keys incl TranslateOnlyReplies + `[Anki] ConnectUrl`; uses
+LlmRouter, probes Apple helper whenever present on macOS, disposes Router/translator/SettingsController),
+`DialogueCapture.cs` (options via ReplyOptionIdentity), `SubtitleProbe.cs` (ProbeEnabled only
+gates logging; capture always runs).
 `DialogueCapture` hooks proven: `LogRenderer.DelayedAdd(FinalEntry)` +
 `DialogueSystemController.OnDialogueEntrySpoken(Subtitle)`; options from
 `DialogueManager.currentConversationState.pcResponses`; conversation-active flag
@@ -479,8 +486,39 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   entries from the pool with correct text/layering), clicked the word `hanged` in the rebuilt
   scrolled view (hit-testing aligned; word card `hanged → hang` opened inline). No errors in
   the log; game closed, cfg restored, test caches/words.json cleaned.
+- **In-game settings overlay (`f9a6777`)**: HUD strip extended to 211 units with a second
+  line-art sliders icon at `-850` from the view right (same pitch/styling as the book icon;
+  hover tooltip `Settings · language, AI model, Anki`); both icons hide/show with the game HUD
+  strip and have independent hit rects. Clicking sliders opens a centered dialog inside GameView
+  (`StudyPanelBehaviour.Settings.cs`, 840-wide panel, height `viewH - 48`, masked scroll viewport
+  with right-margin scrollbar, wheel/arrows scroll on short viewports). Header shows live AI
+  status (Apple on-device / OpenAI-compatible model @ URL / off + reason). Sections: explanation
+  language and language being learned (18 preset chips each + Edit… custom on-screen keyboard;
+  learned-language hint mentions WordNet is English-only), learner level A1–C2, AI provider
+  (Auto / Apple Intelligence / OpenAI-compatible, unavailable reason shown), model presets +
+  Edit…, endpoint presets (OpenAI/OpenRouter/Ollama/LM Studio) + Edit…, API key (masked, Set
+  count, Edit…/Clear), study toggles (`Translate only replies`, `Close after save` with ✓ +
+  gold when on), AnkiConnect (Off / Local 127.0.0.1:8765 / Edit…/Clear) and footer note that
+  changes apply immediately and save to `BepInEx/config/dev.discostudy.plugin.cfg`. On-screen
+  keyboard modal (digits/letters/Shift/`. - _ : / @`/Space/Del/Clear/Paste from clipboard/
+  Cancel/Done) is mouse-only so typing never triggers game hotkeys. `SettingsController` holds
+  the ConfigEntries and applies each change live to the shared `LlmSettings` and
+  `StudyDependencies` (`CloseAfterSave`, `TranslateOnlyReplies`, recreated `AnkiConnectClient`),
+  saves the config, and the panel rebuilds the open card (`OnSettingsApplied`). `LlmRouter`
+  picks Apple vs OpenAI per request; both clients are created at load and the Apple helper is
+  probed whenever present on macOS so switching to Apple works live. Core tests in
+  `SettingsCoreTests.cs` (router routing/none/dispose, presets/defaults/translator codes/URLs,
+  live toggles on dependencies). Live-verified (screenshots s1–s17): two HUD icons; gear opens
+  dialog; chip clicks changed TargetLanguage→Turkish, Provider→openai, Model→gpt-4o, BaseUrl→
+  local Ollama via Paste, TranslateOnlyReplies→true (all persisted in cfg); status line followed;
+  on-screen keyboard typed an API key (masked), Clear emptied it; switching back to Auto restored
+  Apple on-device status; opening a word card showed the `Turkish` pill live and with openai
+  provider hit the configured local endpoint (connection-refused error card, no crash); keyless
+  Translate produced Turkish text; changing TargetLanguage while a card was open rebuilt the
+  card (Russian pill + TRANSLATION · RUSSIAN). Plugin probe tweak (always probe Apple helper
+  on macOS) was compile-checked/deployed after the live run. 311 Core + 20 Python tests.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 301 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
+  session: 311 Core + 20 Python. Deployed Release DLLs are the latest build; cfg restored; game
   closed.
 
 ## Still open / next work
@@ -495,9 +533,14 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
    action/button (would need chrome text on the panel or a new mouse control; skipped).
 3. **Remaining code-review / cleanup (low)**: transcript pooling and dead tests-only helpers are
    done (`defa0a6`) and the scroll fast-path/window rebuild were live-verified on a 7-entry
-   scrollable transcript; still open: plugin view code has no unit tests (pure layout math like
-   `EffectiveRepliesBottom`/scroll clamping could be extracted into Core for tests); no other
-   known code-review defects remain.
+   scrollable transcript; still open: plugin view code (including the settings overlay) has no
+   unit tests (pure layout math like `EffectiveRepliesBottom`/scroll clamping could be extracted
+   into Core for tests); no other known code-review defects remain.
+   Settings overlay follow-ups (optional): `Hotkey`/`Docked`/`Probe.Enabled` stay config-file
+   only; free-text fields use the on-screen mouse keyboard only (physical typing is not captured,
+   by design so the game never sees hotkeys); clipboard Paste uses `GUIUtility.systemCopyBuffer`;
+   the dialog's scroll/21:9/4:3 layouts are computed but were only live-verified at native
+   2940x1912 where all content fit; UI text is English; no "Test connection" button.
 4. **Learning-review roadmap (mining-only parts)**: Easy English `Q` generator, paragraph (`P`)
    / replies-group (`R`) cards, TTS (low value), controller, CJK/RTL fonts. (2-minute recap /
    triage / tray / caps are **dropped** by the product direction above.)
