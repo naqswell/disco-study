@@ -135,7 +135,7 @@ namespace DiscoStudy.Core
                         shown.LookupId,
                         state.Transcript,
                         follow: false,
-                        cardHeld: state.Follow,
+                        cardHeld: state.Follow || state.CardHeld,
                         state.Unseen,
                         shown.AnchorSeq,
                         notice: string.Empty,

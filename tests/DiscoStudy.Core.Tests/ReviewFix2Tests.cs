@@ -117,6 +117,33 @@ namespace DiscoStudy.Core.Tests
             Assert.False(dismissed.CardHeld);
             Assert.Equal(0, dismissed.Unseen);
         }
+
+        [Fact]
+        public void Replacing_a_held_card_with_another_card_keeps_the_hold()
+        {
+            var transcript = new[] { Entry(1, "\"One\"") };
+            var held = new StudyState(true, Line, Array.Empty<DialogueLine>(), Card(), 2, transcript, follow: false, cardHeld: true, unseen: 0);
+
+            var next = StudyReducer.Reduce(held, new StudyMsg.CardShown(3, Card()));
+            Assert.False(next.Follow);
+            Assert.True(next.CardHeld); // the new card replaces the held one, it is still holding the view
+
+            var dismissed = StudyReducer.Reduce(next, StudyMsg.CardDismissed.Instance);
+            Assert.True(dismissed.Follow); // dismissing the replacement resumes following
+            Assert.False(dismissed.CardHeld);
+            Assert.Equal(0, dismissed.Unseen);
+        }
+
+        [Fact]
+        public void Replacing_a_card_while_browsing_still_does_not_claim_the_hold()
+        {
+            var transcript = new[] { Entry(1, "\"One\"") };
+            var browsing = new StudyState(true, Line, Array.Empty<DialogueLine>(), Card(), 2, transcript, follow: false, cardHeld: false, unseen: 2);
+
+            var next = StudyReducer.Reduce(browsing, new StudyMsg.CardShown(3, Card()));
+            Assert.False(next.CardHeld);
+            Assert.Equal(2, next.Unseen);
+        }
     }
 
     public class TranslateGuardTests

@@ -1814,15 +1814,18 @@ namespace DiscoStudy.Plugin
                 _renderedCardEarlier = earlier;
                 _renderedAdvice = state.ShowTranslationAdvice;
                 RebuildCard(card, earlier, Dependencies!, state.ShowTranslationAdvice);
-                if (state.Follow || state.CardHeld)
+                if (newLookup)
                 {
-                    // Opened from the bottom of the log (or held): bring the card block into view.
+                    // A freshly opened card is always brought into view (including reply cards
+                    // opened while another card is open or while browsing older lines), like new
+                    // transcript text. RebuildTranscript scrolls just enough to show the card.
                     _scrollPos = float.MaxValue;
-                    _pendingCardScroll = newLookup;
+                    _pendingCardScroll = true;
                 }
-                else if (newLookup)
+                else if (state.Follow || state.CardHeld)
                 {
-                    _pendingCardScroll = false; // opened from a visible line: stay where the reader is
+                    // The same card changed (answer/reveal): keep the held view at the bottom.
+                    _scrollPos = float.MaxValue;
                 }
 
                 _transcriptDirty = true;

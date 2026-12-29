@@ -43,6 +43,8 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
 
 - Repo: `/Users/mini/orca/projects/Home/disco-study`, published on GitHub:
   `https://github.com/naqswell/disco-study` (public; `main`), latest feature commits =
+  `e44f589` Alibaba Token Plan endpoint preset + endpoint-specific model presets,
+  `f9a6777` in-game settings overlay, `fe85c63`/`59ae1c4` brief/layout extraction,
   `0e723a8` Paragraph + Replies-group lookup cards (dash triggers, prompts v6 methods,
   paragraph/replies caches, Apple helper paragraph/replies schemas), `f9a6777` in-game settings
   overlay (languages, level, provider/model/endpoint/key, toggles, AnkiConnect URL; live apply +
@@ -57,7 +59,7 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   sentence-card redesign, `f8471ee` Apple Intelligence default, `be189e8` sentence-card Anki notes
   (`DiscoStudy Sentence`), `6acf9b9` MVI review fixes, `2f58ac7` MVIKotlin alignment,
   `b4d9d6c` white reply numbers/dashes, `6471c59` mining-only simplification.
-- Tests: **338 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
+- Tests: **340 Core tests** passing (`dotnet test tests/DiscoStudy.Core.Tests/DiscoStudy.Core.Tests.csproj -c Release`)
   + **20 Python exporter tests** (`python3 -m unittest discover -s tools/anki -p "test_*.py"`, also in CI).
 - Plugin builds clean: `dotnet build src/DiscoStudy.Plugin/DiscoStudy.Plugin.csproj -c Release`
   (env: `export DOTNET_ROOT="/opt/homebrew/opt/dotnet@9/libexec"; export PATH="/opt/homebrew/opt/dotnet@9/bin:$PATH"`).
@@ -84,9 +86,10 @@ apply only when `LearnLanguage = English`; keyless translation uses `LearnLangua
   white reply numbers/dashes; scroll step matching original log; panel auto-hides on game menus.
   Language-agnostic prompt v6 / `LearnLanguage` is Core-tested only; live-verify a non-English
   learned language in game (e.g. LearnLanguage=German) if desired.
-- Test artifacts cleaned after live verification: cfg restored (ConnectUrl empty,
-  TranslateOnlyReplies false), test `words.json` deleted, `cache/` + `sentence-cache/` emptied.
-  `words.json` stays absent/empty in the game folder.
+- Test artifacts: `ConnectUrl` empty, `TranslateOnlyReplies` false, no `words.json` in the game
+  folder. Local LLM caches keep the real answers from the 2026-12-29 live tests (Alibaba
+  qwen3.8-flash): `cache/` 1 word (`again`), `sentence-cache/` 3 entries (`29:90`, `29:582`,
+  `29:74`), `replies-cache/` 2 entries (`29:121`, `29:166`), `paragraph-cache/` empty.
 
 ## What the UI does now
 
@@ -635,8 +638,25 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
   copy in setup was deleted; game closed; config left pointing at Alibaba Token Plan +
   `qwen3.8-flash` with the key set so the user can keep using it (no `words.json` created; real
   test answers remain in the local caches for `again`/29:90/29:121).
+- **New-card auto-scroll fix ("new reply card isn't scrolling up like other text")**:
+  `StudyReducer` `CardShown` now keeps the hold when replacing an already-held card
+  (`cardHeld: state.Follow || state.CardHeld`), so dismissing a replacement card resumes
+  following. `StudyPanelBehaviour.RenderCard` now sets `_pendingCardScroll = true` and
+  `_scrollPos = float.MaxValue` for every `newLookup` card (not only when following/held), so
+  any freshly opened card — word, sentence, replies group, including one opened while another
+  card is open or while browsing older lines — is scrolled into view by `RebuildTranscript`
+  (pins the card bottom if line+card fit, else card top just under the top edge). New Core tests:
+  `Replacing_a_held_card_with_another_card_keeps_the_hold`,
+  `Replacing_a_card_while_browsing_still_does_not_claim_the_hold` → **340 Core tests**.
+  Live-verified in game (real Alibaba qwen3.8-flash): sentence card `29:90` visible; replacing it
+  with reply-1 sentence card (`29:582`) while it was open scrolled the new card into view;
+  replacing that with the 5-option Replies card (`29:121`) while open scrolled it into view;
+  browsing a 10-entry scrollable transcript (wheel up → `Follow paused`, `1 new line` pill) and
+  clicking reply number 1 (`29:74` sentence card) or reply dash (`29:166` Replies card) brought
+  each new card into view; wheel down resumed following. Game closed afterwards, config left on
+  Alibaba Token Plan + qwen3.8-flash with the user's key.
 - Docs updated (architecture, decisions #5, README, tools/README, this brief). Total tests after
-  session: 338 Core + 20 Python. Deployed Release DLLs are the latest build.
+  session: 340 Core + 20 Python. Deployed Release DLLs are the latest build.
 
 ## Still open / next work
 
@@ -649,8 +669,8 @@ claims), `docs/reviews/` — 6 review reports: `code-review.md`, `ui-review.md`,
 2. **Export convenience follow-up (optional)**: double-click launchers exist; no in-game export
    action/button (would need chrome text on the panel or a new mouse control; skipped).
 3. **Remaining code-review / cleanup (low)**: transcript pooling and dead tests-only helpers are
-   done (`defa0a6`) and the scroll fast-path/window rebuild were live-verified on a 7-entry
-   scrollable transcript; still open: plugin view code (including the settings overlay) has no
+   done (`defa0a6`) and the scroll fast-path/window rebuild and new-card auto-scroll were
+   live-verified on a 10-entry scrollable transcript; still open: plugin view code (including the settings overlay) has no
    unit tests (pure layout math like `EffectiveRepliesBottom`/scroll clamping could be extracted
    into Core for tests); no other known code-review defects remain.
    Settings overlay follow-ups (optional): `Hotkey`/`Docked`/`Probe.Enabled` stay config-file
